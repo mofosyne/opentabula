@@ -76,7 +76,8 @@ Later candidates, none designed: MQTT, OpenDisplay, CalDAV, vCard.
 
 Revise [app-contract.md](app-contract.md): Lua only, widgets, built-in modules,
 capabilities as Lua tables (no pointer ABI), server apps marked deferred.
-**Done when** the contract matches this plan.
+**Done when** the contract matches this plan. Done 2026-11-30: draft 8 also lines the contract up with
+the Lua host and emulator that exist today.
 
 ### 1. Rust firmware at parity
 

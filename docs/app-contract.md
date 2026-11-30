@@ -1,9 +1,13 @@
-# App contract (draft 7)
+# App contract (draft 8)
 
-**Status: a proposal; not built.** Rewritten 2026-12-01 for the direction in
-[plan.md](plan.md): Lua only on the device, built-in Rust modules, widgets on a
-grid. All limits are starting guesses. Draft 6, with WebAssembly modules and
-server apps, is in the git history.
+**Status: a proposal, mostly not built.** Matches [plan.md](plan.md): Lua
+only on the device, built-in Rust modules, widgets on a grid. Draft 8 (phase 0)
+lines draft 7 up with what the Lua host and emulator already do; see
+[What exists today](#what-exists-today). Limits are starting guesses. Draft 6,
+with WebAssembly modules and server apps, is in the git history.
+
+There is no binary interface: a capability is a set of Lua functions and values,
+so nothing here depends on pointers or memory layout.
 
 ## Principles
 
@@ -20,13 +24,13 @@ server apps, is in the git history.
 
 | # | Proposed | Why |
 |---|---|---|
-| 1 | **Code not approved before** runs only after holding the top button | The web page is plain HTTP, so what is sent there can be changed on the way |
+| 1 | **Code not approved before** runs only after holding the top button (button layout agreed 2026-11-29) | The web page is plain HTTP, so what is sent there can be changed on the way |
 | 2 | Many widgets installed; **one scene** on screen, made of widgets; the host switches scenes | Runs happen one at a time |
 | 3 | **A fresh Lua state for every run**; only saved storage carries over | Fits deep sleep, keeps fetch and draw apart |
 | 4 | **No files, OS or debug access**; everything a script can do is in the capability list | You can see what a package can do |
 | 5 | Each kind of network access is **its own capability** | You can see what a package may reach |
 | 6 | **Shared values** are set only by you | Packages cannot use them to pass data to each other |
-| 7 | **Buttons belong to the host**; packages never receive them | Predictable; the same inputs draw the same picture |
+| 7 | **Buttons belong to the host**; packages never receive them (agreed 2026-11-29) | Predictable; the same inputs draw the same picture |
 
 ## Words
 
@@ -52,8 +56,11 @@ A widget package defines up to two functions. Each call is a separate run in a
 | Network | Its listed capabilities | **Never** |
 | Slots, including private ones | **Never** | The ones it lists |
 | Shared values | Listed, not private | Listed |
-| Saved storage | The widget's store | None |
+| Saved storage | The widget's store | None (agreed 2026-11-29) |
 | Output | Named results | Pixels inside its box |
+
+Each function is defined at the top level of its entry file
+(`function render(ctx) ... end`); see [strict globals](#the-lua-environment).
 
 ```
 connectors (Rust) ------> slots ------------------------\
@@ -158,8 +165,9 @@ widgets needs no press, unless a setting adds a new site.
 ```
 
 - **Grid:** 4 × 4 cells of 200 × 120 pixels; a widget takes one of its `sizes`.
-- **Boxes:** a draw run sees `(0, 0)` at its box's corner and `ctx.box` for its
-  size. Drawing outside is clipped; pixels cannot be read.
+- **Boxes:** a draw run sees `(0, 0)` at its box's corner, and `WIDTH` and
+  `HEIGHT` are its box's size (800 × 480 for a full-screen layout). Drawing
+  outside is clipped; pixels cannot be read.
 - **No overlap**, so a widget cannot cover or fake another.
 - **Data per widget:** results, store and settings belong to the widget, so the
   same widget in two scenes fetches once and shares them.
@@ -210,16 +218,16 @@ asking for one the firmware lacks is refused, with its name.
 
 | Capability | Runs | Gives | Approval shows |
 |---|---|---|---|
-| `core/1` | Fetch, draw | `ctx.time`, `ctx.settings`, `ctx.box` (draw), `print` to the log | |
+| `core/1` | Fetch, draw | `ctx.time(format)` (nil until the clock is set), `ctx.settings`, `print` to the log | |
 | `shared/1` | Fetch, draw | `ctx.shared(key)` | The keys; those that can be sent |
-| `draw/1` | Draw | `clear`, `rect`, `line`, `circle`, `polygon`, `text`, `text_width`, `blit`, `redraw_at`; `WIDTH`, `HEIGHT`, `BLACK`, `WHITE` | |
+| `draw/1` | Draw | `clear`, `rect`, `line`, `circle`, `polygon`, `text`, `text_width`, and later `blit`, `redraw_at`; `WIDTH`, `HEIGHT` (the box), `BLACK`, `WHITE`. Today's calls and fonts: [api.md](api.md) | |
 | `slots/1` | Draw | `slot(name)` | The slots, marking private ones |
 | `results/1` | Draw | `result(name)` | |
 | `publish/1` | Fetch | `publish(name, text)` | |
 | `storage/1` | Fetch | `store.load`, `store.save`, `store.keys` | |
 | `random/1` | Fetch | `random(bytes)` | |
 | `schedule/1` | Fetch | `fetch_after(seconds)` | The shortest interval |
-| `status/1` | Fetch | `ctx.device()`: battery percent, signal | Sends battery level and signal |
+| `status/1` | Fetch, draw | `ctx.battery()`: percent, volts, or nil; `ctx.signal()` (fetch) | In a fetch run: sends battery level and signal |
 | `http/1` | Fetch | `http.get(url, headers)` → status, body | The hosts |
 
 - **`http/1`:** HTTPS only, only the listed hosts and `site` settings, no
@@ -254,9 +262,12 @@ module.
 ## The Lua environment
 
 - Lua 5.4: `string`, `table`, `math`, `utf8`, and the base functions except
-  `dofile`, `loadfile`, `collectgarbage` (count only) and binary chunks in `load`.
-  No `io`, `os`, `debug` or `package.loadlib`.
-- **Strict globals:** reading or assigning an undeclared global is an error.
+  `dofile`, `loadfile`, `load`, `collectgarbage` and `warn`. No `io`, `os`,
+  `debug` or `package`. The host loads source itself and refuses bytecode.
+- **Strict globals:** while the entry file's top level runs, it may define
+  globals (its `render`, `fetch` and helpers). Afterwards, reading or assigning a
+  global that does not exist is an error, so a typo fails at once instead of
+  reading `nil`. `local` is still preferred.
 - `require` finds only the listed modules and the package's own and `uses`
   libraries.
 - Scripts are loaded in chunks, so a large file does not need one large block.
@@ -302,21 +313,23 @@ widgets move to it.
   firmware the way WebAssembly would be.
 - While the shown scene has any widget reading private data, the web screen and
   slot data need the device code. `cal` is private.
+- The calendar address is entered only over the device's own access point, and
+  is never shown or returned afterwards.
 - The settings pages, device code, Wi-Fi details and calendar address belong to
   the host; no package can read or draw over them.
 
 ## Limits (to be measured)
 
-| Limit | Start with |
-|---|---|
-| Memory per run | 1 MB (weather layout peak: about 55 KB) |
-| Instructions per run | 10 million (weather layout: measure) |
-| Draw run | 2 s per widget |
-| Fetch run | 20 s, 4 requests, 512 KB each |
-| Results per widget | 256 KB |
-| Store per widget | 16 KB |
-| Log per run | 4 KB |
-| Package size | 256 KB |
+| Limit | Start with | Host today |
+|---|---|---|
+| Memory per run | 1 MB (weather layout peak: about 67 KB in the emulator) | 1 MB |
+| Instructions per run | 5 million (weather layout: measure) | 5 million |
+| Draw run | 2 s per widget | 3 s per run |
+| Fetch run | 20 s, 4 requests, 512 KB each | |
+| Results per widget | 256 KB | |
+| Store per widget | 16 KB | |
+| Log per run | 4 KB | |
+| Package size | 256 KB | |
 
 ## Deferred
 
@@ -336,6 +349,22 @@ matches the panel.
 `weather.lua` becomes a built-in full-screen widget with a draw run only. Its own
 weekday code gives way to `time/1`, and its "Updated 09:30" footer must change:
 an unchanged forecast no longer redraws the screen, so the time would look old.
+
+## What exists today
+
+Built and tested (C++ firmware, `rust/script`, `rust/emulator`): a draw run as
+`render(ctx)` in a fresh Lua state with memory, instruction and time limits that
+`pcall` cannot catch; `draw/1` without `blit` and `redraw_at`; `slot`;
+`ctx.time`; `ctx.battery`; the Lua library list above; widgets clipped to their
+boxes on the 4 × 4 grid, with a failing widget showing its error in its box
+(emulator only).
+
+Not yet: strict globals, chunked loading, fetch runs, packages and approval,
+modules, settings, shared values, results, storage.
+
+The emulator's scene file is a simpler stand-in, a list of scripts placed on the
+grid (see [../layouts/README.md](../layouts/README.md)). It becomes the format
+in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5).
 
 ## Tests the host must pass
 
