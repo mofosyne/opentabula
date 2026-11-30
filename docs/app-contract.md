@@ -1,0 +1,357 @@
+# App contract (draft 7)
+
+**Status: a proposal; not built.** Rewritten 2026-12-01 for the direction in
+[plan.md](plan.md): Lua only on the device, built-in Rust modules, widgets on a
+grid. All limits are starting guesses. Draft 6, with WebAssembly modules and
+server apps, is in the git history.
+
+## Principles
+
+1. **Lua first.** Protocols and service glue are packages; the host provides
+   building blocks, plus modules for very common standards too heavy for Lua.
+2. **Data flows one way:** a run that touches the network never sees what a draw
+   run reads.
+3. **The host owns the device:** waking, buttons, approvals, privacy and its own
+   pages.
+4. **A lean core:** one script language, modules as build-time switches; build
+   only what a real layout needs.
+
+## Decisions to confirm
+
+| # | Proposed | Why |
+|---|---|---|
+| 1 | **Code not approved before** runs only after holding the top button | The web page is plain HTTP, so what is sent there can be changed on the way |
+| 2 | Many widgets installed; **one scene** on screen, made of widgets; the host switches scenes | Runs happen one at a time |
+| 3 | **A fresh Lua state for every run**; only saved storage carries over | Fits deep sleep, keeps fetch and draw apart |
+| 4 | **No files, OS or debug access**; everything a script can do is in the capability list | You can see what a package can do |
+| 5 | Each kind of network access is **its own capability** | You can see what a package may reach |
+| 6 | **Shared values** are set only by you | Packages cannot use them to pass data to each other |
+| 7 | **Buttons belong to the host**; packages never receive them | Predictable; the same inputs draw the same picture |
+
+## Words
+
+| Word | Meaning | Example |
+|---|---|---|
+| **Module** | Built into the firmware, in Rust, loaded with `require` | `json`, `time`, `text` |
+| **Package** | One file loaded onto the device, identified by its hash | |
+| **Widget package** | A package that fetches and draws | headlines |
+| **Library package** | Lua code other packages `require` | `feed` |
+| **Widget** | A widget package plus your settings, with its own data | "Headlines: ABC News" |
+| **Scene** | A grid of widgets shown together | "Morning" |
+| **Slot** | Read-only data from a built-in connector; some are private | `weather`, `cal` |
+| **Shared value** | A setting any widget may ask for | location, units, language |
+
+## Runs
+
+A widget package defines up to two functions. Each call is a separate run in a
+**fresh Lua state**, and the host decides which capabilities work in it.
+
+| | Fetch run: `fetch(ctx)` | Draw run: `render(ctx)` |
+|---|---|---|
+| Happens | When due, or on refresh | When its scene is shown and something changed |
+| Network | Its listed capabilities | **Never** |
+| Slots, including private ones | **Never** | The ones it lists |
+| Shared values | Listed, not private | Listed |
+| Saved storage | The widget's store | None |
+| Output | Named results | Pixels inside its box |
+
+```
+connectors (Rust) ------> slots ------------------------\
+fetch run (Lua) --------> results -----------------------> draw run (Lua) --> its box on the scene
+   ^                                                        (nothing flows back)
+   '-- settings, store, public shared values, approved hosts
+```
+
+The built-in weather and calendar connectors fill the `weather` and `cal` slots.
+A layout is a widget package with a draw run only.
+
+## Packages
+
+A package is a ZIP file, stored uncompressed, holding `manifest.json`, its Lua
+files and any static files. A widget package's manifest:
+
+```json
+{
+  "kind": "widget",
+  "id": "headlines",
+  "name": "Headlines",
+  "version": "1.0.0",
+  "sizes": [[2, 1], [4, 2], [4, 4]],
+  "uses": ["feed@1"],
+  "fetch": {
+    "entry": "fetch.lua",
+    "requires": ["core/1", "publish/1", "http/1", "storage/1"],
+    "modules": ["json/1", "xml/1"],
+    "hosts": [],
+    "every_minutes": 60,
+    "tolerance_minutes": 15
+  },
+  "draw": {
+    "entry": "draw.lua",
+    "requires": ["core/1", "draw/1", "results/1"],
+    "modules": ["json/1", "text/1"],
+    "shared": ["language"]
+  },
+  "settings": [
+    { "key": "url", "label": "Feed", "type": "site" },
+    { "key": "count", "label": "Headlines", "type": "number", "default": 5 }
+  ]
+}
+```
+
+- `sizes` are the grid sizes it can draw, in cells, smallest first.
+- `uses` names library packages, by id and major version.
+- `modules` names the built-in modules each run may `require`.
+- A library package has `"kind": "library"`, an `entry` returning a table, and
+  its own `modules`; it gets no capabilities beyond those of the run that loads
+  it.
+- Only source is accepted; Lua bytecode is refused.
+
+## Library and loading
+
+The device keeps a list of packages:
+
+```json
+{ "id": "headlines", "kind": "widget", "version": "1.0.0",
+  "url": "https://example.com/headlines-1.0.zip",
+  "hash": "sha256:41ab...", "loaded": true }
+```
+
+| Action | What happens |
+|---|---|
+| Add by URL | The host downloads it, hashes it, shows its name and permissions. After you approve it on the device, the hash is locked in |
+| Unload | The file is removed; the entry, approval and widgets stay, shown as unavailable |
+| Load | Downloaded again; refused unless the hash matches |
+| Update | Only when you ask. A new hash needs approval; widgets move to it when you say |
+| Remove | The entry and its approval go |
+
+- The host downloads, over HTTPS, only when you ask. Packages cannot install
+  anything.
+- A matching hash shows it is the same file, **not that it is safe**. The server
+  sees your public address and what you download.
+- Layouts built into the firmware are always available.
+
+## Approval
+
+A new package hash runs only after you **hold the top button**, whether it came
+from a URL or was edited on the web page. The panel shows its name, version,
+start of the hash, and what it asks for: what it can **send where**, and which
+private data it reads. Browser preview needs no approval. Arranging approved
+widgets needs no press, unless a setting adds a new site.
+
+## Scenes and widgets
+
+```json
+{
+  "widgets": [
+    { "id": "w1", "package": "weather", "settings": {} },
+    { "id": "w2", "package": "calendar", "settings": { "days": 3 } },
+    { "id": "w3", "package": "headlines", "settings": { "url": "https://example.com/rss" } }
+  ],
+  "scenes": [
+    { "name": "Morning", "place": [
+      { "widget": "w1", "at": [0, 0], "size": [4, 2] },
+      { "widget": "w2", "at": [0, 2], "size": [2, 2] },
+      { "widget": "w3", "at": [2, 2], "size": [2, 2] } ] }
+  ]
+}
+```
+
+- **Grid:** 4 × 4 cells of 200 × 120 pixels; a widget takes one of its `sizes`.
+- **Boxes:** a draw run sees `(0, 0)` at its box's corner and `ctx.box` for its
+  size. Drawing outside is clipped; pixels cannot be read.
+- **No overlap**, so a widget cannot cover or fake another.
+- **Data per widget:** results, store and settings belong to the widget, so the
+  same widget in two scenes fetches once and shares them.
+- **Failure:** a failed draw run leaves its box with a short error; the others
+  draw.
+- **Arranging:** on the web page, by dragging widgets onto the grid, resizing by
+  cell, and clicking one for its settings, with a live preview.
+- The top and bottom buttons move between scenes. Only widgets on scenes in the
+  order are fetched.
+
+## Buttons
+
+| Screen | Top | Middle | Bottom |
+|---|---|---|---|
+| A scene | Previous scene | Short: settings. Hold: access point | Next scene |
+| Settings | Start access point | Back | Not used |
+| Approving new code | **Hold** to approve | Cancel | Cancel |
+
+With one scene, top and bottom refresh it, at most once a minute; the package is
+not told why. Any button wakes the board.
+
+## Web addresses
+
+| Address | Shows | Needs the code |
+|---|---|---|
+| `http://opentabula.local/` | Device name, current screen unless private | No |
+| `/admin` | Status, settings, packages, scene editor | **Yes** |
+
+Pages are unencrypted and open to anyone on your network; not for the internet.
+
+## Settings
+
+A package lists its settings and the host draws the form, once per widget. Types:
+`text`, `number`, `bool`, `choice`, `secret`, `site`.
+
+- A setting may start from a shared value that is not private; that counts as
+  reading it.
+- A `secret` is given to its widget but never shown again on the page or in logs.
+- A `site` is an `https://` address you choose; its host is added to what that
+  widget may contact, after you approve it on the device.
+
+## Capabilities
+
+A capability is a named, versioned group of Lua functions. A run gets only those
+its manifest part lists and the run allows; anything else is absent (`nil`). A
+change in meaning gets a new name (`http/2`); old ones keep working. A package
+asking for one the firmware lacks is refused, with its name.
+
+| Capability | Runs | Gives | Approval shows |
+|---|---|---|---|
+| `core/1` | Fetch, draw | `ctx.time`, `ctx.settings`, `ctx.box` (draw), `print` to the log | |
+| `shared/1` | Fetch, draw | `ctx.shared(key)` | The keys; those that can be sent |
+| `draw/1` | Draw | `clear`, `rect`, `line`, `circle`, `polygon`, `text`, `text_width`, `blit`, `redraw_at`; `WIDTH`, `HEIGHT`, `BLACK`, `WHITE` | |
+| `slots/1` | Draw | `slot(name)` | The slots, marking private ones |
+| `results/1` | Draw | `result(name)` | |
+| `publish/1` | Fetch | `publish(name, text)` | |
+| `storage/1` | Fetch | `store.load`, `store.save`, `store.keys` | |
+| `random/1` | Fetch | `random(bytes)` | |
+| `schedule/1` | Fetch | `fetch_after(seconds)` | The shortest interval |
+| `status/1` | Fetch | `ctx.device()`: battery percent, signal | Sends battery level and signal |
+| `http/1` | Fetch | `http.get(url, headers)` → status, body | The hosts |
+
+- **`http/1`:** HTTPS only, only the listed hosts and `site` settings, no
+  redirects to other hosts, no local network addresses, response size limited.
+  The host does the encryption and checks certificates.
+- **Errors:** a bad argument raises a Lua error with a message; an absent slot,
+  result or stored value is `nil`.
+- **Data:** `slot`, `result` and `ctx.shared` return fresh Lua values each call,
+  so a script cannot change what others read.
+
+## Built-in modules
+
+Pure functions: no network, files or device access, so any run may `require` the
+ones its manifest lists. Each is versioned and a build-time switch.
+
+| Module | Gives | Status |
+|---|---|---|
+| `json/1` | `decode`, `encode` | First |
+| `time/1` | dates, weekdays, formatting in the device's time zone | First |
+| `text/1` | wrap, fit to a box, shorten with "…" | First |
+| `qr/1` | QR codes as a bitmap for `blit` | First |
+| `xml/1` | streaming reader, no DTDs or external entities | With the first feed widget |
+| `encoding/1` | base64, hex | When needed |
+| `image/1` | PNG/BMP decode, scale, dither to 1 bit | Later |
+| `cbor/1` | decode, encode | Only if a protocol needs it |
+
+Where a new format goes: a library package by default. It becomes a module only
+if it is a very common standard too heavy for Lua, or if the host must own it
+(secrets, private data, the device). A package measured too slow moves into a
+module.
+
+## The Lua environment
+
+- Lua 5.4: `string`, `table`, `math`, `utf8`, and the base functions except
+  `dofile`, `loadfile`, `collectgarbage` (count only) and binary chunks in `load`.
+  No `io`, `os`, `debug` or `package.loadlib`.
+- **Strict globals:** reading or assigning an undeclared global is an error.
+- `require` finds only the listed modules and the package's own and `uses`
+  libraries.
+- Scripts are loaded in chunks, so a large file does not need one large block.
+
+## Waking and power
+
+**Fetch.** About every `every_minutes`, and on refresh. With `schedule/1` a run
+may choose the next time, never sooner than `min_minutes`. Fetches falling due
+within each other's `tolerance_minutes` share one Wi-Fi session, with the
+built-in connectors. Repeated failures are retried less often.
+
+**Draw.** Only the shown scene, and only widgets whose inputs changed: a result,
+listed slot or shared value with different contents, the date, a `redraw_at`
+time, a switch to the scene, a setting, or a preview. Fetching the same values
+again is not a change; becoming out of date is.
+
+**Screen.** The panel refreshes only when the frame differs, and at least daily.
+Frames are drawn when needed, not cached; across sleep the host keeps only a hash
+of the one on the panel.
+
+**Cost.** The settings page shows how often each widget wakes the board and for
+how long.
+
+## Runs and failures
+
+A draw run draws into a white box, shown only if it returns without error. A
+failed run, a limit or an error throws away what that run produced: the box, or
+its saves and results. After three failures in a row the host says so on the
+admin page. A failing draw run never changes when fetch runs happen. A newly
+approved package is tried once off screen, with made-up private data, before
+widgets move to it.
+
+## Privacy
+
+- **No direct path:** a draw run has no network and writes nothing a fetch run
+  can read, so a package has no ordinary way to send away what it reads from
+  `cal`, another slot or a private value. This depends on a fresh Lua state per
+  run.
+- **Not covered:** fetch runs can send settings, public shared values and their
+  store to their allowed hosts. With `status/1`, a draw run could very slowly
+  signal through battery use. Timing side effects are not ruled out. Flaws in the
+  host or in Lua's C code could break any of this; Lua is not walled off from the
+  firmware the way WebAssembly would be.
+- While the shown scene has any widget reading private data, the web screen and
+  slot data need the device code. `cal` is private.
+- The settings pages, device code, Wi-Fi details and calendar address belong to
+  the host; no package can read or draw over them.
+
+## Limits (to be measured)
+
+| Limit | Start with |
+|---|---|
+| Memory per run | 1 MB (weather layout peak: about 55 KB) |
+| Instructions per run | 10 million (weather layout: measure) |
+| Draw run | 2 s per widget |
+| Fetch run | 20 s, 4 requests, 512 KB each |
+| Results per widget | 256 KB |
+| Store per widget | 16 KB |
+| Log per run | 4 KB |
+| Package size | 256 KB |
+
+## Deferred
+
+Designed in draft 6, not part of this draft: **server apps** (pages on their own
+ports, raw connections, `present`), local discovery and TCP, needed for
+OpenDisplay. Also not covered: WebAssembly packages, Bluetooth, apps reacting to
+buttons, scene changes on a timer, requests that depend on private data.
+
+## Preview
+
+The browser runs the same Lua and `rust/core` drawing compiled to WebAssembly,
+with no network, made-up private data and temporary storage, so the picture
+matches the panel.
+
+## The current layout
+
+`weather.lua` becomes a built-in full-screen widget with a draw run only. Its own
+weekday code gives way to `time/1`, and its "Updated 09:30" footer must change:
+an unchanged forecast no longer redraws the screen, so the time would look old.
+
+## Tests the host must pass
+
+- Every capability called with wrong types and sizes.
+- Each run refused every capability not offered to it.
+- Nothing written in a draw run is readable in a fetch run.
+- Drawing outside a box changes no other pixel.
+- No widget reads another's results, store or settings.
+- A package whose bytes do not match its hash, or whose hash is not approved,
+  never runs; bytecode is refused.
+- Endless loops, memory bombs and deep recursion end as errors, including inside
+  `pcall`.
+
+## Open questions
+
+- Grid size: 4 × 4, or finer?
+- Which modules are in the default build?
+- Should packages be signed as well as hashed?
+- Over-the-air firmware updates: from where, and signed by whom?

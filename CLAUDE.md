@@ -1,0 +1,68 @@
+# OpenTabula: notes for Claude Code sessions
+
+Open firmware for the Seeed TRMNL 7.5" (OG) DIY Kit (ESP32-S3, 800 × 480 black and
+white e-paper). Lua layouts draw what built-in connectors fetch. Read
+[docs/CONTEXT.md](docs/CONTEXT.md) (principles, architecture) and
+[docs/plan.md](docs/plan.md) (phases) before larger changes.
+
+## Two kinds of session
+
+- **With the board** (the owner's machine, `/dev/ttyACM0`): firmware work, the
+  "BIOS": panel, Wi-Fi, web server, connectors, the Rust firmware in
+  `rust/firmware`. Flashing and on-device checks happen here.
+- **Without the board** (for example Claude Code on the web): layouts, widgets,
+  `rust/core` logic, docs and the website. Everything is checked with the
+  emulator and the host tests; nothing is flashed. Say clearly when something
+  was not tried on hardware.
+
+## Commands (no board needed)
+
+Needs a C/C++ compiler, `make` and stable Rust.
+
+```bash
+tools/check.sh                       # everything below, as CI runs it
+make -C tests test                   # C++ core tests, with sanitizers
+cd rust/core && cargo test           # Rust core
+cd rust/script && cargo test         # the Lua host
+```
+
+The emulator draws exactly what the device draws (same Lua host, drawing code,
+fonts and limits; CI compares it pixel for pixel with the C++ renderer):
+
+```bash
+cd rust/emulator && cargo build --release
+E=rust/emulator/target/release/opentabula-emu      # from the repo root
+$E render layouts/widgets/clock.lua -o /tmp/out.png  # then look at the PNG
+$E check firmware/scripts/weather.lua              # with data, without, stale, no clock
+$E render layouts/scenes/example.json -o /tmp/scene.png
+$E render my.lua --slots my-slots.json --time 2026-12-24T18:00 --battery none
+$E serve layouts/scenes/example.json --port 8080   # the device's web API, redrawn per request
+$E api                                             # the draw API reference
+```
+
+Always render and look at the PNG after changing a layout or widget.
+
+## Layouts and widgets
+
+- Full-screen layouts: `firmware/scripts/` (`weather.lua` is the one the device runs).
+- Widgets: `layouts/widgets/`, one Lua file each, drawing into `WIDTH` × `HEIGHT`,
+  which is the widget's box. Scenes: `layouts/scenes/*.json`, widgets on a 4 × 4
+  grid of 200 × 120 cells. See [layouts/README.md](layouts/README.md).
+- The draw API is in [docs/api.md](docs/api.md). Slots: only `weather` today
+  (sample: `tests/fixtures/open-meteo.json` through the emulator; `--slots` adds
+  others). Widgets on the device itself are phase 5 of the plan; until then they
+  run in the emulator only.
+
+## Rules
+
+- **Privacy:** never add anything that sends user data to an outside service
+  without the owner agreeing. Calendar data is private: it must never reach code
+  that can use the network.
+- **Lua first:** protocols and service glue go in Lua; Rust (`rust/core`) only
+  for very common standards too heavy for Lua, or what the host must own.
+- `rust/core`: no dependencies, `#![forbid(unsafe_code)]`, `rustfmt.toml` width 120.
+- Lua errors jump with `longjmp`: Lua-facing code stays in C (`rust/script/csrc`);
+  Rust callbacks there must never raise or call Lua.
+- Downloads (crates, libraries, tools) need the owner's approval first.
+- Commit or push only when asked; work on a branch, not `main`.
+- Writing: plain, short sentences; claims sourced; say what is unverified.

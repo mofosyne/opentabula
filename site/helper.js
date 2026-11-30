@@ -1,0 +1,166 @@
+// The maintenance helper: talks to the device's USB console (Web Serial) and
+// reads the browser's location. Nothing is sent anywhere except to the device.
+
+const $ = (id) => document.getElementById(id);
+const logBox = $("log");
+let port = null;
+let writer = null;
+let reading = false;
+
+function log(text) {
+  logBox.textContent += text;
+  if (logBox.textContent.length > 100000) logBox.textContent = logBox.textContent.slice(-80000);
+  logBox.scrollTop = logBox.scrollHeight;
+}
+
+function setConnected(connected) {
+  document.querySelectorAll("[data-needs-port]").forEach((b) => (b.disabled = !connected));
+  $("connect").disabled = connected;
+  $("disconnect").disabled = !connected;
+  $("usb-state").textContent = connected ? "Connected." : "Not connected.";
+}
+
+async function readLoop() {
+  const decoder = new TextDecoderStream();
+  const done = port.readable.pipeTo(decoder.writable).catch(() => {});
+  const reader = decoder.readable.getReader();
+  reading = true;
+  try {
+    while (reading) {
+      const { value, done: finished } = await reader.read();
+      if (finished) break;
+      if (value) log(value);
+    }
+  } catch (e) {
+    log(`\n[read stopped: ${e.message}]\n`);
+  } finally {
+    reader.releaseLock();
+    await done;
+  }
+}
+
+async function connect() {
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+  } catch (e) {
+    $("usb-state").textContent = `Could not connect: ${e.message}`;
+    port = null;
+    return;
+  }
+  const encoder = new TextEncoderStream();
+  encoder.readable.pipeTo(port.writable).catch(() => {});
+  writer = encoder.writable.getWriter();
+  setConnected(true);
+  log("[connected]\n");
+  readLoop();
+  port.addEventListener("disconnect", () => {
+    setConnected(false);
+    log("\n[device disconnected]\n");
+  });
+}
+
+async function disconnect() {
+  reading = false;
+  try {
+    await writer?.close();
+  } catch {}
+  try {
+    await port?.close();
+  } catch {}
+  port = writer = null;
+  setConnected(false);
+  log("[disconnected]\n");
+}
+
+// A command line for the device's console. Fields are separated by tabs so
+// they may contain spaces; a tab or line break inside one would break it.
+async function send(fields, shown) {
+  if (!writer) return;
+  if (fields.some((f) => /[\t\r\n]/.test(f))) {
+    log("[not sent: a field contains a tab or line break]\n");
+    return;
+  }
+  await writer.write(fields.join("\t") + "\n");
+  log(`\n> ${shown ?? fields.join(" ")}\n`);
+}
+
+function number(id, limit) {
+  const v = Number($(id).value.trim());
+  return $(id).value.trim() !== "" && Number.isFinite(v) && Math.abs(v) <= limit ? v : null;
+}
+
+function init() {
+  if (!("serial" in navigator)) {
+    $("no-serial").hidden = false;
+    $("connect").disabled = true;
+  }
+  $("connect").addEventListener("click", connect);
+  $("disconnect").addEventListener("click", disconnect);
+
+  $("send-wifi").addEventListener("click", () => {
+    const ssid = $("ssid").value;
+    if (!ssid) return log("[enter the network name]\n");
+    send(["wifi", ssid, $("password").value], `wifi ${ssid} (password hidden)`);
+    $("password").value = "";
+  });
+
+  $("locate").addEventListener("click", () => {
+    if (!navigator.geolocation) return ($("locate-state").textContent = "This browser has no location.");
+    $("locate-state").textContent = "Asking the browser...";
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        $("lat").value = p.coords.latitude.toFixed(2);
+        $("lon").value = p.coords.longitude.toFixed(2);
+        $("locate-state").textContent = "Filled in, rounded to two decimals (about 1 km).";
+      },
+      (e) => ($("locate-state").textContent = `No location: ${e.message}`),
+      { enableHighAccuracy: false, timeout: 15000 },
+    );
+  });
+  $("copy-location").addEventListener("click", async () => {
+    const lat = number("lat", 90), lon = number("lon", 180);
+    if (lat === null || lon === null) return ($("locate-state").textContent = "Enter latitude and longitude first.");
+    try {
+      await navigator.clipboard.writeText(`${lat}, ${lon}`);
+      $("locate-state").textContent = `Copied "${lat}, ${lon}".`;
+    } catch {
+      $("locate-state").textContent = `Copy this: ${lat}, ${lon}`;
+    }
+  });
+  $("send-location").addEventListener("click", () => {
+    const lat = number("lat", 90), lon = number("lon", 180);
+    if (lat === null || lon === null) return log("[latitude must be -90 to 90 and longitude -180 to 180]\n");
+    const fields = ["location", String(lat), String(lon)];
+    if ($("place").value.trim()) fields.push($("place").value.trim());
+    send(fields);
+  });
+
+  $("send-calendar").addEventListener("click", () => {
+    const url = $("calendar").value.trim();
+    if (!/^(https|webcal):\/\//i.test(url)) return log("[the address must start with https:// or webcal://]\n");
+    send(["calendar", url], "calendar (address hidden)");
+    $("calendar").value = "";
+  });
+  $("calendar-off").addEventListener("click", () => send(["calendar", "off"]));
+  $("forget").addEventListener("click", () => {
+    if (confirm("Forget the saved Wi-Fi network on the device?")) send(["forget"]);
+  });
+  document.querySelectorAll("[data-command]").forEach((b) => b.addEventListener("click", () => send([b.dataset.command])));
+
+  $("save-log").addEventListener("click", () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([logBox.textContent], { type: "text/plain" }));
+    a.download = "opentabula-log.txt";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  const openIp = () => {
+    const ip = $("ip").value.trim();
+    $("open-ip").href = /^\d{1,3}(\.\d{1,3}){3}$/.test(ip) ? `http://${ip}/` : "#find";
+  };
+  $("ip").addEventListener("input", openIp);
+}
+
+init();

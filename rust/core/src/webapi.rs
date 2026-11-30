@@ -1,0 +1,99 @@
+//! The device's HTTP endpoints. The web server registers its routes from this
+//! table, and the API document is generated from it, so the two cannot drift.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Endpoint {
+    Page,
+    Screen,
+    Status,
+    SlotData,
+    Api,
+    Location,
+    Wifi,
+    Calendar,
+}
+
+pub struct Route {
+    pub endpoint: Endpoint,
+    pub post: bool,
+    pub path: &'static str,
+    pub content_type: &'static str,
+    pub doc: &'static str,
+}
+
+pub const ROUTES: [Route; 8] = [
+    Route {
+        endpoint: Endpoint::Page,
+        post: false,
+        path: "/",
+        content_type: "text/html; charset=utf-8",
+        doc: "Web page: the current screen, status and settings.",
+    },
+    Route {
+        endpoint: Endpoint::Screen,
+        post: false,
+        path: "/screen.png",
+        content_type: "image/png",
+        doc: "What is on the panel now: 800x480, 1-bit. On the settings page the QR code and access code are blanked. With a calendar set, the main screen is private: send the code in `X-Code` to get it, as it would be drawn now.",
+    },
+    Route {
+        endpoint: Endpoint::Status,
+        post: false,
+        path: "/status.json",
+        content_type: "application/json",
+        doc: "Network, battery, last update and script result. `screen_version` changes when the screen does.",
+    },
+    Route {
+        endpoint: Endpoint::SlotData,
+        post: false,
+        path: "/slots.json",
+        content_type: "application/json",
+        doc: "Every slot with its current value, as `slot(name)` returns it. `{}` when there is no data. With a calendar set, needs the code in `X-Code`.",
+    },
+    Route {
+        endpoint: Endpoint::Api,
+        post: false,
+        path: "/api.md",
+        content_type: "text/markdown; charset=utf-8",
+        doc: "This document.",
+    },
+    Route {
+        endpoint: Endpoint::Location,
+        post: true,
+        path: "/settings/location",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Fields `latitude` and `longitude` (both, or neither to keep them) and `place` (a label up to 40 bytes; blank keeps it). Saves and fetches a new forecast.",
+    },
+    Route {
+        endpoint: Endpoint::Wifi,
+        post: true,
+        path: "/settings/wifi",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Fields `ssid`, `password` (empty for an open network). Tries the network and saves it only if it can join.",
+    },
+    Route {
+        endpoint: Endpoint::Calendar,
+        post: true,
+        path: "/settings/calendar",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned.",
+    },
+];
+
+/// HTTP endpoints, followed by the layout host's own document.
+pub fn api_document(layout_api: &str) -> String {
+    let table = |post: bool| -> String {
+        ROUTES.iter().filter(|r| r.post == post).map(|r| format!("| `{}` | {} |\n", r.path, r.doc)).collect()
+    };
+    let mut out = String::from(
+        "# HTTP API\n\nGenerated from the route table in `webapi.h`. Do not edit.\n\nReading is open to anyone on the same network, except what is marked private below.\n\n| GET | Returns |\n|---|---|\n",
+    );
+    out.push_str(&table(false));
+    out.push_str(
+        "\n## Changing settings\n\nOnly while the settings page is open on the device (middle button, or its access point page: top button there, or hold the middle one). Send the code shown there in an `X-Code` header, and the fields as `application/x-www-form-urlencoded`. The reply is plain text: 202 accepted, 400 bad field, 401 wrong code, 403 settings page closed or not allowed over this link, 429 too many wrong codes. Traffic is not encrypted.\n\n| POST | What it does |\n|---|---|\n",
+    );
+    out.push_str(&table(true));
+    out.push('\n');
+    out.push_str(layout_api);
+    out
+}

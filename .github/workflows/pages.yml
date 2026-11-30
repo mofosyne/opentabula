@@ -1,0 +1,95 @@
+# Builds the C++ firmware and publishes the website (installer, helper, docs)
+# to GitHub Pages. Needs Settings > Pages > Source: GitHub Actions.
+name: Website
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+
+      - name: Build the firmware
+        run: |
+          pip install platformio
+          pio run -d firmware -e opentabula
+
+      - name: Draw the sample screen
+        run: |
+          make -C tests build/render
+          cd tests && build/render ../firmware/scripts/weather.lua screen.png fixtures/open-meteo.json
+
+      - name: Get the installer (ESP Web Tools)
+        run: |
+          npm pack esp-web-tools@10.5.2
+          tar xzf esp-web-tools-10.5.2.tgz
+          test -f package/dist/web/install-button.js
+
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/firmware _site/esp-web-tools
+          cp -r site/* _site/
+          cp tests/screen.png _site/
+          cp -r package/dist/web/* _site/esp-web-tools/
+          cp package/LICENSE _site/esp-web-tools/ 2>/dev/null || true
+          build=firmware/.pio/build/opentabula
+          cp $build/bootloader.bin $build/partitions.bin $build/firmware.bin _site/firmware/
+          cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin _site/firmware/
+          version="$(date -u +%Y-%m-%d)-$(git rev-parse --short HEAD)"
+          cat > _site/firmware/manifest.json <<JSON
+          {
+            "name": "OpenTabula",
+            "version": "$version",
+            "new_install_prompt_erase": true,
+            "builds": [
+              {
+                "chipFamily": "ESP32-S3",
+                "parts": [
+                  { "path": "bootloader.bin", "offset": 0 },
+                  { "path": "partitions.bin", "offset": 32768 },
+                  { "path": "boot_app0.bin", "offset": 57344 },
+                  { "path": "firmware.bin", "offset": 65536 }
+                ]
+              }
+            ]
+          }
+          JSON
+          python3 -m json.tool _site/firmware/manifest.json > /dev/null
+          ls -lR _site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

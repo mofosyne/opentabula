@@ -1,0 +1,47 @@
+# HTTP API
+
+Generated from the route table in `webapi.h`. Do not edit.
+
+Reading is open to anyone on the same network, except what is marked private below.
+
+| GET | Returns |
+|---|---|
+| `/` | Web page: the current screen, status and settings. |
+| `/screen.png` | What is on the panel now: 800x480, 1-bit. On the settings page the QR code and access code are blanked. With a calendar set, the main screen is private: send the code in `X-Code` to get it, as it would be drawn now. |
+| `/status.json` | Network, battery, last update and script result. `screen_version` changes when the screen does. |
+| `/slots.json` | Every slot with its current value, as `slot(name)` returns it. `{}` when there is no data. With a calendar set, needs the code in `X-Code`. |
+| `/api.md` | This document. |
+
+## Changing settings
+
+Only while the settings page is open on the device (middle button, or its access point page: top button there, or hold the middle one). Send the code shown there in an `X-Code` header, and the fields as `application/x-www-form-urlencoded`. The reply is plain text: 202 accepted, 400 bad field, 401 wrong code, 403 settings page closed or not allowed over this link, 429 too many wrong codes. Traffic is not encrypted.
+
+| POST | What it does |
+|---|---|
+| `/settings/location` | Fields `latitude` and `longitude` (both, or neither to keep them) and `place` (a label up to 40 bytes; blank keeps it). Saves and fetches a new forecast. |
+| `/settings/wifi` | Fields `ssid`, `password` (empty for an open network). Tries the network and saves it only if it can join. |
+| `/settings/calendar` | Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned. |
+
+# Draw API
+
+Generated from the registration table in `script.cpp`.
+
+A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are BLACK and WHITE, and (0, 0) is the top left.
+
+| Call | What it does |
+|---|---|
+| `clear([color])` | Fill the screen. Default WHITE. |
+| `rect(x, y, w, h [, {fill=, color=}])` | Rectangle outline, or filled with fill=true. |
+| `line(x1, y1, x2, y2 [, {width=, color=}])` | Straight line, width 1 to 32. |
+| `circle(x, y, r [, {fill=, color=}])` | Circle outline, or filled with fill=true. |
+| `polygon({x1,y1, x2,y2, ...} [, {color=}])` | Filled polygon, 3 to 32 points. |
+| `text(x, y, value [, {font=, align=, max_w=, color=}])` | Text with y at the top of the line. align is left, center or right about x. max_w cuts with an ellipsis. Returns the width drawn. |
+| `text_width(str [, font])` | Width of the text in pixels. |
+| `slot(name)` | Data from a connector, or nil when there is none. |
+| `print(...)` | Write to the device log. |
+| `ctx.time([format])` | Local time with strftime codes aAbBdeHIjmMpSyY%. Default "%H:%M". nil if the clock is not set. |
+| `ctx.battery()` | Returns percent, volts. nil if unknown. |
+
+Fonts: `sans18`, `sans24`, `bold24`, `bold32`, `bold48`, `digits128` (`digits128` has only digits and `% - . : ? °`).
+
+Available Lua libraries: base (without dofile, loadfile, load), table, string, math, utf8.

@@ -1,0 +1,14 @@
+# Runs layouts on a PC exactly as the device draws them. No board needed.
+[package]
+name = "opentabula-emulator"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "opentabula-emu"
+path = "src/main.rs"
+
+[dependencies]
+opentabula-core = { path = "../core" }
+opentabula-script = { path = "../script" }

@@ -1,0 +1,386 @@
+//! Drawing, data and web rules. Mirrors the parts of tests/test_core.cpp that do
+//! not need the layout script host.
+
+use opentabula_core::canvas::{self, Align, Black, Canvas, White, FRAME_BYTES};
+use opentabula_core::font::{find_font, FONTS};
+use opentabula_core::json::to_json;
+use opentabula_core::pages::*;
+use opentabula_core::png::encode_png;
+use opentabula_core::press::{Press, PressEvent};
+use opentabula_core::settings::*;
+use opentabula_core::slots::Value;
+use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
+use opentabula_core::webapi::{api_document, Endpoint, ROUTES};
+
+const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
+
+fn black_pixels(frame: &[u8]) -> u32 {
+    frame.iter().map(|b| b.count_zeros()).sum()
+}
+
+fn drawn(draw: impl FnOnce(&mut Canvas)) -> Vec<u8> {
+    let mut frame = vec![0u8; FRAME_BYTES];
+    let mut canvas = Canvas::new(&mut frame);
+    canvas.clear(White);
+    draw(&mut canvas);
+    frame
+}
+
+#[test]
+fn drawing() {
+    assert_eq!(black_pixels(&drawn(|c| c.fill_rect(0, 0, 10, 10, Black))), 100);
+    assert_eq!(black_pixels(&drawn(|c| c.fill_rect(-5, -5, 10, 10, Black))), 25);
+    assert_eq!(black_pixels(&drawn(|c| c.fill_rect(3, 0, 20, 1, Black))), 20);
+    assert_eq!(black_pixels(&drawn(|c| c.fill_polygon(&[(0, 0), (10, 0), (10, 10), (0, 10)], Black))), 100);
+    // Any number may come from a script: nothing panics or loops for long.
+    drawn(|c| {
+        for v in [i32::MIN, -9999, -1, 0, 479, 799, 9999, i32::MAX] {
+            c.fill_rect(v, v, v, v, Black);
+            c.rect(v, v, v, v, Black);
+            c.line(v, v.saturating_neg(), v.saturating_neg(), v, i32::MAX, Black);
+            c.fill_circle(v, v, v, Black);
+            c.circle(v, v, v, Black);
+            c.fill_polygon(&[(v, v), (v.saturating_neg(), v), (v, v.saturating_neg())], Black);
+            for font in &FONTS {
+                c.text(font, v, v, "Hello", Black, Align::Right, v);
+            }
+        }
+        c.text(&FONTS[0], 0, 0, &"a".repeat(100_000), Black, Align::Center, 0);
+    });
+    let font = find_font("sans24").unwrap();
+    drawn(|c| assert!(c.text(font, 0, 0, "a long line of text", Black, Align::Left, 60) <= 60));
+    assert!(find_font("nope").is_none());
+    assert!(canvas::text_width(font, "ab") > canvas::text_width(font, "a"));
+}
+
+/// Samples every 10 ms; '#' is down, '.' is up. Returns the events, S or H.
+fn presses(samples: &str) -> String {
+    let mut press = Press::default();
+    samples
+        .chars()
+        .enumerate()
+        .filter_map(|(i, c)| press.sample(c == '#', (i as u32 + 1) * 10))
+        .map(|e| if e == PressEvent::Short { 'S' } else { 'H' })
+        .collect()
+}
+
+#[test]
+fn buttons() {
+    let up = ".".repeat(10);
+    let held = |n: usize| "#".repeat(n);
+    assert_eq!(presses(&format!("{up}{}{up}", held(25))), "S");
+    assert_eq!(presses(&format!("{up}#.#.####################.#.#.{up}")), "S"); // bounce at both ends
+    assert_eq!(presses(&format!("{up}{}..#..{up}", held(25))), "S"); // chatter on release
+    assert_eq!(presses(&format!("{up}##{up}")), ""); // glitch
+    assert_eq!(presses(&format!("{up}{}{up}", held(200))), ""); // neither short nor held
+    assert_eq!(presses(&format!("{up}{}", held(500))), "H"); // reported while held, once
+    assert_eq!(presses(&format!("{up}{}{up}", held(500))), "H"); // and nothing on release
+    assert_eq!(presses(&format!("{up}{}..#.#{}{up}", held(350), held(40))), "H");
+    assert_eq!(presses(&format!("{up}{h}{up}{h}{up}", h = held(25))), "SS");
+    assert_eq!(presses(&format!("{}{up}{}{up}", held(500), held(25))), "HS"); // works after a hold
+}
+
+#[test]
+fn json_and_png() {
+    let mut m = Value::map();
+    m.set("a", 1).set("b", 2).set("a", 3); // replaces, not repeats
+    assert_eq!(to_json(&m), r#"{"a":3,"b":2}"#);
+    assert_eq!(m.get("b").and_then(Value::as_int), Some(2));
+    assert!(m.get("c").is_none());
+    let mut v = Value::map();
+    v.set("a", 1).set("b", true).set("c", 2.5).set("d", Value::Nil).set("e", vec![Value::from("x"), Value::map()]);
+    assert_eq!(to_json(&v), r#"{"a":1,"b":true,"c":2.5,"d":null,"e":["x",{}]}"#);
+    assert_eq!(to_json(&Value::from("q\"\\\n\u{1}")), r#""q\"\\\u000a\u0001""#);
+    assert_eq!(to_json(&Value::from(f64::NAN)), "null");
+    for (number, text) in [
+        (0.0, "0"),
+        (4.145999908, "4.145999908"),
+        (f64::from(4.146_f32), "4.145999908"),
+        (-1234.5, "-1234.5"),
+        (1e10, "1e+10"),
+        (1.5e-7, "1.5e-07"),
+        (0.0001, "0.0001"),
+        (9999999999.5, "1e+10"),
+        (100.0, "100"),
+    ] {
+        assert_eq!(to_json(&Value::Number(number)), text);
+    }
+    let png = encode_png(&vec![0xFF; FRAME_BYTES]);
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert!(png.len() > FRAME_BYTES && png.len() < FRAME_BYTES + 1024);
+    assert_eq!(&png[png.len() - 8..png.len() - 4], b"IEND");
+}
+
+#[test]
+fn weather() {
+    let escaped = r#"{"timezone":"A\/B","daily":{"time":["2026-01-01"]}}"#;
+    assert_eq!(parse_open_meteo(escaped, "x").unwrap().zone, "A/B");
+    let forecast = parse_open_meteo(FORECAST, "Here").unwrap();
+    assert_eq!((forecast.utc_offset, forecast.zone.as_str()), (39600, "Australia/Melbourne"));
+    let slot = forecast.slot;
+    let int = |v: &Value, key: &str| v.get(key).and_then(Value::as_int);
+    assert_eq!(slot.get("place").and_then(Value::as_str), Some("Here"));
+    let now = slot.get("now").unwrap();
+    assert_eq!((int(now, "temp"), int(now, "code")), (Some(16), Some(2)));
+    let days = slot.get("days").unwrap().items();
+    assert_eq!(days.len(), 5);
+    assert_eq!((int(&days[0], "max"), int(&days[0], "min"), int(&days[0], "rain")), (Some(23), Some(12), Some(55)));
+    assert!(["morning", "midday", "afternoon"].iter().all(|k| int(&days[0], k).is_some()));
+    assert_eq!(days[4].get("rain"), Some(&Value::Nil));
+    assert!(parse_open_meteo("", "x").is_none());
+    assert!(parse_open_meteo(r#"{"error":true}"#, "x").is_none());
+    for cut in (0..FORECAST.len()).step_by(7).filter(|&i| FORECAST.is_char_boundary(i)) {
+        parse_open_meteo(&FORECAST[..cut], "x");
+    }
+    assert!(open_meteo_url(-37.8136, 144.9631, 5).contains("latitude=-37.81&longitude=144.96&"));
+}
+
+fn counting() -> impl FnMut() -> u32 {
+    let mut n = 0;
+    move || {
+        n += 1;
+        n - 1
+    }
+}
+
+#[test]
+fn access_code() {
+    let mut access = AccessCode::default();
+    assert!(access.text().is_none() && access.display().is_none());
+    assert_eq!(access.check(""), Check::Closed);
+    assert_eq!(access.check("ABCDEFGH"), Check::Closed);
+    let mut random = counting();
+    access.open(&mut random);
+    assert_eq!(access.text(), Some("ABCDEFGH"));
+    assert_eq!(access.display().as_deref(), Some("ABCD-EFGH"));
+    assert_eq!(access.check("ABCDEFGH"), Check::Ok);
+    assert_eq!(access.check(" abcd-efgh "), Check::Ok);
+    assert_eq!(access.check("ABCDEFG"), Check::Wrong);
+    assert_eq!(access.check("ABCDEFGHA"), Check::Wrong);
+    for _ in 0..20 {
+        assert_eq!(access.check(""), Check::Wrong); // empty never locks
+    }
+    for _ in 2..MAX_FAILURES {
+        assert_eq!(access.check("ZZZZZZZZ"), Check::Wrong);
+    }
+    assert_eq!(access.check("ABCDEFGH"), Check::Locked);
+    access.open(&mut random); // reopening gives a new code
+    assert_eq!(access.text(), Some("JKLMNPQR"));
+    assert_eq!(access.check("ABCDEFGH"), Check::Wrong);
+    assert_eq!(access.check("JKLMNPQR"), Check::Ok);
+    access.close();
+    assert_eq!(access.check("JKLMNPQR"), Check::Closed);
+}
+
+fn status(access: &mut AccessCode, endpoint: Endpoint, code: &str, form: &Form, own_link: bool) -> u16 {
+    match accept_change(endpoint, access, code, form, own_link) {
+        Ok((_, reply)) => {
+            assert_eq!(reply.status, 202);
+            202
+        }
+        Err(reply) => {
+            assert_ne!(reply.status, 202);
+            reply.status
+        }
+    }
+}
+
+#[test]
+fn changes() {
+    let mut access = AccessCode::default();
+    let mut form = Form {
+        latitude: " -37.81 ".into(),
+        longitude: "144.96".into(),
+        place: " Home ".into(),
+        ssid: "net".into(),
+        password: "example-password".into(),
+        ..Form::default()
+    };
+    assert_eq!(status(&mut access, Endpoint::Location, "ABCDEFGH", &form, false), 403);
+    access.open(&mut counting());
+    assert_eq!(status(&mut access, Endpoint::Location, "", &form, false), 401);
+    assert_eq!(status(&mut access, Endpoint::Wifi, "nope", &form, false), 401);
+    let (change, _) = accept_change(Endpoint::Location, &mut access, "ABCD-EFGH", &form, false).unwrap();
+    assert_eq!(change, Change::Location { position: Some((-37.81, 144.96)), place: "Home".into() });
+    let ok = "ABCDEFGH";
+    for bad in ["", "91", "-90.1", "1e1", "nan", "inf", "0x10", "12abc", "--1", "."] {
+        form.latitude = bad.into();
+        assert_eq!(status(&mut access, Endpoint::Location, ok, &form, false), 400, "{bad}");
+    }
+    form.latitude = "0".into();
+    form.longitude = "180.5".into();
+    assert_eq!(status(&mut access, Endpoint::Location, ok, &form, false), 400);
+    form.longitude = "-180".into();
+    for bad in ["x".repeat(41), "a\nb".into()] {
+        form.place = bad;
+        assert_eq!(status(&mut access, Endpoint::Location, ok, &form, false), 400);
+    }
+    form.place = "  ".into(); // keeps the name
+    let (change, _) = accept_change(Endpoint::Location, &mut access, ok, &form, false).unwrap();
+    assert_eq!(change, Change::Location { position: Some((0.0, -180.0)), place: String::new() });
+    form.latitude = " ".into();
+    form.longitude = " ".into();
+    assert_eq!(status(&mut access, Endpoint::Location, ok, &form, false), 400); // nothing to change
+    form.place = "Name only".into();
+    let (change, _) = accept_change(Endpoint::Location, &mut access, ok, &form, false).unwrap();
+    assert_eq!(change, Change::Location { position: None, place: "Name only".into() });
+    form.longitude = "10".into(); // one without the other
+    assert_eq!(status(&mut access, Endpoint::Location, ok, &form, false), 400);
+    for good in [String::new(), "p".repeat(8), "p".repeat(63), "a".repeat(64)] {
+        form.password = good;
+        assert_eq!(status(&mut access, Endpoint::Wifi, ok, &form, false), 202);
+    }
+    for bad in ["p".repeat(7), "p".repeat(64), "a".repeat(65), "abc\tdefgh".into()] {
+        form.password = bad;
+        assert_eq!(status(&mut access, Endpoint::Wifi, ok, &form, false), 400);
+    }
+    form.password = String::new();
+    for bad in [String::new(), "s".repeat(33), "a\0b".into()] {
+        form.ssid = bad;
+        assert_eq!(status(&mut access, Endpoint::Wifi, ok, &form, false), 400);
+    }
+    assert_eq!(status(&mut access, Endpoint::Screen, ok, &form, false), 404);
+}
+
+#[test]
+fn calendar_setting() {
+    let url = |s: &str| normalize_calendar_url(s);
+    assert_eq!(url("  webcal://example.com/a%20b.ics?key=1 ").as_deref(), Some("https://example.com/a%20b.ics?key=1"));
+    assert_eq!(url("HTTPS://example.com/c.ics").as_deref(), Some("https://example.com/c.ics"));
+    let long = format!("https://{}", "a".repeat(1000));
+    for bad in [
+        "",
+        "http://example.com/a",
+        "https://",
+        "https:///a",
+        "example.com/a.ics",
+        "https://a b",
+        "https://a\nb",
+        "https://a\0b",
+        "https://\u{e9}",
+        "https:/\u{e9}",
+        long.as_str(),
+    ] {
+        assert_eq!(url(bad), None, "{bad:?}");
+    }
+
+    let mut access = AccessCode::default();
+    let mut form = Form { url: "https://example.com/private.ics".into(), ..Form::default() };
+    let send = |access: &mut AccessCode, code: &str, form: &Form, own_link: bool| {
+        let result = accept_change(Endpoint::Calendar, access, code, form, own_link);
+        let message = result.as_ref().map_or_else(|r| r.message, |(_, r)| r.message);
+        assert!(!message.contains("example.com")); // never repeated back
+        result.map_or_else(|r| r.status, |_| 202)
+    };
+    assert_eq!(send(&mut access, "ABCDEFGH", &form, true), 403); // settings page closed
+    access.open(&mut counting());
+    assert_eq!(send(&mut access, "ZZZZZZZZ", &form, true), 401);
+    assert_eq!(send(&mut access, "ABCDEFGH", &form, false), 403); // not over a shared network
+    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, true).unwrap();
+    assert_eq!(change, Change::Calendar(Some(form.url.clone())));
+    form.url = "ftp://example.com".into();
+    assert_eq!(send(&mut access, "ABCDEFGH", &form, true), 400);
+    form.url = String::new();
+    assert_eq!(send(&mut access, "ABCDEFGH", &form, true), 400);
+    form.remove = "1".into();
+    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false).unwrap();
+    assert_eq!(change, Change::Calendar(None));
+}
+
+#[test]
+fn reading_private_data() {
+    let mut access = AccessCode::default();
+    let status = |r: Result<(), Reply>| r.map_or_else(|r| r.status, |_| 200);
+    assert_eq!(status(allow_reading(false, &mut access, "")), 200);
+    assert_eq!(status(allow_reading(true, &mut access, "")), 403);
+    assert_eq!(status(allow_reading(true, &mut access, "ABCDEFGH")), 403); // settings page closed
+    access.open(&mut counting());
+    for _ in 0..20 {
+        assert_eq!(status(allow_reading(true, &mut access, "")), 401); // never locks
+    }
+    assert_eq!(status(allow_reading(true, &mut access, "abcd-efgh")), 200);
+    for _ in 0..MAX_FAILURES {
+        assert_eq!(status(allow_reading(true, &mut access, "ZZZZZZZZ")), 401);
+    }
+    assert_eq!(status(allow_reading(true, &mut access, "ABCDEFGH")), 429);
+}
+
+fn code(size: usize, dark: bool) -> QrCode {
+    QrCode { size, modules: vec![dark; size * size] }
+}
+
+/// Two pages that differ only in their secrets must look the same once hidden,
+/// or the web copy would leak them.
+#[test]
+fn hidden_secrets() {
+    let bold = find_font("bold24").unwrap();
+    assert!(canvas::text_width(bold, "WWWW-WWWW") <= 232); // shown uncut
+    assert!(canvas::text_width(bold, "WWWWWWWWWW") <= 360);
+    for n in [21, 25, 29, 33, 41] {
+        let settings = |dark: bool, secret: &str| SettingsInfo {
+            ssid: "W".repeat(32),
+            ip: "255.255.255.255".into(),
+            hostname: "opentabula".into(),
+            place: "W".repeat(40),
+            last_update: "W".repeat(60),
+            qr: code(n, dark),
+            code: secret.into(),
+            ..SettingsInfo::default()
+        };
+        let mut a = drawn(|c| draw_settings(c, &settings(true, "WWWW-WWWW")));
+        let mut b = drawn(|c| draw_settings(c, &settings(false, "2222-2222")));
+        assert!(a != b);
+        hide_settings_secrets(&mut Canvas::new(&mut a));
+        hide_settings_secrets(&mut Canvas::new(&mut b));
+        assert!(a == b, "settings page, QR size {n}");
+
+        let access_point = |dark: bool, password: &str, secret: &str| AccessPointInfo {
+            ssid: "OpenTabula-WWWW".into(),
+            address: "http://192.168.4.1/".into(),
+            message: "W".repeat(100),
+            join: code(n, dark),
+            open: code(n, dark),
+            password: password.into(),
+            code: secret.into(),
+            closes_after_min: 10,
+        };
+        let mut a = drawn(|c| draw_access_point(c, &access_point(true, "WWWWWWWWWW", "WWWW-WWWW")));
+        let mut b = drawn(|c| draw_access_point(c, &access_point(false, "2222222222", "2222-2222")));
+        assert!(a != b);
+        hide_access_point_secrets(&mut Canvas::new(&mut a));
+        hide_access_point_secrets(&mut Canvas::new(&mut b));
+        assert!(a == b, "access point page, QR size {n}");
+    }
+}
+
+#[test]
+fn api() {
+    let text = api_document("# Layout API\n");
+    for route in &ROUTES {
+        assert!(text.contains(&format!("| `{}` |", route.path)), "{}", route.path);
+    }
+    assert!(text.ends_with("# Layout API\n"));
+}
+
+#[test]
+fn json_reads_back_what_it_writes() {
+    use opentabula_core::json::{from_json, to_json};
+    use opentabula_core::slots::Value;
+    let mut value = Value::map();
+    value
+        .set("text", "a \"quote\", tab\t, é and \u{1F600}")
+        .set("int", -42)
+        .set("number", 2.5)
+        .set("none", Value::Nil)
+        .set("list", vec![Value::Bool(true), Value::Int(1), Value::Str("x".into())]);
+    assert_eq!(from_json(&to_json(&value)), Some(value));
+    assert_eq!(from_json(" [1, 2.0e1, \"\\u00e9\\ud83d\\ude00\"] "), Some(Value::List(vec![
+        Value::Int(1),
+        Value::Number(20.0),
+        Value::Str("é😀".into())
+    ])));
+    for bad in ["", "{", "[1,]", "{\"a\" 1}", "tru", "1 2", "\"\u{1}\"", "[1e999]", "nan"] {
+        assert_eq!(from_json(bad), None, "{bad:?}");
+    }
+    assert_eq!(from_json(&"[".repeat(100_000)), None);
+}

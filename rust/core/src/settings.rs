@@ -1,0 +1,253 @@
+//! Who may change settings or read private data over the network, and which
+//! changes are acceptable.
+
+use crate::webapi::Endpoint;
+
+/// 40 bits.
+const CODE_LENGTH: usize = 8;
+/// Then refused until reopened.
+pub const MAX_FAILURES: u32 = 10;
+const ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0 O 1 I
+
+/// `length` characters from the access code's alphabet.
+pub fn random_text(length: usize, random: &mut impl FnMut() -> u32) -> String {
+    (0..length).map(|_| ALPHABET[(random() % 32) as usize] as char).collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check {
+    Ok,
+    Closed,
+    Wrong,
+    Locked,
+}
+
+/// A one-time code shown on the panel while the settings page is open. Changes
+/// are accepted only with it, so they need someone who can see the device.
+#[derive(Default)]
+pub struct AccessCode {
+    code: Option<String>,
+    failures: u32,
+}
+
+impl AccessCode {
+    /// A fresh code. `random` must be unpredictable.
+    pub fn open(&mut self, random: &mut impl FnMut() -> u32) {
+        self.code = Some(random_text(CODE_LENGTH, random));
+        self.failures = 0;
+    }
+
+    pub fn close(&mut self) {
+        self.code = None;
+    }
+
+    pub fn text(&self) -> Option<&str> {
+        self.code.as_deref()
+    }
+
+    /// "ABCD-EFGH"
+    pub fn display(&self) -> Option<String> {
+        self.code.as_ref().map(|c| format!("{}-{}", &c[..CODE_LENGTH / 2], &c[CODE_LENGTH / 2..]))
+    }
+
+    /// Case, spaces and dashes in `given` do not matter.
+    pub fn check(&mut self, given: &str) -> Check {
+        let Some(code) = &self.code else { return Check::Closed };
+        if self.failures >= MAX_FAILURES {
+            return Check::Locked;
+        }
+        let plain: Vec<u8> =
+            given.bytes().filter(|&b| b != b'-' && b != b' ').map(|b| b.to_ascii_uppercase()).collect();
+        if plain.is_empty() {
+            return Check::Wrong; // not a guess
+        }
+        // Compare every character, so the time taken says nothing about the code.
+        let mut difference = plain.len() ^ code.len();
+        for (i, expected) in code.bytes().enumerate() {
+            difference |= usize::from(plain.get(i).copied().unwrap_or(0) ^ expected);
+        }
+        if difference == 0 {
+            return Check::Ok;
+        }
+        self.failures += 1;
+        Check::Wrong
+    }
+}
+
+/// The fields of a request; absent ones are empty.
+#[derive(Default)]
+pub struct Form {
+    pub latitude: String,
+    pub longitude: String,
+    pub place: String,
+    pub ssid: String,
+    pub password: String,
+    pub url: String,
+    pub remove: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Change {
+    Location {
+        /// Latitude and longitude, when given.
+        position: Option<(f64, f64)>,
+        /// Empty keeps the current name.
+        place: String,
+    },
+    Wifi {
+        ssid: String,
+        password: String,
+    },
+    /// The https address, or `None` to remove it.
+    Calendar(Option<String>),
+}
+
+/// An HTTP status and a sentence for the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reply {
+    pub status: u16,
+    pub message: &'static str,
+}
+
+const fn reply(status: u16, message: &'static str) -> Reply {
+    Reply { status, message }
+}
+
+fn has_control(s: &str) -> bool {
+    s.bytes().any(|b| b < 0x20 || b == 0x7F)
+}
+
+fn degrees(field: &str, limit: f64) -> Option<f64> {
+    let s = field.trim_matches(' ');
+    if s.is_empty() || !s.bytes().all(|b| b"+-.0123456789".contains(&b)) {
+        return None;
+    }
+    s.parse::<f64>().ok().filter(|v| v.abs() <= limit)
+}
+
+fn valid_password(s: &str) -> bool {
+    match s.len() {
+        0 => true, // open network
+        64 => s.bytes().all(|b| b.is_ascii_hexdigit()),
+        8..=63 => !has_control(s),
+        _ => false,
+    }
+}
+
+/// Tidies a calendar address ("webcal://" becomes "https://"). `None` unless it
+/// is a usable https one.
+pub fn normalize_calendar_url(url: &str) -> Option<String> {
+    let s = url.trim_matches(' ');
+    let rest = ["webcal://", "https://"].iter().find_map(|scheme| {
+        s.get(..scheme.len()).filter(|start| start.eq_ignore_ascii_case(scheme)).map(|_| &s[scheme.len()..])
+    })?;
+    let url = format!("https://{rest}");
+    if url.len() > 1000 || rest.is_empty() || rest.starts_with('/') || !url.bytes().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
+    Some(url)
+}
+
+fn check_code(access: &mut AccessCode, code: &str) -> Result<(), Reply> {
+    match access.check(code) {
+        Check::Ok => Ok(()),
+        Check::Closed => Err(reply(403, "Open the settings page on the device first (middle button).")),
+        Check::Locked => Err(reply(429, "Too many wrong codes. Close and reopen the settings page on the device.")),
+        Check::Wrong => Err(reply(401, "Wrong code. Use the one on the device's screen.")),
+    }
+}
+
+/// Whether the screen and slot data may be read: freely while nothing private is
+/// set, otherwise only with the code.
+pub fn allow_reading(private_data: bool, access: &mut AccessCode, code: &str) -> Result<(), Reply> {
+    if !private_data {
+        return Ok(());
+    }
+    check_code(access, code).map_err(|refusal| match refusal.status {
+        429 => refusal,
+        status => reply(
+            status,
+            "Hidden because a calendar is set. To view, open the settings page on the device (middle button) and use \
+             its code.",
+        ),
+    })
+}
+
+/// Checks the code, then the fields. Applying an accepted change is the caller's
+/// job. `own_link` says the request came over the device's own access point, the
+/// only way a calendar address is taken from the web: anyone on a shared network
+/// could read it on the way.
+pub fn accept_change(
+    endpoint: Endpoint,
+    access: &mut AccessCode,
+    code: &str,
+    form: &Form,
+    own_link: bool,
+) -> Result<(Change, Reply), Reply> {
+    check_code(access, code)?;
+    match endpoint {
+        Endpoint::Location => {
+            let place = form.place.trim_matches(' ');
+            let moved = !form.latitude.trim_matches(' ').is_empty() || !form.longitude.trim_matches(' ').is_empty();
+            let position = if moved {
+                let latitude = degrees(&form.latitude, 90.0).ok_or(reply(
+                    400,
+                    "Latitude must be from -90 to 90. Leave both blank to keep the current position.",
+                ))?;
+                let longitude = degrees(&form.longitude, 180.0).ok_or(reply(
+                    400,
+                    "Longitude must be from -180 to 180. Leave both blank to keep the current position.",
+                ))?;
+                Some((latitude, longitude))
+            } else if place.is_empty() {
+                return Err(reply(400, "Nothing to change: fill in a name, or a latitude and longitude."));
+            } else {
+                None
+            };
+            if place.len() > 40 || has_control(place) {
+                return Err(reply(400, "Place name must be at most 40 bytes."));
+            }
+            let message = if moved {
+                "Saved. Fetching the forecast for the new position."
+            } else {
+                "Saved the name. The forecast still uses the same latitude and longitude."
+            };
+            Ok((Change::Location { position, place: place.to_string() }, reply(202, message)))
+        }
+        Endpoint::Wifi => {
+            if form.ssid.is_empty() || form.ssid.len() > 32 || has_control(&form.ssid) {
+                return Err(reply(400, "Network name must be 1 to 32 bytes."));
+            }
+            if !valid_password(&form.password) {
+                return Err(reply(
+                    400,
+                    "Password must be 8 to 63 characters, 64 hex digits, or empty for an open network.",
+                ));
+            }
+            Ok((
+                Change::Wifi { ssid: form.ssid.clone(), password: form.password.clone() },
+                reply(
+                    202,
+                    "Trying the new network. If that fails, the device returns to the current one. Its address may \
+                     change; check the settings page.",
+                ),
+            ))
+        }
+        Endpoint::Calendar => {
+            if !form.remove.is_empty() {
+                return Ok((Change::Calendar(None), reply(202, "Calendar removed.")));
+            }
+            if !own_link {
+                return Err(reply(
+                    403,
+                    "To keep the address private, add a calendar over the device's own access point (top button on \
+                     its settings page) or over USB.",
+                ));
+            }
+            let url = normalize_calendar_url(&form.url)
+                .ok_or(reply(400, "Paste the calendar's address. It starts with https:// or webcal://."))?;
+            Ok((Change::Calendar(Some(url)), reply(202, "Saved. Loading the calendar.")))
+        }
+        _ => Err(reply(404, "No such setting.")),
+    }
+}

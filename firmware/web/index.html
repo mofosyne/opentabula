@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenTabula</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 800px; margin: 0 auto; padding: 16px; }
+  img { display: block; width: 100%; height: auto; aspect-ratio: 800 / 480; background: #fff; border: 1px solid #888; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 12px 4px 0; border-bottom: 1px solid #8884; }
+  td { overflow-wrap: anywhere; }
+  fieldset { margin: 0 0 16px; border: 1px solid #8886; }
+  label { display: block; margin: 8px 0; }
+  input { display: block; box-sizing: border-box; width: 100%; max-width: 24em; font: inherit; padding: 4px; }
+  button { font: inherit; padding: 4px 16px; }
+  .result { font-weight: bold; }
+</style>
+<h1>OpenTabula</h1>
+<h2>On the screen now</h2>
+<img id="screen" alt="The image currently on the e-paper panel">
+<p id="note" role="status">Loading...</p>
+<h2>Settings</h2>
+<p id="closed">To change settings, press the middle button on the device.</p>
+<div id="settings" hidden>
+  <label>Code shown on the device
+    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"></label>
+  <form data-path="/settings/location">
+    <fieldset><legend>Location</legend>
+      <p>Blank fields stay as they are. The forecast follows latitude and longitude; the name is only a label.</p>
+      <label>Place name <input name="place" maxlength="40"></label>
+      <label>Latitude (or paste "latitude, longitude" from a maps app)
+        <input name="latitude" inputmode="text" placeholder="for example -33.87"></label>
+      <label>Longitude <input name="longitude" inputmode="text" placeholder="for example 151.21"></label>
+      <button>Save location</button>
+      <p class="result" role="status"></p>
+    </fieldset>
+  </form>
+  <form data-path="/settings/wifi">
+    <fieldset><legend>Wi-Fi</legend>
+      <p>This page is not encrypted: others on your current network could read what you send.</p>
+      <label>Network name <input name="ssid" maxlength="32" autocomplete="off" autocapitalize="none" required></label>
+      <label>Password <input name="password" type="password" maxlength="64" autocomplete="off"></label>
+      <button>Change Wi-Fi</button>
+      <p class="result" role="status"></p>
+    </fieldset>
+  </form>
+</div>
+<h2>Status</h2>
+<table id="status"></table>
+<p><a href="/screen.png">screen.png</a> | <a href="/status.json">status.json</a> |
+  <a href="/slots.json">slots.json</a> | <a href="/api.md">api.md</a></p>
+<script>
+  const ROWS = [
+    ["Page", s => s.page], ["IP address", s => s.ip], ["Name", s => s.hostname + ".local"],
+    ["Wi-Fi", s => s.access_point ? "own access point" : `${s.ssid} (${s.rssi} dBm)`], ["Location", s => s.place],
+    ["Last update", s => s.last_update], ["Script", s => s.script],
+    ["Battery", s => s.battery_percent === null ? "unknown" : `${s.battery_percent}% (${s.battery_volts.toFixed(2)} V)`],
+    ["Wi-Fi change", s => s.wifi_change ?? "-"],
+    ["Running for", s => `${Math.floor(s.uptime_s / 3600)} h ${Math.floor(s.uptime_s / 60) % 60} min`],
+  ];
+  let shown;
+  // The QR code puts the access code after '#'; move it into the field.
+  function takeCode() {
+    if (!location.hash) return;
+    document.getElementById("code").value = location.hash.slice(1);
+    history.replaceState(null, "", location.pathname);
+  }
+  addEventListener("hashchange", takeCode);
+  takeCode();
+  for (const form of document.querySelectorAll("form")) {
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      // A pasted "-33.87, 151.21" fills both fields.
+      const { latitude, longitude } = form.elements;
+      const pair = latitude?.value.match(/^\s*\(?\s*([+-]?[\d.]+)\s*,\s*([+-]?[\d.]+)\s*\)?\s*$/);
+      if (pair) [latitude.value, longitude.value] = [pair[1], pair[2]];
+      const result = form.querySelector(".result");  // next to the button, so it is seen
+      const body = new URLSearchParams(new FormData(form));
+      result.textContent = "Sending...";
+      try {
+        const reply = await fetch(form.dataset.path, {
+          method: "POST", body, signal: AbortSignal.timeout(15000),
+          headers: { "X-Code": document.getElementById("code").value.replace(/[^A-Za-z0-9]/g, "") },
+        });
+        result.textContent = await reply.text();
+        if (reply.ok && form.elements.password) form.elements.password.value = "";
+      } catch (error) {
+        result.textContent = "No answer from the device. Try again.";
+      }
+    });
+  }
+  async function refresh() {
+    const note = document.getElementById("note");
+    try {
+      const reply = await fetch("/status.json", { signal: AbortSignal.timeout(8000) });
+      if (!reply.ok) throw new Error(reply.status);
+      const status = await reply.json();
+      const open = status.page === "settings";
+      document.getElementById("settings").hidden = !open;
+      document.getElementById("closed").hidden = open;
+      document.querySelector("[name=place]").placeholder = status.place;
+      document.getElementById("status").replaceChildren(...ROWS.map(([label, value]) => {
+        const row = document.createElement("tr");
+        row.append(document.createElement("th"), document.createElement("td"));
+        row.cells[0].textContent = label;
+        row.cells[1].textContent = value(status);
+        return row;
+      }));
+      if (status.screen_version !== shown) {
+        const image = document.getElementById("screen");
+        image.onload = () => { shown = status.screen_version; };
+        image.src = "/screen.png?v=" + status.screen_version;
+      }
+      note.textContent = "Checks for changes every 10 seconds.";
+    } catch (error) {
+      note.textContent = "Cannot reach the device. It may be updating; trying again.";
+    }
+    setTimeout(refresh, 10000);
+  }
+  refresh();
+</script>
+</html>

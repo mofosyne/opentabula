@@ -1,0 +1,5 @@
+# Pins that keep these within what ESP-IDF 5.5 expects.
+esptool<5
+esp-idf-kconfig<3
+idf-component-manager~=2.2
+esp-idf-monitor<2

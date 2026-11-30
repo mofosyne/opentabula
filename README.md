@@ -1,1 +1,124 @@
-# opentabula
+# OpenTabula
+
+Standalone e-paper firmware for the Seeed TRMNL 7.5" (OG) DIY Kit: connectors
+written in C++ fill named slots, and a Lua script draws them. No server, cloud
+or account. OpenTabula is independent of the OpenDisplay project.
+
+**Direction:** the firmware is moving to Rust, with Lua layouts, built-in
+modules for standard formats and a grid of widgets; see [docs/plan.md](docs/plan.md).
+
+Website, browser installer and USB helper: https://mofosyne.github.io/opentabula/
+(published from `main` by GitHub Actions).
+
+**Status: early.** It shows a weather screen from
+[Open-Meteo](https://open-meteo.com/), stays awake, and is set up over USB.
+
+## Build and flash
+
+Needs PlatformIO. With the board on USB:
+
+```bash
+~/.platformio/penv/bin/pio run -d firmware -t upload
+```
+
+Then give it your Wi-Fi network: either from a phone (middle button, then top
+button; see [Access point](#access-point)), or over USB, which can also set a
+location:
+
+```bash
+~/.platformio/penv/bin/python tools/set_wifi.py
+```
+
+Console commands, over `pio device monitor`: `status`, `wifi SSID PASSWORD`,
+`location LAT LON NAME`, `fetch`, `redraw`, `settings`, `ap`, `forget`.
+
+A short press of the middle button opens the settings page, which shows the IP
+address, network status and a QR code for the web page. Press it again to go
+back. Press the top button on that page, or hold the middle button for 3
+seconds, to start the access point.
+
+If no update succeeds for 2 hours, a bar across the top of the weather screen
+says it is out of date and when it was last updated.
+
+## Web interface
+
+Once on Wi-Fi, the board serves `http://opentabula.local/`: the image currently
+on the panel and the device status. The same is available to programs and LLMs,
+described at `/api.md` (also [docs/api.md](docs/api.md)):
+
+| Path | Returns |
+|---|---|
+| `/screen.png` | What is on the panel now |
+| `/status.json` | Network, battery, last update, script result |
+| `/slots.json` | The data the layout script can read |
+
+Reading needs no password: **anyone on the same network can see the screen and
+status**. The access code is blanked from the web copy of the screen.
+
+### Changing settings
+
+Open the settings page with the middle button, then scan its QR code, or type the
+address and the code shown. The location and Wi-Fi network can be changed there.
+For the location, type coordinates or paste them from a maps app.
+A new network is saved only if the board can join it; otherwise it goes back to
+the old one. Leaving the settings page ends the code, and ten wrong codes lock it
+until the page is reopened. The web page is plain HTTP, so **a Wi-Fi password
+sent from it is readable by others on the current network**; use
+`tools/set_wifi.py` over USB if that matters.
+
+## Access point
+
+For setup without USB, or away from a known network. The panel shows two QR
+codes: the first joins the board's own Wi-Fi (a new name and password each
+time), the second opens the settings page at `http://192.168.4.1/`. The weather
+does not update while it is on. It closes with the middle button, after 10
+minutes without a change, or when a new network has been joined.
+
+## Work on layouts without the board
+
+The emulator in `rust/emulator` draws layouts, widgets and scenes exactly as the
+device does; [CLAUDE.md](CLAUDE.md) lists the commands and `tools/check.sh` runs
+every check that needs no board. Older way, with the C++ renderer:
+
+The PC renderer runs the same C++ drawing code as the firmware.
+
+```bash
+make -C tests all
+```
+
+This runs the tests, writes `tests/build/weather.png` from sample data, and
+regenerates [docs/api.md](docs/api.md). It needs a C++17 compiler and
+ImageMagick.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `firmware/scripts/` | Lua screen layouts |
+| `firmware/lib/core/` | Canvas, fonts, slots, Lua host, weather parser (portable) |
+| `firmware/lib/lua/` | Lua 5.4.8 |
+| `firmware/src/app/` | The firmware |
+| `firmware/src/bringup/` | Hardware test: `pio run -e bringup -t upload` |
+| `firmware/src/partialtest/` | Partial refresh experiment: `pio run -e partialtest -t upload` |
+| `tests/` | PC tests and renderer |
+| `rust/core/` | Rust port of the portable parts, in progress: `cargo +stable test` there |
+| `rust-trial/` | Test that Rust works on the board (see its README) |
+| `tools/` | Font generator, Wi-Fi setup |
+
+Design notes: [docs/CONTEXT.md](docs/CONTEXT.md). Third-party material:
+[docs/licenses.md](docs/licenses.md).
+
+## Known gaps
+
+- No deep sleep yet, so battery life is poor.
+- The access point does not start by itself when the saved network is missing.
+  The bottom button does nothing, and the top one only works on the settings
+  page.
+- A phone's location cannot be read by the page: browsers allow that only over
+  HTTPS.
+- The settings page, and its code, stay valid until you leave it.
+- The web server does not limit request sizes, so a device on the same network
+  can disrupt it.
+- The Wi-Fi password is stored unencrypted on the device.
+- A script is limited in memory, instructions and time, but one long call inside
+  Lua's own C code (such as a pathological string pattern) is not interrupted.

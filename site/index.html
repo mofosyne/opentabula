@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+<title>OpenTabula: standalone e-paper firmware</title>
+<meta name="description" content="Open firmware for the Seeed TRMNL 7.5-inch DIY kit: Lua layouts, no server, no cloud, no account.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="name" href="./">OpenTabula</a>
+  <nav><a href="./" aria-current="page">Home</a><a href="install.html">Install</a><a href="helper.html">Helper</a><a href="docs.html">Docs</a><a href="https://github.com/mofosyne/opentabula">GitHub</a></nav>
+</header>
+<main>
+<h1>A wall display that needs nobody's server</h1>
+<p class="lede">OpenTabula is open firmware for the Seeed TRMNL 7.5" (OG) DIY Kit. The display
+fetches what it shows itself and draws it with small Lua layouts. No cloud, no account, no
+subscription.</p>
+
+<img class="screen" src="screen.png" alt="The weather layout as drawn by the firmware: today's date, the current temperature with an icon, today's range with clothing advice, and the next four days.">
+
+<div class="cards">
+  <a class="card" href="install.html"><strong>Install</strong><span>Flash the firmware from this page over USB, in Chrome or Edge.</span></a>
+  <a class="card" href="helper.html"><strong>Helper</strong><span>Set Wi-Fi and location over USB, find your device, read its log.</span></a>
+  <a class="card" href="docs.html"><strong>Docs</strong><span>Write layouts, use the device's web API, read the plan.</span></a>
+</div>
+
+<h2>What it does today</h2>
+<ul>
+  <li>Shows a weather screen from <a href="https://open-meteo.com/">Open-Meteo</a>, updated every 30 minutes, with a warning bar when it is out of date.</li>
+  <li>Serves its own web page on your network: the current screen, status, and settings protected by a code shown on the display.</li>
+  <li>Starts its own Wi-Fi access point for setup from a phone.</li>
+  <li>Runs layouts under memory, instruction and time limits, so a broken script cannot hang the device.</li>
+</ul>
+<p class="note"><strong>Early.</strong> Calendar events, widgets, packages and deep sleep are planned, not done.
+Battery life is poor until deep sleep lands. See the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</p>
+
+<h2>Principles</h2>
+<ul>
+  <li><strong>Standalone and private.</strong> Nothing is sent to an outside service unless you set it up. Private data such as a calendar never reaches code that can use the network.</li>
+  <li><strong>Lua first.</strong> Layouts and service glue are small Lua scripts; common formats are built into the firmware.</li>
+  <li><strong>Open standards</strong> over platforms: iCal, RSS, JSON, OpenDisplay.</li>
+</ul>
+
+<h2>Hardware</h2>
+<p>Seeed Studio's TRMNL 7.5" (OG) DIY Kit: XIAO ESP32-S3 Plus (16 MB flash, 8 MB PSRAM), an
+800 × 480 black and white e-paper panel, three buttons and a 2000 mAh battery. Other boards are
+not supported.</p>
+<p class="muted">OpenTabula is independent of TRMNL, Seeed Studio and the OpenDisplay project.</p>
+</main>
+<footer>OpenTabula · <a href="https://github.com/mofosyne/opentabula">source on GitHub</a> · this site uses no cookies or trackers</footer>
+</body>
+</html>

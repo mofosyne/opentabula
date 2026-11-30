@@ -1,0 +1,19 @@
+# Host tests: C++ core (with sanitizers), Rust core, and the Rust Lua host
+# compared pixel for pixel with the C++ one.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: All host checks (tools/check.sh)
+        run: tools/check.sh
