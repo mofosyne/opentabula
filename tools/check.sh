@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Every check that runs without the board: C++ and Rust host tests, the Rust
+# Lua host against the C++ drawing, the emulator on every layout and scene.
+# Needs a C/C++ compiler, make and stable Rust. Run from anywhere.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+echo "== C++ core tests"
+make -s -C tests test
+
+echo "== C++ drawing of the weather layout (reference)"
+make -s -C tests build/render
+(cd tests && build/render ../firmware/scripts/weather.lua build/weather.pbm fixtures/open-meteo.json)
+
+echo "== Rust core"
+(cd rust/core && cargo test -q && cargo clippy -q --all-targets -- -D warnings)
+
+echo "== Rust Lua host (compared pixel for pixel with the C++ drawing)"
+(cd rust/script && OT_EXPECTED_PBM="$PWD/../../tests/build/weather.pbm" cargo test -q && cargo clippy -q --all-targets -- -D warnings)
+
+echo "== Emulator"
+(cd rust/emulator && cargo build -q --release && cargo clippy -q -- -D warnings)
+emu=rust/emulator/target/release/opentabula-emu
+for layout in firmware/scripts/*.lua layouts/widgets/*.lua layouts/scenes/*.json; do
+  echo "-- $layout"
+  "$emu" check "$layout"
+done
+
+echo "all checks passed"

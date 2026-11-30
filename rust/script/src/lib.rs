@@ -11,13 +11,23 @@ use opentabula_core::font::find_font;
 use opentabula_core::slots::Value;
 
 /// What a script may read besides its slots.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Context {
     /// Seconds since 1970 in local time; 0 when the clock is not set.
     pub local_time: i64,
     pub battery_volts: f32,
     /// -1 when unknown.
     pub battery_percent: i32,
+    /// The drawing area the script sees as `WIDTH` and `HEIGHT`: the screen, or
+    /// a widget's box. The frame is always full size; the caller clips.
+    pub width: i32,
+    pub height: i32,
+}
+
+impl Default for Context {
+    fn default() -> Self {
+        Context { local_time: 0, battery_volts: 0.0, battery_percent: -1, width: 800, height: 480 }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -48,6 +58,8 @@ struct CContext {
     local_time: i64,
     battery_volts: f32,
     battery_percent: c_int,
+    width: c_int,
+    height: c_int,
 }
 
 #[repr(C)]
@@ -96,6 +108,8 @@ pub fn run(source: &str, name: &str, frame: &mut [u8], slots: &Value, context: C
         local_time: context.local_time,
         battery_volts: context.battery_volts,
         battery_percent: context.battery_percent,
+        width: context.width,
+        height: context.height,
     };
     let climits = CLimits {
         memory_bytes: limits.memory_bytes,

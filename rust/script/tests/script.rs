@@ -16,7 +16,7 @@ fn slots() -> Value {
 }
 
 fn context() -> Context {
-    Context { local_time: 1_795_856_400, battery_volts: 4.05, battery_percent: 87 }
+    Context { local_time: 1_795_856_400, battery_volts: 4.05, battery_percent: 87, ..Default::default() }
 }
 
 fn draw(script: &str) -> (opentabula_script::Outcome, Vec<u8>) {
@@ -82,5 +82,9 @@ fn slots_and_context_reach_the_script() {
     );
     assert!(outcome.ok, "{}", outcome.error);
     assert!(outcome.log.starts_with("Melbourne"), "{}", outcome.log);
-    assert!(outcome.log.contains("nil") && outcome.log.contains("2026") && outcome.log.contains("87"), "{}", outcome.log);
+    assert!(
+        outcome.log.contains("nil") && outcome.log.contains("2026") && outcome.log.contains("87"),
+        "{}",
+        outcome.log
+    );
 }

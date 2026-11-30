@@ -126,7 +126,7 @@ impl Device {
         }
         let now = net::unix_time() as i64;
         let local_time = if self.fetched_at.is_some() && now > 1_700_000_000 { now + self.utc_offset } else { 0 };
-        let context = Context { local_time, battery_volts: 0.0, battery_percent: -1 };
+        let context = Context { local_time, ..Default::default() };
         let outcome = run(LAYOUT, "weather.lua", &mut self.frame, &slots, context, Limits::default());
         let summary = if outcome.ok {
             format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory)

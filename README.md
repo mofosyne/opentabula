@@ -76,6 +76,10 @@ minutes without a change, or when a new network has been joined.
 
 ## Work on layouts without the board
 
+The emulator in `rust/emulator` draws layouts, widgets and scenes exactly as the
+device does; [CLAUDE.md](CLAUDE.md) lists the commands and `tools/check.sh` runs
+every check that needs no board. Older way, with the C++ renderer:
+
 The PC renderer runs the same C++ drawing code as the firmware.
 
 ```bash

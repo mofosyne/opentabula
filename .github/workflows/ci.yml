@@ -15,25 +15,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: C++ core tests
-        run: make -C tests test
-
-      - name: C++ drawing of the weather layout, for comparison
-        run: |
-          make -C tests build/render
-          cd tests && build/render ../firmware/scripts/weather.lua build/weather.pbm fixtures/open-meteo.json
-
-      - name: Rust core tests
-        working-directory: rust/core
-        run: cargo test
-
-      - name: Rust Lua host tests
-        working-directory: rust/script
-        env:
-          OT_EXPECTED_PBM: ${{ github.workspace }}/tests/build/weather.pbm
-        run: cargo test
-
-      - name: Clippy
-        run: |
-          (cd rust/core && cargo clippy --all-targets -- -D warnings)
-          (cd rust/script && cargo clippy --all-targets -- -D warnings)
+      - name: All host checks (tools/check.sh)
+        run: tools/check.sh

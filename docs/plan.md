@@ -136,6 +136,10 @@ as the board; editor served from the device; LLM-friendly API document.
 
 ### Alongside
 
+**Emulator** (`rust/emulator`, 2026-12-01): layouts, widgets on the 4 × 4 grid
+and scenes on a PC, pixel-identical to the device, so widgets can be developed
+in sessions without the board (see `CLAUDE.md`).
+
 **Website** (GitHub Pages, built by Actions from `main`): browser installer for
 the firmware, a USB maintenance helper (Wi-Fi, location from the browser,
 calendar, console), docs. Started 2026-12-01 in `site/`. Later: the layout editor

@@ -392,7 +392,10 @@ static void open_sandbox(lua_State *L) {
     const struct {
         const char *name;
         int value;
-    } constants[] = {{"WIDTH", 800}, {"HEIGHT", 480}, {"BLACK", BLACK}, {"WHITE", WHITE}};
+    } constants[] = {{"WIDTH", run_of(L)->context->width},
+                     {"HEIGHT", run_of(L)->context->height},
+                     {"BLACK", BLACK},
+                     {"WHITE", WHITE}};
     for (size_t i = 0; i < sizeof constants / sizeof constants[0]; i++) {
         lua_pushinteger(L, constants[i].value);
         lua_setglobal(L, constants[i].name);

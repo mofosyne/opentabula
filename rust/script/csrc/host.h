@@ -6,6 +6,7 @@ typedef struct {
     int64_t local_time; /* seconds since 1970 in local time; 0 = clock not set */
     float battery_volts;
     int battery_percent; /* -1 = unknown */
+    int width, height;   /* the drawing area: 800 x 480, or a widget's box */
 } ot_script_context;
 
 typedef struct {
