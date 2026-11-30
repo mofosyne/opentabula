@@ -1,0 +1,12 @@
+# The portable parts of the firmware: no hardware, no dependencies.
+[package]
+name = "opentabula-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+
+# Keep overflow checks in tests of untrusted-input parsing.
+[profile.release]
+overflow-checks = true

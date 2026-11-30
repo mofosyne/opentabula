@@ -1,0 +1,51 @@
+//! Turns regular samples of a button into short presses and holds. Sampling,
+//! rather than edge interrupts, ignores the repeated edges of a bouncing or
+//! slowly rising pin.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PressEvent {
+    Short,
+    Hold,
+}
+
+/// A change must repeat this often.
+const STABLE_SAMPLES: u32 = 3;
+/// Between this and `HOLD_MS` nothing happens.
+const MAX_SHORT_MS: u32 = 1500;
+const HOLD_MS: u32 = 3000;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Press {
+    down: bool,
+    held: bool,
+    changed: u32,
+    pressed_at: u32,
+}
+
+impl Press {
+    /// `Short` on the release of a short press; `Hold` once, while still held.
+    /// `now_ms` may wrap around.
+    pub fn sample(&mut self, down: bool, now_ms: u32) -> Option<PressEvent> {
+        if down != self.down {
+            self.changed += 1;
+            if self.changed < STABLE_SAMPLES {
+                return None;
+            }
+            self.changed = 0;
+            self.down = down;
+            if down {
+                self.pressed_at = now_ms;
+                self.held = false;
+                return None;
+            }
+            let short = !self.held && now_ms.wrapping_sub(self.pressed_at) <= MAX_SHORT_MS;
+            return short.then_some(PressEvent::Short);
+        }
+        self.changed = 0;
+        if self.down && !self.held && now_ms.wrapping_sub(self.pressed_at) >= HOLD_MS {
+            self.held = true;
+            return Some(PressEvent::Hold);
+        }
+        None
+    }
+}

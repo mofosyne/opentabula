@@ -1,0 +1,18 @@
+//! The portable parts of OpenTabula, shared by the firmware and the PC tools:
+//! drawing, data slots, the web rules and the connectors' parsers.
+//!
+//! No hardware, no dependencies and no `unsafe`.
+#![forbid(unsafe_code)]
+
+pub mod canvas;
+pub mod font;
+mod fonts_data;
+pub mod ical;
+pub mod json;
+pub mod pages;
+pub mod png;
+pub mod press;
+pub mod settings;
+pub mod slots;
+pub mod weather;
+pub mod webapi;

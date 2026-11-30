@@ -1,0 +1,149 @@
+# Plan
+
+**Status: proposal, 2026-12-01.** Builds on the principles and architecture in
+[CONTEXT.md](CONTEXT.md) (sections 1 and 5). Phases are in order; each ends with something working on
+the board. Sizes and times are estimates.
+
+## Direction
+
+- **Firmware in Rust**, using `rust/core` (already ported and tested). The C++
+  firmware stays the working device until the Rust one matches it.
+- **Lua 5.4 only on the device**: fresh state per run, memory and instruction
+  limits (tested), strict globals, scripts loaded in chunks.
+- **Protocols in Lua by default**, as packages loaded by URL and hash and
+  approved on the device.
+- **Built-in modules in Rust** only for very common standards that would cost
+  too much in Lua, and for what the host must own (secrets, private data, the
+  device). Each is a build-time switch, so the core stays lean.
+- **Widgets**: a scene is a layout of widgets on a grid; a widget is a package plus
+  its settings.
+- **Privacy split** kept: networked runs never see what draw runs read.
+- **Not now**: WebAssembly, server apps, Bluetooth.
+
+## Where a protocol goes
+
+**Lua by default.** A protocol becomes a Rust module only if:
+
+1. it is a **very common standard and too heavy for Lua**: measured too slow or
+   too big on the board, or plainly so (JSON, XML tokenising, iCal repeat rules
+   over large calendars, QR, image decoding); or
+2. **the host must own it**: a secret (the calendar address), the device itself
+   (time, fonts for text fitting), or private data that must not meet the network.
+
+Everything else, including feed formats and every service's JSON, is a Lua
+package on top of the modules. A Lua package that turns out too slow when
+measured moves to Rust. A Rust module may use a crate if it is MIT or Apache
+licensed, maintained and small; each download is approved first.
+
+## Modules
+
+| Module | Kind | Does | When |
+|---|---|---|---|
+| `http` | host capability | HTTPS GET to approved hosts, size limits | Phase 4 |
+| `json` | Rust | decode, encode | Phase 2 |
+| `time` | Rust | dates, weekdays, formatting, time zone of the device | Phase 2 |
+| `text` | Rust | wrap, fit to a box, shorten with "…" | Phase 2 |
+| `qr` | Rust | QR codes | Phase 2 |
+| `ical` | Rust connector | fills the private `cal` slot | Phase 3 (parser done) |
+| `weather` | Rust connector | Open-Meteo into the `weather` slot | Phase 1 (done in C++) |
+| `xml` | Rust, crate (e.g. `quick-xml`, to check) | streaming, no DTDs or external entities | Phase 6 |
+| `feed` | Lua package over `xml` | RSS 2.0, Atom, RSS 1.0 into one item shape | Phase 6 |
+| `encoding` | Rust | base64, hex | when a package needs it |
+| `image` | Rust | PNG/BMP decode, scale, dither to 1 bit | later |
+| `cbor` | Rust, crate | binary JSON | only if a protocol needs it |
+
+Later candidates, none designed: MQTT, OpenDisplay, CalDAV, vCard.
+
+## Widgets and scenes
+
+- **Grid**: 4 × 4 cells of 200 × 120 pixels. A widget asks for a smallest size and
+  may offer several; full screen is 4 × 4.
+- **Drawing**: one frame, drawn widget by widget. A widget sees only its own
+  width and height, cannot draw outside its box or read pixels.
+- **No overlap**, so a widget cannot cover or fake another.
+- **Data**: each widget has its own results, store and settings; fetching is once
+  per widget, even if it appears in several scenes.
+- **Failure**: a broken widget shows an error in its own box; the others draw.
+- **Privacy**: a scene counts as private if any widget on it reads private data
+  (hides the web screen).
+- **Buttons**: top and bottom switch scenes, as now.
+- The current weather layout becomes a full-screen widget first; smaller sizes
+  later.
+
+## Phases
+
+### 0. Contract and docs
+
+Revise [app-contract.md](app-contract.md): Lua only, widgets, built-in modules,
+capabilities as Lua tables (no pointer ABI), server apps marked deferred.
+**Done when** the contract matches this plan.
+
+### 1. Rust firmware at parity
+
+Port from the C++ firmware: panel, buttons, Wi-Fi, access point, `.local` name,
+NTP, saved settings, web pages and API, weather fetch, stale warning, QR screen,
+battery. Lua host in Rust with today's script API and limits, plus strict globals
+and chunked loading.
+**Done when** the Rust firmware replaces the C++ one on the board with no lost
+features, and the PC tests and differential comparison still pass.
+
+### 2. Module system and first modules
+
+`require` for built-in modules, versioned (`text/1`); `json`, `time`, `text`, `qr`.
+`weather.lua` uses `time` instead of its own weekday code, and its "Updated" footer
+is fixed.
+**Done when** the layout draws the same picture using the modules.
+
+### 3. Calendar end to end
+
+Web form over the access point, connector, a calendar widget, the privacy rules
+(address never shown; screen hidden without the device code).
+**Done when** your own calendar shows on the board (you enter the address).
+
+### 4. Packages and fetch runs
+
+Package list with URL and SHA-256, approval by holding the top button, settings
+forms drawn by the host, fetch runs with `http`, `publish`, `results`, waking and
+batching.
+**Done when** a Lua package added by URL fetches from a service and draws.
+
+### 5. Widgets and scenes
+
+Grid layout, per-widget boxes, data and failures. **Scene editor on the web page
+by drag and drop**: drag widgets from the installed list onto the grid, resize by
+cell, click one for its settings; the preview shows the scene as drawn. Saving
+goes through the same check as other settings, so a layout change needs no button
+press unless it adds a new site.
+**Done when** one scene shows weather, calendar and one package side by side,
+arranged by dragging.
+
+### 6. XML and feeds
+
+`xml` module and a `feed` package; headlines widget. Measure the Lua feed parser on
+a large feed; move it to Rust if it is too slow.
+**Done when** a headlines widget updates hourly within the limits.
+
+### 7. Editor and preview
+
+Browser preview running `rust/core` and Lua compiled to WebAssembly, same picture
+as the board; editor served from the device; LLM-friendly API document.
+**Done when** a layout edited in the browser previews correctly and installs.
+
+### Alongside
+
+Deep sleep and battery life, over-the-air updates (needed for security fixes),
+request size limits, the 16 MB partition table.
+
+## Risks
+
+- The Rust port is the largest step; ESP-IDF Rust bindings for web server and
+  access point are untried here.
+- Widgets at several sizes make layouts harder to write.
+- A slow Lua `feed` parser would add a Rust module.
+- Lua's C code is not walled off; a flaw there reaches the firmware.
+
+## Open questions
+
+- Grid size: 4 × 4, or finer?
+- Which modules are in the default build?
+- Over-the-air updates: from where, and signed by whom?

@@ -1,0 +1,23 @@
+# Trial: Berry running the weather layout and misbehaving scripts, driven from
+# Rust, on the PC and on the board. Not the firmware.
+[package]
+name = "berry-trial"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+opentabula-core = { path = "../../rust/core" }
+
+[target.'cfg(target_os = "espidf")'.dependencies]
+esp-idf-svc = "0.54.2"
+log = "0.4"
+
+[build-dependencies]
+embuild = { version = "0.33", features = ["espidf"] }
+
+[profile.release]
+opt-level = "s"
+
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["../components/berry", "../../wasm-trial/components/native", "../../rust-trial/components/lua"]

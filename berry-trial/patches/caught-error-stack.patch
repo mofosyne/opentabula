@@ -1,0 +1,32 @@
+--- a/src/be_exec.h	2026-11-30 22:53:41.156911743 +1100
++++ b/src/be_exec.h	2026-11-30 22:53:41.202913596 +1100
+@@ -46,6 +46,7 @@
+     int depth; /* function call stack depth */
+     binstruction *ip; /* instruction pointer */
+     int refcount; /* save object reference stack */
++    int top; /* stack top when the block began (trial patch) */
+ };
+ 
+ void be_throw(bvm *vm, int errorcode);
+--- a/src/be_exec.c	2026-11-30 22:53:41.155911702 +1100
++++ b/src/be_exec.c	2026-11-30 22:53:41.202913596 +1100
+@@ -463,6 +463,7 @@
+     frame->errjmp.status = 0;
+     frame->errjmp.prev = vm->errjmp; /* save long jump list */
+     frame->refcount = vm->refstack.count; /* save reference pointer */
++    frame->top = cast_int(vm->top - vm->stack); /* trial patch */
+     vm->errjmp = &frame->errjmp;
+     fixup_exceptstack(vm, lbase);
+ }
+@@ -488,6 +489,11 @@
+              * the current function */
+             vm->top[0] = top[0]; /* exception value */
+             vm->top[1] = top[1]; /* exception argument */
++        } else { /* trial patch: caught in the same function, so drop what the error pushed */
++            bvalue *top = vm->top;
++            vm->top = vm->stack + frame->top;
++            vm->top[0] = top[0]; /* exception value */
++            vm->top[1] = top[1]; /* exception argument */
+         }
+         be_stack_pop(&vm->exceptstack);
+     } else { /* other errors cannot be catch by the except block */

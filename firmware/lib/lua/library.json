@@ -1,0 +1,9 @@
+{
+  "name": "lua",
+  "version": "5.4.8",
+  "build": {
+    "srcDir": "src",
+    "srcFilter": ["+<*.c>", "-<liolib.c>", "-<loslib.c>", "-<loadlib.c>", "-<linit.c>", "-<ldblib.c>", "-<lcorolib.c>"],
+    "flags": ["-DLUAI_MAXCCALLS=100"]
+  }
+}

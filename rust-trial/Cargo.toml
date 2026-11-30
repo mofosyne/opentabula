@@ -1,0 +1,22 @@
+# Trial: can Rust do what the firmware needs on this board? Not the firmware.
+[package]
+name = "rust-trial"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+esp-idf-svc = "0.54.2"
+log = "0.4"
+
+[build-dependencies]
+embuild = { version = "0.33", features = ["espidf"] }
+
+[profile.release]
+opt-level = "s"
+
+# Lua is the copy already in firmware/lib/lua, built as an ESP-IDF component.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/lua"]
+bindings_header = "components/lua/bindings.h"
+bindings_module = "lua"
