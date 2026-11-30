@@ -197,7 +197,7 @@ impl<'a> Canvas<'a> {
                 }
                 crossings[k] = x;
             }
-            for pair in crossings[..count].chunks_exact(2) {
+            for pair in crossings[..count].as_chunks::<2>().0 {
                 self.span((pair[0] - 0.5).ceil() as i32, (pair[1] - 0.5).ceil() as i32, y, color);
             }
         }
