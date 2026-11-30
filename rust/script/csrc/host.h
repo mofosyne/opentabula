@@ -1,0 +1,26 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct {
+    int64_t local_time; /* seconds since 1970 in local time; 0 = clock not set */
+    float battery_volts;
+    int battery_percent; /* -1 = unknown */
+} ot_script_context;
+
+typedef struct {
+    size_t memory_bytes;
+    long instructions;
+    uint32_t milliseconds;
+} ot_script_limits;
+
+typedef struct {
+    int ok;
+    char error[256];
+    size_t peak_memory;
+    uint32_t milliseconds;
+} ot_script_result;
+
+/* Runs `render(ctx)` from the script; returns result->ok. */
+int ot_script_run(const char *source, size_t len, const char *name, void *ctx, const ot_script_context *context,
+                  const ot_script_limits *limits, ot_script_result *result);

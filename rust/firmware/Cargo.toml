@@ -1,0 +1,22 @@
+# The OpenTabula firmware in Rust (proof of concept; the C++ firmware in
+# ../../firmware is still the complete one).
+[package]
+name = "opentabula"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+opentabula-core = { path = "../core" }
+opentabula-script = { path = "../script" }
+esp-idf-svc = "0.54.2"
+log = "0.4"
+
+[build-dependencies]
+embuild = { version = "0.33", features = ["espidf"] }
+
+[profile.release]
+opt-level = "s"
+
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/lua_host"]

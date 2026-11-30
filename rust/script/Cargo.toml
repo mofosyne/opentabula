@@ -1,0 +1,14 @@
+# The Lua layout host: C glue over the firmware's copy of Lua, drawing with
+# opentabula-core. On the board, Lua and csrc/ are built as an ESP-IDF component
+# by the firmware crate; elsewhere, by build.rs.
+[package]
+name = "opentabula-script"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+opentabula-core = { path = "../core" }
+
+[target.'cfg(not(target_os = "espidf"))'.build-dependencies]
+cc = "1"
