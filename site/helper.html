@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+<title>OpenTabula helper</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="helper.js"></script>
+</head>
+<body>
+<header>
+  <a class="name" href="./">OpenTabula</a>
+  <nav><a href="./">Home</a><a href="install.html">Install</a><a href="helper.html" aria-current="page">Helper</a><a href="docs.html">Docs</a><a href="https://github.com/mofosyne/opentabula">GitHub</a></nav>
+</header>
+<main>
+<h1>Maintenance helper</h1>
+<p class="lede">Set up and look after your display from this page. Everything here runs in your browser:
+what you type goes only to the device, over USB, and nothing is sent to this site or anyone else.</p>
+
+<h2 id="usb">Over USB</h2>
+<p>Connect the kit by USB, then connect below (Chrome or Edge on a desktop). The device must be running
+OpenTabula, not in download mode.</p>
+<p class="row">
+  <button id="connect">Connect</button>
+  <button id="disconnect" class="secondary" disabled>Disconnect</button>
+  <span id="usb-state" class="muted">Not connected.</span>
+</p>
+<p id="no-serial" class="note" hidden>This browser cannot talk to USB serial devices. Use Chrome or Edge on a desktop computer,
+or set up from a phone with the device's access point instead (middle button, then top button).</p>
+
+<fieldset>
+  <legend>Wi-Fi</legend>
+  <div class="row">
+    <label>Network name <input id="ssid" autocomplete="off" spellcheck="false"></label>
+    <label>Password <input id="password" type="password" autocomplete="off"></label>
+  </div>
+  <p class="row"><button data-needs-port id="send-wifi" disabled>Save on the device</button>
+  <span class="muted">Leave the password empty for an open network.</span></p>
+</fieldset>
+
+<fieldset id="location">
+  <legend>Location</legend>
+  <p class="muted">The forecast follows latitude and longitude; the name is only a label on the screen.
+  Only these numbers are sent, rounded to two decimals, to Open-Meteo by the device when it fetches the forecast.</p>
+  <div class="row">
+    <label>Latitude <input id="lat" inputmode="decimal" placeholder="-33.87"></label>
+    <label>Longitude <input id="lon" inputmode="decimal" placeholder="151.21"></label>
+    <label>Name <input id="place" maxlength="40" placeholder="Kitchen"></label>
+  </div>
+  <p class="row">
+    <button id="locate" class="secondary">Use this browser's location</button>
+    <button id="copy-location" class="secondary">Copy as "latitude, longitude"</button>
+    <button data-needs-port id="send-location" disabled>Save on the device</button>
+  </p>
+  <p class="muted" id="locate-state">Your phone's location works here because this page is served over HTTPS; the
+  device's own page cannot ask for it. Copy the pair and paste it into the latitude box on the device's page.</p>
+</fieldset>
+
+<fieldset>
+  <legend>Calendar</legend>
+  <p class="muted">An iCalendar address (<code>https://</code> or <code>webcal://</code>). The device never shows it again or logs it.
+  Calendar events are not drawn by the layout yet.</p>
+  <label>Address <input id="calendar" type="password" autocomplete="off" spellcheck="false"></label>
+  <p class="row"><button data-needs-port id="send-calendar" disabled>Save on the device</button>
+  <button data-needs-port id="calendar-off" class="secondary" disabled>Remove the calendar</button></p>
+</fieldset>
+
+<fieldset>
+  <legend>Device</legend>
+  <p class="row">
+    <button data-needs-port data-command="status" disabled>Status</button>
+    <button data-needs-port data-command="fetch" class="secondary" disabled>Update now</button>
+    <button data-needs-port data-command="redraw" class="secondary" disabled>Redraw</button>
+    <button data-needs-port data-command="settings" class="secondary" disabled>Settings page</button>
+    <button data-needs-port data-command="ap" class="secondary" disabled>Start access point</button>
+    <button data-needs-port id="forget" class="secondary" disabled>Forget Wi-Fi</button>
+  </p>
+  <label>Log <pre id="log" aria-live="polite"></pre></label>
+  <p class="row"><button id="save-log" class="secondary">Save the log</button>
+  <span class="muted">The log can contain your network name and IP address; check before sharing it.</span></p>
+</fieldset>
+
+<h2 id="find">On your network</h2>
+<p>Once it has joined Wi-Fi, the device serves its own page. This site cannot reach it for you (browsers block
+an HTTPS page from talking to a plain HTTP device), but it can open it:</p>
+<p class="row">
+  <a class="button" href="http://opentabula.local/">Open http://opentabula.local/</a>
+  <span class="muted">If that does not load (Android often cannot resolve <code>.local</code> names), use the IP address:</span>
+</p>
+<div class="row">
+  <label>IP address <input id="ip" inputmode="decimal" placeholder="192.168.1.50"></label>
+  <a class="button" id="open-ip" href="#find">Open</a>
+</div>
+<p class="muted">A short press of the middle button shows the IP address and a QR code on the display.</p>
+
+<h2>Buttons</h2>
+<table>
+  <tr><th>Screen</th><th>Top</th><th>Middle</th><th>Bottom</th></tr>
+  <tr><td>Weather</td><td>Not used yet</td><td>Short: settings. Hold 3 s: access point</td><td>Not used yet</td></tr>
+  <tr><td>Settings</td><td>Start access point</td><td>Back</td><td>Not used</td></tr>
+</table>
+
+<h2>Troubleshooting</h2>
+<table>
+  <tr><th>Seen</th><th>Try</th></tr>
+  <tr><td>No port to connect to</td><td>Another program (a serial monitor, the installer) may hold it; close it. Try another cable.</td></tr>
+  <tr><td>Connected but no replies</td><td>Press <kbd>RESET</kbd>; the device may be in download mode.</td></tr>
+  <tr><td>"cannot join Wi-Fi"</td><td>The board uses 2.4 GHz only. Check the name and password; the name is case sensitive.</td></tr>
+  <tr><td>"Out of date" bar</td><td>No update for 2 hours. Check Wi-Fi with <em>Status</em>.</td></tr>
+  <tr><td>Script error on the screen</td><td>The layout failed; the message says where. The settings page still works.</td></tr>
+</table>
+</main>
+<footer>OpenTabula · <a href="https://github.com/mofosyne/opentabula">source on GitHub</a> · nothing on this page is sent anywhere but to your device</footer>
+</body>
+</html>

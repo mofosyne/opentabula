@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>Install OpenTabula</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="esp-web-tools/install-button.js"></script>
+</head>
+<body>
+<header>
+  <a class="name" href="./">OpenTabula</a>
+  <nav><a href="./">Home</a><a href="install.html" aria-current="page">Install</a><a href="helper.html">Helper</a><a href="docs.html">Docs</a><a href="https://github.com/mofosyne/opentabula">GitHub</a></nav>
+</header>
+<main>
+<h1>Install from your browser</h1>
+<p class="lede">Connect the kit by USB, press the button, pick the port. About a minute.</p>
+
+<p><esp-web-install-button manifest="firmware/manifest.json">
+  <span slot="unsupported" class="note">Your browser cannot talk to USB devices. Use Chrome or Edge on a desktop computer.</span>
+  <span slot="not-allowed" class="note">This page must be opened over HTTPS.</span>
+</esp-web-install-button></p>
+<p class="muted" id="version">Version: loading...</p>
+<script src="version.js"></script>
+
+<h2>Before you start</h2>
+<ul>
+  <li>Use a USB-C cable that carries data, plugged into the XIAO module on the back of the board.</li>
+  <li>If no port appears, put the board in download mode: hold <kbd>BOOT</kbd> on the XIAO module, tap <kbd>RESET</kbd>, release <kbd>BOOT</kbd>. Press <kbd>RESET</kbd> again after flashing.</li>
+  <li>The installer offers to <strong>erase the device</strong>. Erasing removes saved Wi-Fi and settings; leave it off to keep them when updating.</li>
+</ul>
+
+<h2>After installing</h2>
+<ol>
+  <li>Give it your Wi-Fi: on the device press the middle button, then the top one, and join the access point it shows from your phone. Or use the <a href="helper.html">helper</a> over USB.</li>
+  <li>Set your location the same way. The <a href="helper.html#location">helper</a> can read it from your browser.</li>
+  <li>Once on Wi-Fi, the device's own page is at <code>http://opentabula.local/</code>, or at the IP address shown after a short press of the middle button.</li>
+</ol>
+
+<h2>Going back</h2>
+<p>To return to TRMNL's firmware, use <a href="https://usetrmnl.com/flash">TRMNL's web flasher</a> (DIY Kit firmware).</p>
+
+<h2>What gets written</h2>
+<table>
+  <tr><th>Part</th><th>Offset</th></tr>
+  <tr><td>Bootloader</td><td><code>0x0</code></td></tr>
+  <tr><td>Partition table</td><td><code>0x8000</code></td></tr>
+  <tr><td>Boot selector (<code>boot_app0</code>)</td><td><code>0xE000</code></td></tr>
+  <tr><td>Firmware</td><td><code>0x10000</code></td></tr>
+</table>
+<p class="muted">Saved settings live at <code>0x9000</code> and are only touched if you choose to erase. The
+firmware offered here is the complete C++ one, built from the <code>main</code> branch by GitHub Actions. The
+Rust firmware is a proof of concept and is not offered yet. The installer is
+<a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> (Apache-2.0), served from this site.</p>
+</main>
+<footer>OpenTabula · <a href="https://github.com/mofosyne/opentabula">source on GitHub</a></footer>
+</body>
+</html>

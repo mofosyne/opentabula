@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+<title>OpenTabula docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="name" href="./">OpenTabula</a>
+  <nav><a href="./">Home</a><a href="install.html">Install</a><a href="helper.html">Helper</a><a href="docs.html" aria-current="page">Docs</a><a href="https://github.com/mofosyne/opentabula">GitHub</a></nav>
+</header>
+<main>
+<h1>Docs</h1>
+
+<h2>Writing a layout</h2>
+<p>A layout is a Lua script that defines <code>render(ctx)</code> and draws one 800 × 480 black and white
+frame. It reads data from <em>slots</em> filled by the firmware (for now <code>weather</code>) and never touches
+the network itself. The same slots in give the same picture out.</p>
+<pre>function render(ctx)
+  local w = slot("weather")
+  text(24, 12, ctx.time("%A %d %B") or "No clock yet", { font = "bold32" })
+  if not w then
+    text(400, 200, "No forecast yet", { font = "bold48", align = "center" })
+    return
+  end
+  text(24, 80, w.now.temp .. "°", { font = "digits128" })
+  text(24, 240, w.place, { font = "sans24" })
+end</pre>
+<p>The built-in weather layout is a full example:
+<a href="https://github.com/mofosyne/opentabula/blob/main/firmware/scripts/weather.lua">weather.lua</a>.
+To see what a slot holds, open <code>/slots.json</code> on your device.</p>
+
+<h3>Draw API</h3>
+<p>Colours are <code>BLACK</code> and <code>WHITE</code>; <code>WIDTH</code> and <code>HEIGHT</code> are 800 and 480; (0, 0) is the top left.</p>
+<table>
+<tr><th>Call</th><th>What it does</th></tr>
+<tr><td><code>clear([color])</code></td><td>Fill the screen. Default WHITE.</td></tr>
+<tr><td><code>rect(x, y, w, h [, {fill=, color=}])</code></td><td>Rectangle outline, or filled with fill=true.</td></tr>
+<tr><td><code>line(x1, y1, x2, y2 [, {width=, color=}])</code></td><td>Straight line, width 1 to 32.</td></tr>
+<tr><td><code>circle(x, y, r [, {fill=, color=}])</code></td><td>Circle outline, or filled with fill=true.</td></tr>
+<tr><td><code>polygon({x1,y1, x2,y2, ...} [, {color=}])</code></td><td>Filled polygon, 3 to 32 points.</td></tr>
+<tr><td><code>text(x, y, value [, {font=, align=, max_w=, color=}])</code></td><td>Text with y at the top of the line. align is left, center or right about x. max_w cuts with an ellipsis. Returns the width drawn.</td></tr>
+<tr><td><code>text_width(str [, font])</code></td><td>Width of the text in pixels.</td></tr>
+<tr><td><code>slot(name)</code></td><td>Data from a connector, or nil when there is none.</td></tr>
+<tr><td><code>print(...)</code></td><td>Write to the device log.</td></tr>
+<tr><td><code>ctx.time([format])</code></td><td>Local time with strftime codes aAbBdeHIjmMpSyY%. Default "%H:%M". nil if the clock is not set.</td></tr>
+<tr><td><code>ctx.battery()</code></td><td>Returns percent, volts. nil if unknown.</td></tr>
+</table>
+<p>Fonts: <code>sans18</code>, <code>sans24</code>, <code>bold24</code>, <code>bold32</code>, <code>bold48</code>,
+<code>digits128</code> (digits and <code>% - . : ? °</code> only). Lua libraries: base (without
+<code>dofile</code>, <code>loadfile</code>, <code>load</code>), <code>table</code>, <code>string</code>,
+<code>math</code>, <code>utf8</code>. Each run is limited to 1 MB of memory, 5 million instructions and 3 seconds.</p>
+
+<h3>With an LLM</h3>
+<p>The device serves its own API reference at <code>/api.md</code> and live data at <code>/slots.json</code>. Paste
+both, with your current script, into any LLM and describe what you want. Lua differs from Python and JavaScript in
+a few places worth telling it: indexes start at 1, "not equal" is <code>~=</code>, text joins with <code>..</code>,
+and variables are global unless declared <code>local</code>.</p>
+
+<h2>The device's web API</h2>
+<table>
+<tr><th>GET</th><th>Returns</th></tr>
+<tr><td><code>/</code></td><td>Web page: the current screen, status and settings.</td></tr>
+<tr><td><code>/screen.png</code></td><td>What is on the panel now, 800 × 480, 1-bit. Secrets on the settings page are blanked.</td></tr>
+<tr><td><code>/status.json</code></td><td>Network, battery, last update and script result.</td></tr>
+<tr><td><code>/slots.json</code></td><td>Every slot with its current value.</td></tr>
+<tr><td><code>/api.md</code></td><td>The full reference, including how to change settings.</td></tr>
+</table>
+<p>Pages are unencrypted and open to anyone on your network; do not expose the device to the internet.</p>
+
+<h2>Project documents</h2>
+<ul>
+  <li><a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">Plan</a>: where the project is going, in phases.</li>
+  <li><a href="https://github.com/mofosyne/opentabula/blob/main/docs/CONTEXT.md">Context</a>: principles, architecture, hardware notes and decisions.</li>
+  <li><a href="https://github.com/mofosyne/opentabula/blob/main/docs/app-contract.md">App contract</a>: the proposed rules for packages and widgets.</li>
+  <li><a href="https://github.com/mofosyne/opentabula/blob/main/docs/script-languages.md">Script languages</a>: why Lua, compared with Berry, Wren, MicroQuickJS and others.</li>
+  <li><a href="https://github.com/mofosyne/opentabula/blob/main/README.md">README</a>: building and flashing from source.</li>
+</ul>
+</main>
+<footer>OpenTabula · <a href="https://github.com/mofosyne/opentabula">source on GitHub</a></footer>
+</body>
+</html>

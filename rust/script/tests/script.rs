@@ -31,8 +31,10 @@ fn weather_layout_matches_the_cpp_drawing() {
     assert!(outcome.ok, "{}", outcome.error);
     let black = frame.iter().map(|b| b.count_zeros()).sum::<u32>();
     assert!(black > 10_000, "nearly blank: {black}");
-    // When the C++ renderer's output is present (tests/Makefile), compare exactly.
-    if let Ok(expected) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../wasm-trial/build/native.pbm")) {
+    // When the C++ renderer's drawing is given (CI sets it), compare exactly.
+    let path = std::env::var("OT_EXPECTED_PBM")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/build/weather.pbm").into());
+    if let Ok(expected) = std::fs::read(path) {
         let pixels = &expected[expected.len() - frame.len()..];
         let wrong = frame.iter().zip(pixels).filter(|(a, b)| **a != !**b).count();
         assert_eq!(wrong, 0, "bytes differ from the C++ drawing");

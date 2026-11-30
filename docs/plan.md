@@ -80,6 +80,11 @@ capabilities as Lua tables (no pointer ABI), server apps marked deferred.
 
 ### 1. Rust firmware at parity
 
+Proof of concept on the board since 2026-12-01 ([../rust/firmware](../rust/firmware/README.md)):
+Wi-Fi, forecast, Lua layout through the new C host in `rust/script`, panel, web
+pages.
+
+
 Port from the C++ firmware: panel, buttons, Wi-Fi, access point, `.local` name,
 NTP, saved settings, web pages and API, weather fetch, stale warning, QR screen,
 battery. Lua host in Rust with today's script API and limits, plus strict globals
@@ -130,6 +135,12 @@ as the board; editor served from the device; LLM-friendly API document.
 **Done when** a layout edited in the browser previews correctly and installs.
 
 ### Alongside
+
+**Website** (GitHub Pages, built by Actions from `main`): browser installer for
+the firmware, a USB maintenance helper (Wi-Fi, location from the browser,
+calendar, console), docs. Started 2026-12-01 in `site/`. Later: the layout editor
+and preview (phase 7) can live there too.
+
 
 Deep sleep and battery life, over-the-air updates (needed for security fixes),
 request size limits, the 16 MB partition table.

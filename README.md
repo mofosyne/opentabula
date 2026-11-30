@@ -7,6 +7,9 @@ or account. OpenTabula is independent of the OpenDisplay project.
 **Direction:** the firmware is moving to Rust, with Lua layouts, built-in
 modules for standard formats and a grid of widgets; see [docs/plan.md](docs/plan.md).
 
+Website, browser installer and USB helper: https://mofosyne.github.io/opentabula/
+(published from `main` by GitHub Actions).
+
 **Status: early.** It shows a weather screen from
 [Open-Meteo](https://open-meteo.com/), stays awake, and is set up over USB.
 
