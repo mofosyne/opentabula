@@ -229,3 +229,23 @@ fn probing_finds_who_answers_to_a_name() {
     assert_eq!(answer(&probe("kitchen.local"), PORT, &device()), None);
     assert!(read_addresses(&question, "opentabula.local").is_empty(), "a query is not an answer");
 }
+
+#[test]
+fn captive_dns_points_every_name_at_the_device() {
+    use opentabula_core::mdns::answer_all;
+    let ip = [192, 168, 71, 1];
+    let mut q = ask(0x4242, "connectivitycheck.gstatic.com", 1, 1);
+    q[2] = 0x01; // recursion desired, as phones ask
+    let reply = answer_all(&q, ip).expect("an answer");
+    assert_eq!(&reply[..4], &[0x42, 0x42, 0x85, 0x80], "same id, response, authoritative, no error");
+    assert_eq!(counts(&reply), [1, 1, 0, 0]);
+    assert!(contains(&reply, &[0, 1, 0, 1, 0, 0, 0, 10, 0, 4, 192, 168, 71, 1]));
+
+    let aaaa = answer_all(&ask(1, "example.org", 28, 1), ip).unwrap();
+    assert_eq!(counts(&aaaa), [1, 0, 0, 0], "no IPv6 address, no error");
+
+    let mut response = q.clone();
+    response[2] |= 0x80;
+    assert_eq!(answer_all(&response, ip), None);
+    assert_eq!(answer_all(&q[..10], ip), None);
+}

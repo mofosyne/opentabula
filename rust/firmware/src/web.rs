@@ -173,6 +173,11 @@ fn devices(shared: &Shared) -> Value {
 
 fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
     let code = request.header(CODE_HEADER).unwrap_or("").to_string();
+    // Which requests arrive, never their contents: helps when a phone cannot
+    // reach the page. The status page polls every 10 s, so it is left out.
+    if route.endpoint != Endpoint::Status {
+        log::info!("web: {}", route.path);
+    }
     match route.endpoint {
         Endpoint::Page => reply(request, 200, route.content_type, PAGE.as_bytes()),
         Endpoint::Screen => match screen(shared, &code) {
@@ -216,6 +221,35 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
     }
 }
 
+/// Pages phones fetch to check for internet (Android, Apple, Windows, Firefox).
+/// On the access point they are sent to the device's page, so the phone offers
+/// to open it; elsewhere they do not exist.
+const CONNECTIVITY_CHECKS: [&str; 9] = [
+    "/generate_204",
+    "/gen_204",
+    "/hotspot-detect.html",
+    "/library/test/success.html",
+    "/connecttest.txt",
+    "/ncsi.txt",
+    "/redirect",
+    "/canonical.html",
+    "/success.txt",
+];
+
+fn connectivity_check(shared: &Mutex<Shared>, request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
+    let (on_ap, ip) = {
+        let s = shared.lock().unwrap();
+        (s.access_point, s.ip.clone())
+    };
+    if !on_ap {
+        return reply(request, 404, "text/plain", b"Not found. See /api.md\n");
+    }
+    log::info!("web: phone's connectivity check, sent to the page");
+    let location = format!("http://{ip}/");
+    request.into_response(302, None, &[("Location", location.as_str()), ("Cache-Control", "no-store")])?;
+    Ok(())
+}
+
 pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error> {
     // The Lua parser recurses, and the private screen is drawn here.
     let mut server = EspHttpServer::new(&Configuration { stack_size: 32 * 1024, ..Default::default() })?;
@@ -223,6 +257,10 @@ pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error
         let s = shared.clone();
         let method = if route.post { Method::Post } else { Method::Get };
         server.fn_handler(route.path, method, move |request| serve(&s, route, request))?;
+    }
+    for path in CONNECTIVITY_CHECKS {
+        let s = shared.clone();
+        server.fn_handler(path, Method::Get, move |request| connectivity_check(&s, request))?;
     }
     Ok(server)
 }

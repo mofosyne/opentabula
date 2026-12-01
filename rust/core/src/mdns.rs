@@ -539,3 +539,30 @@ pub fn read_addresses(packet: &[u8], host: &str) -> Vec<[u8; 4]> {
         })
         .collect()
 }
+
+// ---------------------------------------------------------------- captive DNS
+
+/// The reply to an ordinary DNS query (port 53) on the device's own access
+/// point: every name is the device, so a phone's connectivity check reaches it
+/// and the phone opens the page. `A` and `ANY` questions get `ip`; others get
+/// an empty answer. `None` for anything that is not one standard query.
+pub fn answer_all(query: &[u8], ip: [u8; 4]) -> Option<Vec<u8>> {
+    let mut reader = Reader { packet: query, at: 0 };
+    let head = header(&mut reader)?;
+    if head.flags & FLAG_RESPONSE != 0 || (head.flags >> 11) & 0xF != 0 || head.counts[0] != 1 {
+        return None;
+    }
+    let q = question(&mut reader)?;
+    let wants_address = (q.kind == TYPE_A || q.kind == TYPE_ANY) && q.class & !UNICAST_RESPONSE == CLASS_IN;
+    let mut w = Writer(Vec::new());
+    // Response, recursion desired copied, recursion available, no error.
+    let flags = FLAG_RESPONSE | FLAG_AUTHORITATIVE | (head.flags & 0x0100) | 0x0080;
+    w.header(head.id, flags, [1, usize::from(wants_address), 0, 0]);
+    w.name(&q.name);
+    w.u16(q.kind);
+    w.u16(q.class);
+    if wants_address {
+        w.record(&Record { name: q.name, flush: false, ttl: LEGACY_TTL, data: Data::A(ip) }, true);
+    }
+    Some(w.0)
+}

@@ -9,6 +9,7 @@
 //! Not yet: deep sleep.
 
 mod battery;
+mod captive;
 mod console;
 mod keep;
 mod mdns;
@@ -908,6 +909,9 @@ fn main() {
             mdns::Names { own: hostname.clone(), shared: SHARED_NAME.into(), instance: format!("OpenTabula {suffix}") };
         if let Err(e) = mdns::start(shared.clone(), names) {
             info!("mdns: cannot start: {e}");
+        }
+        if let Err(e) = captive::start(shared.clone()) {
+            info!("captive: cannot start: {e}");
         }
     }
     let mut device = Device {
