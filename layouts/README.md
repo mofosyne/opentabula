@@ -14,7 +14,17 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 |---|---|---|
 | [widgets/clock.lua](widgets/clock.lua) | Day and date | any |
 | [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit | 2 × 1 and up |
+| [widgets/hourly.lua](widgets/hourly.lua) | Temperature over the next 24 hours, midnight marked; today from 00:00 without a clock | any; 2 × 2 and up for the title |
 | [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures and chance of rain per day; a sparkline of highs when one row high | any; 2 × 2 and up for the full chart |
+
+## Weather data
+
+`slot("weather")` has `place`, `now` (`temp`, `code`), `updated`, `stale` and
+`days`, one per day from today. Each day has `date`, `code`, `min`, `max`,
+`rain` (chance, %), `uv`, `morning`, `midday`, `afternoon` (08:00, 12:00, 16:00,
+whole degrees) and `temps`: 24 hourly temperatures to 0.1°, `temps[1]` at 00:00,
+`nil` for an hour the forecast lacks. The emulator's sample is
+`tests/fixtures/open-meteo.json`.
 
 ## Libraries
 
@@ -25,7 +35,7 @@ emulator offers `require` for now: the device gets it with the module system
 
 | File | Gives |
 |---|---|
-| [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
+| [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point, x axis `ticks`), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
 | [lib/dates.lua](lib/dates.lua) | `weekday("2026-11-28")` → `"Sat"` |
 
 ```lua

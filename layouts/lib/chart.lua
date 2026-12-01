@@ -139,7 +139,8 @@ end
 -- A line graph with its top and bottom values labelled on the left.
 -- opts: min, max, unit ("°"), fill ("solid", "lines", "dots"), width,
 -- mark (index of a point to mark with a dotted line, such as "now"),
--- labels (false to leave them out).
+-- ticks (x axis labels: a list of {index, "text"}), labels (false to leave the
+-- value labels out).
 function chart.line(x, y, w, h, values, opts)
   opts = opts or {}
   local lo, hi = extent(values)
@@ -147,6 +148,8 @@ function chart.line(x, y, w, h, values, opts)
   lo, hi = range_of(opts, lo, hi)
   local width = opts.width or 2
   local gutter = 0
+  local axis = (opts.ticks and h >= 3 * LABEL_H + 8) and LABEL_H + 4 or 0
+  h = h - axis
   local show_labels = opts.labels ~= false and h >= 2 * LABEL_H + 8 and w >= 120
   local top_label, bottom_label = label(hi, opts), label(lo, opts)
   if show_labels then
@@ -169,6 +172,24 @@ function chart.line(x, y, w, h, values, opts)
     chart.dotted(px(opts.mark), y, px(opts.mark), y + h - 1, 3)
   end
   trace(values, px, py, width)
+  if axis > 0 then
+    local bottom = area_y + area_h - 1
+    local free = x -- labels that would touch the one before are left out
+    for _, tick in ipairs(opts.ticks) do
+      local i, name = tick[1], tick[2]
+      if i >= 1 and i <= count(values) then
+        local tx = px(i)
+        -- Keep labels inside the box at either end.
+        local half = text_width(name, FONT) // 2
+        local cx = math.max(x + half, math.min(x + w - 1 - half, tx))
+        if cx - half >= free then
+          line(tx, bottom, tx, bottom + 4)
+          text(cx, bottom + 5, name, { font = FONT, align = "center" })
+          free = cx + half + 8
+        end
+      end
+    end
+  end
 end
 
 -- Bars from a baseline. opts: max (default the largest value), unit,

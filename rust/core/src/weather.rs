@@ -72,6 +72,14 @@ fn rounded(list: &[&str], i: usize) -> Value {
     }
 }
 
+/// A numeric item to one decimal place; absent or "null" gives nil.
+fn tenths(list: &[&str], i: usize) -> Value {
+    match list.get(i).and_then(|item| leading_number(item)) {
+        Some(v) if v.abs() < 1e6 => Value::Number((v * 10.0).round() / 10.0),
+        _ => Value::Nil,
+    }
+}
+
 /// `None` when the answer holds no daily forecast.
 pub fn parse_open_meteo(json: &str, place: &str) -> Option<Forecast> {
     let daily = &json[json.find("\"daily\":{")?..];
@@ -118,19 +126,32 @@ pub fn parse_open_meteo(json: &str, place: &str) -> Option<Forecast> {
             .set("min", rounded(&mins, i))
             .set("rain", rounded(&rain, i))
             .set("uv", rounded(&uv, i));
-        // Temperatures at 08:00, 12:00 and 16:00, from the hourly list.
+        // From the hourly list: `temps`, one per hour of the day by the hour in
+        // its time (temps[1] is 00:00; nil where missing; on a daylight saving
+        // day a repeated hour keeps its first value), and 08:00, 12:00, 16:00.
+        let mut hours = vec![Value::Nil; 24];
+        let mut filled = [false; 24];
         for (h, time) in times.iter().take(temperatures.len()).enumerate() {
             if time.len() < 13 || time.get(..10) != Some(*date) {
                 continue;
             }
-            let name = match time.get(11..13).and_then(leading_number).map(|hour| hour as i64) {
-                Some(8) => "morning",
-                Some(12) => "midday",
-                Some(16) => "afternoon",
+            let Some(hour) = time.get(11..13).and_then(leading_number).map(|hour| hour as i64) else { continue };
+            if !(0..24).contains(&hour) {
+                continue;
+            }
+            if !filled[hour as usize] {
+                hours[hour as usize] = tenths(&temperatures, h);
+                filled[hour as usize] = true;
+            }
+            let name = match hour {
+                8 => "morning",
+                12 => "midday",
+                16 => "afternoon",
                 _ => continue,
             };
             day.set(name, rounded(&temperatures, h));
         }
+        day.set("temps", Value::List(hours));
         days.push(day);
     }
     slot.set("days", days);
