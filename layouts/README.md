@@ -12,13 +12,53 @@ helpers); once it has run, reading or creating an unknown global is an error,
 so prefer `local`. Write it to fit any size it claims, from
 one cell (200 × 120) up, and to say something useful when its data is missing.
 
-| File | Shows | Sizes |
+| File | Shows | Settings |
 |---|---|---|
-| [widgets/agenda.lua](widgets/agenda.lua) | Coming events from the calendar, grouped by day; "+N more" when they do not fit. One row high: no headings, other days' events start with the weekday. 560 pixels wide or more: two columns | any |
-| [widgets/clock.lua](widgets/clock.lua) | Day and date; the day of the month large from 2 × 2 (beside the weekday from 3 columns wide) | any |
-| [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit; icons when two rows high or more | 2 × 1 and up |
-| [widgets/hourly.lua](widgets/hourly.lua) | Temperature over the next 24 hours, midnight marked; today from 00:00 without a clock | any; 2 × 2 and up for the title |
-| [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | any |
+| [widgets/agenda.lua](widgets/agenda.lua) | Coming events from the calendar, grouped by day; "+N more" when they do not fit. One row high: no headings, other days' events start with the weekday. 560 pixels wide or more: two columns | `look_ahead` (days) |
+| [widgets/clock.lua](widgets/clock.lua) | Day and date; the day of the month large from 2 × 2 (beside the weekday from 3 columns wide) | `big_date` |
+| [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit; icons when two rows high or more. At least 2 × 1 | `days`, `icons` |
+| [widgets/hourly.lua](widgets/hourly.lua) | Temperature over the next 24 hours, midnight marked; today from 00:00 without a clock; the title from 2 × 2 | `hours`, `title` |
+| [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | `rain` |
+
+## Manifests and settings
+
+A widget may have a manifest, `widgets/NAME.json` beside `NAME.lua`: its
+smallest size and its settings. The editor draws a form for the settings, the
+scene file keeps the values, and the widget reads them from `ctx.settings`,
+always with every key present (the default where the scene gives none):
+
+```json
+{ "min_size": [2, 1],
+  "settings": [
+    { "key": "days", "label": "Days shown (at most)", "type": "number", "min": 1, "max": 6, "default": 6 },
+    { "key": "icons", "label": "Weather icons when tall", "type": "bool", "default": true } ] }
+```
+
+```lua
+local shown = math.min(#w.days - 1, ctx.settings.days)
+```
+
+| Type | Fields besides `key`, `label`, `default` | Value |
+|---|---|---|
+| `number` | `min`, `max` | a whole number in range |
+| `bool` | | `true` or `false` |
+| `choice` | `options`: 2 to 12 strings | one of the options |
+| `text` | `max_len` (at most 80, default 40) | plain text |
+
+At most 8 settings. A scene gives values in the widget's entry, and keeps only
+those that differ from the default:
+
+```json
+{ "script": "../widgets/days.lua", "at": [0, 3], "size": [4, 1], "settings": { "days": 3 } }
+```
+
+The checks: a box smaller than `min_size`, an unknown key or a value that does
+not fit is refused when you save in the editor and when the emulator draws a
+scene. A scene already stored on the device never stops a widget: a bad value
+falls back to the default, a number out of range is pulled into range. To try a
+single widget with settings: `opentabula-emu render layouts/widgets/days.lua
+--set days=3 --set icons=false`. A widget with no manifest has no settings and
+any size.
 
 ## Weather data
 
@@ -76,8 +116,9 @@ rust/emulator/target/release/opentabula-emu edit layouts/scenes/example.json
 ```
 
 Drag widgets from the list onto the grid, drag a box to move it and its corner
-to resize it (or arrow keys, Shift+arrows, Delete); the preview is drawn by the
-emulator after each change, and Save writes the scene file. It lists the
+to resize it (or arrow keys, Shift+arrows, Delete), and click a box to change
+its [settings](#manifests-and-settings); the preview is drawn by the emulator
+after each change, and Save writes the scene file. It lists the
 widgets in `../widgets` next to the scene and writes only that one file. A new
 file name starts an empty scene.
 A widget that fails shows its error in its own box; the others still draw.

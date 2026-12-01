@@ -20,6 +20,8 @@
 //!   --stale          mark the weather as out of date
 //!   --settings       draw the firmware's settings page instead of the layout
 //!   --lib DIR        where require("name") finds name.lua (default: layouts/lib)
+//!   --set KEY=VALUE  a setting for the widget being rendered or checked (repeatable); the
+//!                    widget's manifest, NAME.json beside NAME.lua, says which exist
 
 mod editor;
 
@@ -37,7 +39,8 @@ use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
 use opentabula_core::webapi::api_document;
-use opentabula_script::{api_markdown, run_with_libraries, scene, Context, Limits, Outcome};
+use opentabula_script::manifest::Manifest;
+use opentabula_script::{api_markdown, run_widget, scene, Context, Limits, Outcome};
 
 const DEFAULT_WEATHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/open-meteo.json");
 const DEFAULT_CALENDAR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/calendar.ics");
@@ -59,6 +62,8 @@ struct Options {
     settings: bool,
     port: u16,
     lib: PathBuf,
+    /// `--set KEY=VALUE`, for a single widget.
+    set: Vec<(String, String)>,
 }
 
 fn usage() -> ExitCode {
@@ -113,6 +118,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         settings: false,
         port: 8080,
         lib: PathBuf::from(DEFAULT_LIB),
+        set: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -133,6 +139,11 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--stale" => options.stale = true,
             "--settings" => options.settings = true,
             "--lib" => options.lib = value()?.into(),
+            "--set" => {
+                let pair = value()?;
+                let (key, text) = pair.split_once('=').ok_or("--set needs KEY=VALUE")?;
+                options.set.push((key.to_string(), text.to_string()));
+            }
             "--port" => options.port = value()?.parse().map_err(|_| "bad --port")?,
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             other => options.layout = other.into(),
@@ -217,7 +228,41 @@ fn run_file(
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // The host has already checked the name: it cannot leave the folder.
     let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
-    Ok(run_with_libraries(&source, &name, frame, slots, context(options, width, height), Limits::default(), Some(&find)))
+    let settings = widget_settings(path, options)?;
+    let context = context(options, width, height);
+    Ok(run_widget(&source, &name, frame, slots, &settings, context, Limits::default(), Some(&find)))
+}
+
+/// A widget's manifest, NAME.json beside NAME.lua, if it has one.
+fn manifest_beside(path: &Path) -> Result<Option<Manifest>, String> {
+    let manifest_path = path.with_extension("json");
+    match std::fs::read_to_string(&manifest_path) {
+        Ok(text) => Manifest::parse(&text).map(Some).map_err(|e| format!("{}: {e}", manifest_path.display())),
+        Err(_) => Ok(None),
+    }
+}
+
+/// The settings a single widget gets: its manifest's defaults, with `--set`
+/// values checked against it. A script without a manifest has none.
+fn widget_settings(path: &Path, options: &Options) -> Result<Value, String> {
+    let Some(manifest) = manifest_beside(path)? else {
+        return if options.set.is_empty() {
+            Ok(Value::map())
+        } else {
+            Err(format!("--set needs {} to have a manifest", path.with_extension("json").display()))
+        };
+    };
+    let mut given = Value::map();
+    for (key, text) in &options.set {
+        // 3 and true read as a number and a bool, anything else as text.
+        given.set(
+            key,
+            from_json(text)
+                .filter(|v| !matches!(v, Value::Map(_) | Value::List(_)))
+                .unwrap_or(Value::Str(text.clone())),
+        );
+    }
+    Ok(manifest.resolve(&manifest.check(&given)?))
 }
 
 fn context(options: &Options, width: i32, height: i32) -> Context {
@@ -229,7 +274,6 @@ fn context(options: &Options, width: i32, height: i32) -> Context {
         height,
     }
 }
-
 
 /// A scene file: {"widgets": [{"script": "clock.lua", "at": [0, 0], "size": [2, 1]}, ...]},
 /// paths relative to the scene file. Each widget draws in its own box, sees that
@@ -248,12 +292,18 @@ fn draw_scene_value(
     options: &Options,
     slots: &Value,
 ) -> Result<(Vec<u8>, Outcome), String> {
-    let placed = scene::parse(scene)?;
-    let mut frame = vec![0xFF; FRAME_BYTES];
+    if !options.set.is_empty() {
+        return Err("--set is for a single widget; put settings in the scene file".into());
+    }
     let source = |script: &str| std::fs::read_to_string(base.join(script)).ok();
+    let manifests = |script: &str| std::fs::read_to_string(base.join(script).with_extension("json")).ok();
+    // Strict here: a typo in a setting, or a box smaller than the widget allows, is an error.
+    let placed = scene::validate(&scene::parse(scene)?, &manifests)?;
+    let mut frame = vec![0xFF; FRAME_BYTES];
     // The host has already checked the name: it cannot leave the folder.
     let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
-    let outcome = scene::draw(&placed, &mut frame, slots, context(options, 800, 480), Limits::default(), &source, Some(&find));
+    let context = context(options, 800, 480);
+    let outcome = scene::draw(&placed, &mut frame, slots, context, Limits::default(), &source, &manifests, Some(&find));
     Ok((frame, outcome))
 }
 

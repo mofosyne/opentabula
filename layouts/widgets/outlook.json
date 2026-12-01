@@ -1,0 +1,6 @@
+{
+  "min_size": [1, 1],
+  "settings": [
+    { "key": "rain", "label": "Chance of rain when tall", "type": "bool", "default": true }
+  ]
+}

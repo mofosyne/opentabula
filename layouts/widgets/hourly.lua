@@ -1,17 +1,16 @@
--- Hourly widget: the temperature over the next 24 hours, from the current hour.
--- A dotted line marks midnight. Without a clock, today from 00:00.
+-- Hourly widget: the temperature over the next hours (24 unless the setting says
+-- fewer), from the current hour. A dotted line marks midnight. Without a clock,
+-- today from 00:00.
 -- Data: slot("weather"), each day's `temps` (24 values, temps[1] at 00:00).
--- Libraries: layouts/lib. Draw API: docs/api.md
+-- Settings: hours, title (hourly.json). Libraries: layouts/lib. Draw API: docs/api.md
 
 local chart = require("chart")
 
-local HOURS = 24
-
--- The 25 temperatures from `hour` on `start` (an index into days), with gaps
--- as false, and the hour of the day of each.
-local function window(days, start, hour)
-  local values, hours = { n = HOURS + 1 }, {}
-  for k = 1, HOURS + 1 do
+-- The count + 1 temperatures from `hour` on `start` (an index into days), with
+-- gaps as false, and the hour of the day of each.
+local function window(days, start, hour, count)
+  local values, hours = { n = count + 1 }, {}
+  for k = 1, count + 1 do
     local h = hour + k - 1
     local day = days[start + h // 24]
     local t = day and day.temps and day.temps[h % 24 + 1]
@@ -39,11 +38,12 @@ function render(ctx)
   local start = today and find_day(days, today)
   local hour = start and tonumber(ctx.time("%H")) or 0
   start = start or 1
-  local values, hours = window(days, start, hour)
+  local count = ctx.settings.hours
+  local values, hours = window(days, start, hour, count)
 
   local ticks, midnight = {}, nil
   local every = WIDTH >= 600 and 3 or WIDTH >= 400 and 6 or 12
-  for k = 1, HOURS + 1 do
+  for k = 1, count + 1 do
     if hours[k] == 0 and k > 1 then midnight = k end
     if k == 1 and today then
       ticks[#ticks + 1] = { 1, "Now" }
@@ -55,7 +55,9 @@ function render(ctx)
   local top = 0
   if HEIGHT >= 200 then
     top = 36
-    text(8, 4, today and "Next 24 hours" or "Today", { font = "bold24" })
+    local title = ctx.settings.title
+    if title == "" then title = today and ("Next " .. count .. " hours") or "Today" end
+    text(8, 4, title, { font = "bold24", max_w = WIDTH - 140 })
     local now = w.now and w.now.temp
     if today and now then text(WIDTH - 8, 6, "Now " .. now .. "°", { font = "sans24", align = "right" }) end
   end

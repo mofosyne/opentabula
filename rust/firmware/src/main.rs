@@ -199,10 +199,11 @@ pub fn render_main(frame: &mut [u8], slots: &Value, context: Context, placed: &[
 /// Draws a scene of built-in widgets.
 pub fn draw_scene(placed: &[Placed], frame: &mut [u8], slots: &Value, context: Context) -> opentabula_script::Outcome {
     let library = |name: &str| builtin::library(name);
-    scene::draw(placed, frame, slots, context, Limits::default(), &builtin::widget, Some(&library))
+    scene::draw(placed, frame, slots, context, Limits::default(), &builtin::widget, &builtin::manifest, Some(&library))
 }
 
-/// Checks a scene: inside the grid, no overlap, built-in widgets only.
+/// Checks a scene: inside the grid, no overlap, built-in widgets only, each at
+/// least its smallest size, with settings that fit its manifest.
 pub fn check_scene(scene_value: &Value) -> Result<Vec<Placed>, String> {
     let placed = scene::parse(scene_value)?;
     for p in &placed {
@@ -210,7 +211,7 @@ pub fn check_scene(scene_value: &Value) -> Result<Vec<Placed>, String> {
             return Err(format!("{} is not a widget on this device", p.script));
         }
     }
-    Ok(placed)
+    scene::validate(&placed, &builtin::manifest)
 }
 
 /// A QR code for the firmware's own pages; none if the text is too long.

@@ -57,7 +57,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
 }
 
 /// The widgets a scene may use: `*.lua` in `../widgets` next to the scene's
-/// folder, by name, each with the first line of its leading comment.
+/// folder, by name, each with its source.
 fn widgets(scene: &Path) -> Vec<(String, String)> {
     let dir = widgets_dir(scene);
     let mut found: Vec<(String, String)> = std::fs::read_dir(&dir)
@@ -68,8 +68,7 @@ fn widgets(scene: &Path) -> Vec<(String, String)> {
             let name = entry.file_name().to_string_lossy().strip_suffix(".lua")?.to_string();
             widget_name(&format!("../widgets/{name}.lua"))?;
             let source = std::fs::read_to_string(entry.path()).ok()?;
-            let about = scene::about(&source);
-            Some((name, about))
+            Some((name, source))
         })
         .collect();
     found.sort();
@@ -80,16 +79,23 @@ fn widgets_dir(scene: &Path) -> PathBuf {
     scene.parent().unwrap_or(Path::new("")).join("../widgets")
 }
 
-/// Checks a scene sent by the page: inside the grid, no overlap, and only
-/// widgets from the widgets folder.
-fn check_scene(scene: &Value, known: &[String]) -> Result<Vec<Placed>, String> {
+/// A widget's manifest text, `../widgets/NAME.json` next to the scene's folder.
+fn manifest_text(scene: &Path, script: &str) -> Option<String> {
+    let name = widget_name(script)?;
+    std::fs::read_to_string(widgets_dir(scene).join(format!("{name}.json"))).ok()
+}
+
+/// Checks a scene sent by the page: inside the grid, no overlap, only widgets
+/// from the widgets folder, at least their smallest size, and settings that fit
+/// their manifests. Returns the widgets as the scene file keeps them.
+fn check_scene(scene_path: &Path, scene: &Value, known: &[String]) -> Result<Vec<Placed>, String> {
     let placed = scene::parse(scene)?;
     for p in &placed {
         if !widget_name(&p.script).is_some_and(|n| known.iter().any(|k| k == n)) {
             return Err(format!("{} is not in the widgets folder", p.script));
         }
     }
-    Ok(placed)
+    scene::validate(&placed, &|script| manifest_text(scene_path, script))
 }
 
 fn parse_body(body: &[u8]) -> Result<Value, String> {
@@ -115,28 +121,28 @@ pub fn edit(options: &Options) -> Result<bool, String> {
         };
         let known: Vec<(String, String)> = widgets(&scene_path);
         let names: Vec<String> = known.iter().map(|(n, _)| n.clone()).collect();
+        let scene_path = &scene_path;
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/") => respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE.as_bytes()),
             ("GET", "/widgets.json") => {
                 let list = known
                     .iter()
-                    .map(|(name, about)| {
-                        let mut item = Value::map();
-                        item.set("name", name.as_str()).set("about", about.as_str());
-                        item
+                    .map(|(name, source)| {
+                        let manifest = manifest_text(scene_path, &format!("../widgets/{name}.lua"));
+                        scene::widget_info(name, source, manifest.as_deref())
                     })
                     .collect::<Vec<_>>();
                 let mut out = Value::map();
                 out.set("widgets", Value::List(list)).set("scene", scene_path.display().to_string());
                 respond(&mut stream, "200 OK", "application/json", to_json(&out).as_bytes());
             }
-            ("GET", "/scene.json") => match std::fs::read_to_string(&scene_path) {
+            ("GET", "/scene.json") => match std::fs::read_to_string(scene_path) {
                 Ok(text) => respond(&mut stream, "200 OK", "application/json", text.as_bytes()),
                 Err(_) => respond(&mut stream, "200 OK", "application/json", b"{\"widgets\": []}"),
             },
             ("POST", "/preview") => {
                 let result = parse_body(&request.body).and_then(|scene| {
-                    check_scene(&scene, &names)?;
+                    check_scene(scene_path, &scene, &names)?;
                     let slots = slots(options)?;
                     draw_scene_value(&scene, &base, options, &slots)
                 });
@@ -158,9 +164,10 @@ pub fn edit(options: &Options) -> Result<bool, String> {
             }
             // The device's path, and the one earlier pages used.
             ("POST", "/settings/scene") | ("POST", "/save") => {
-                let result =
-                    parse_body(&request.body).and_then(|scene| check_scene(&scene, &names)).and_then(|placed| {
-                        std::fs::write(&scene_path, scene::format(&placed))
+                let result = parse_body(&request.body)
+                    .and_then(|scene| check_scene(scene_path, &scene, &names))
+                    .and_then(|placed| {
+                        std::fs::write(scene_path, scene::format(&placed))
                             .map_err(|e| format!("{}: {e}", scene_path.display()))
                     });
                 match result {
@@ -182,6 +189,10 @@ mod tests {
         from_json(text).unwrap()
     }
 
+    fn example_scene() -> &'static Path {
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/scenes/example.json"))
+    }
+
     #[test]
     fn checks_scenes() {
         let known = vec!["clock".to_string(), "days".to_string()];
@@ -189,8 +200,11 @@ mod tests {
             r#"{"widgets":[{"script":"../widgets/clock.lua","at":[0,0],"size":[2,1]},
                 {"script":"../widgets/days.lua","at":[0,1],"size":[4,3]}]}"#,
         );
-        let placed = check_scene(&ok, &known).unwrap();
-        assert_eq!(placed[1], Placed { script: "../widgets/days.lua".into(), at: (0, 1), size: (4, 3) });
+        let placed = check_scene(example_scene(), &ok, &known).unwrap();
+        assert_eq!(
+            placed[1],
+            Placed { script: "../widgets/days.lua".into(), at: (0, 1), size: (4, 3), settings: Value::map() }
+        );
         assert_eq!(
             scene::format(&placed),
             "{\n  \"widgets\": [\n    { \"script\": \"../widgets/clock.lua\", \"at\": [0, 0], \"size\": [2, 1] },\n    \
@@ -213,7 +227,7 @@ mod tests {
             (r#"{"widgets":[{"script":"../widgets/clock.lua","at":[-1,0],"size":[1,1]}]}"#, "\"at\""),
             (r#"{"nothing":1}"#, "no \"widgets\""),
         ] {
-            let err = check_scene(&scene(bad), &known).unwrap_err();
+            let err = check_scene(example_scene(), &scene(bad), &known).unwrap_err();
             assert!(err.contains(why), "{bad}: {err}");
         }
     }
@@ -239,10 +253,13 @@ mod tests {
 
     #[test]
     fn finds_the_repository_widgets() {
-        let scene = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/scenes/example.json"));
+        let scene = example_scene();
         let names: Vec<String> = widgets(scene).into_iter().map(|(n, _)| n).collect();
         assert!(names.iter().any(|n| n == "clock") && names.iter().any(|n| n == "hourly"), "{names:?}");
-        let text = std::fs::read_to_string(scene).unwrap();
-        assert!(check_scene(&from_json(&text).unwrap(), &names).is_ok());
+        for file in ["example.json", "home.json"] {
+            let text = std::fs::read_to_string(scene.with_file_name(file)).unwrap();
+            let checked = check_scene(scene, &from_json(&text).unwrap(), &names);
+            assert!(checked.is_ok(), "{file}: {checked:?}");
+        }
     }
 }

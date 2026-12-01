@@ -55,6 +55,17 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 #status { margin-top: 10px; font-size: 14px; min-height: 1.4em; white-space: pre-wrap; }
 #status.bad { color: var(--bad); }
 #status.ok { color: var(--muted); }
+#settings { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); max-width: 800px; }
+#settings h2 { margin: 0 0 10px; text-transform: none; font-size: 15px; letter-spacing: 0; color: var(--fg); }
+#settings .note { color: var(--muted); font-size: 13px; margin: 0 0 6px; }
+#settings .setting { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 5px 0; }
+@media (max-width: 520px) { #settings .setting { grid-template-columns: minmax(0, 1fr); } }
+#settings input[type=number], #settings input[type=text], #settings select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); max-width: 100%; }
+#settings input[type=number] { width: 6em; }
+#settings input:invalid { outline: 2px solid var(--bad); }
+#settings input[type=checkbox] { width: 18px; height: 18px; justify-self: start; }
+#settings .range { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+#settings button.reset { margin-top: 8px; padding: 3px 10px; font-size: 13px; }
 #saved { font-size: 13px; color: var(--muted); }
 #saved.dirty { color: var(--bad); }
 </style>
@@ -75,13 +86,15 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
   <aside id="palette">
     <h2>Widgets</h2>
     <ul id="widgets"></ul>
-    <p class="hint">Drag a widget onto the grid. Drag a box to move it, its corner to resize it.
+    <p class="hint">Drag a widget onto the grid. Drag a box to move it, its corner to resize it. Click a box
+      to change its settings.
       Keys: arrows move the selected box, Shift+arrows resize it, Delete removes it.</p>
   </aside>
   <section>
     <h2>Screen (4 × 4 cells of 200 × 120)</h2>
     <div id="stage" class="grid" tabindex="0" aria-label="Scene grid"><img id="preview" alt="Preview of the scene"></div>
     <div id="status" role="status"></div>
+    <div id="settings" hidden></div>
   </section>
 </main>
 <script>
@@ -91,7 +104,9 @@ const stage = document.getElementById("stage");
 const preview = document.getElementById("preview");
 const statusLine = document.getElementById("status");
 const savedLabel = document.getElementById("saved");
-let placed = [];        // { name, at: [col, row], size: [cols, rows] }
+let placed = [];        // { name, at: [col, row], size: [cols, rows], settings: { key: value } }
+const info = {};        // widget name -> what /widgets.json says: about, min_size, settings
+const minSize = name => (info[name] && info[name].min_size) || [1, 1];
 let selected = -1;
 let dirty = false;
 let previewTimer = null;
@@ -149,6 +164,93 @@ function draw() {
   });
 }
 
+// Selecting a box shows its settings; the panel is rebuilt only when the
+// selection changes, so typing in a field is not interrupted by redraws.
+function select(i) {
+  if (i !== selected) { selected = i; renderSettings(); }
+  draw();
+}
+
+function setSetting(p, setting, value) {
+  if (value === setting.default) delete p.settings[setting.key];
+  else p.settings[setting.key] = value;
+  changed();
+}
+
+function renderSettings() {
+  const panel = document.getElementById("settings");
+  panel.replaceChildren();
+  const p = placed[selected];
+  if (!p) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const w = info[p.name] || { settings: [] };
+  const heading = document.createElement("h2");
+  heading.textContent = `${p.name}: settings`;
+  panel.append(heading);
+  const min = minSize(p.name);
+  if (min[0] > 1 || min[1] > 1) {
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = `Needs at least ${min[0]} × ${min[1]} cells.`;
+    panel.append(note);
+  }
+  if (!w.settings.length) {
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = "This widget has no settings.";
+    panel.append(note);
+    return;
+  }
+  for (const setting of w.settings) {
+    const row = document.createElement("label");
+    row.className = "setting";
+    const name = document.createElement("span");
+    name.textContent = setting.label;
+    row.append(name);
+    const current = setting.key in p.settings ? p.settings[setting.key] : setting.default;
+    let control;
+    if (setting.type === "bool") {
+      control = document.createElement("input");
+      control.type = "checkbox";
+      control.checked = current;
+      control.addEventListener("change", () => setSetting(p, setting, control.checked));
+    } else if (setting.type === "choice") {
+      control = document.createElement("select");
+      for (const option of setting.options) control.add(new Option(option, option, false, option === current));
+      control.addEventListener("change", () => setSetting(p, setting, control.value));
+    } else if (setting.type === "number") {
+      control = document.createElement("span");
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = setting.min;
+      input.max = setting.max;
+      input.step = 1;
+      input.value = current;
+      input.addEventListener("input", () => {
+        const v = Number(input.value);
+        if (input.value !== "" && Number.isInteger(v) && v >= setting.min && v <= setting.max) setSetting(p, setting, v);
+      });
+      const range = document.createElement("span");
+      range.className = "range";
+      range.textContent = `${setting.min} to ${setting.max}`;
+      control.append(input, range);
+    } else {
+      control = document.createElement("input");
+      control.type = "text";
+      control.maxLength = setting.max_len;
+      control.value = current;
+      control.addEventListener("input", () => setSetting(p, setting, control.value));
+    }
+    row.append(control);
+    panel.append(row);
+  }
+  const reset = document.createElement("button");
+  reset.className = "reset";
+  reset.textContent = "Reset to defaults";
+  reset.addEventListener("click", () => { p.settings = {}; renderSettings(); changed(); });
+  panel.append(reset);
+}
+
 function changed() {
   dirty = true;
   savedLabel.textContent = "Not saved";
@@ -160,11 +262,18 @@ function changed() {
 function remove(i) {
   placed.splice(i, 1);
   selected = -1;
+  renderSettings();
   changed();
 }
 
 function sceneJson() {
-  return JSON.stringify({ widgets: placed.map(p => ({ script: script(p.name), at: p.at, size: p.size })) });
+  return JSON.stringify({
+    widgets: placed.map(p => {
+      const w = { script: script(p.name), at: p.at, size: p.size };
+      if (Object.keys(p.settings).length) w.settings = p.settings;
+      return w;
+    }),
+  });
 }
 
 function schedulePreview() {
@@ -209,8 +318,7 @@ function track(e, onMove, onEnd) {
 
 function startMove(e, i) {
   if (e.target.closest(".grip, .remove")) return;
-  selected = i;
-  draw();
+  select(i);
   stage.focus();
   const p = placed[i];
   const start = cellAt(e.clientX, e.clientY);
@@ -227,12 +335,13 @@ function startMove(e, i) {
 
 function startResize(e, i) {
   e.stopPropagation();
-  selected = i;
+  if (selected !== i) select(i);
   const p = placed[i];
+  const min = minSize(p.name);
   let size = p.size;
   track(e, ev => {
     const c = cellAt(ev.clientX, ev.clientY);
-    size = [Math.max(1, c[0] - p.at[0] + 1), Math.max(1, c[1] - p.at[1] + 1)];
+    size = [Math.max(min[0], c[0] - p.at[0] + 1), Math.max(min[1], c[1] - p.at[1] + 1)];
     ghost(p.at, size, fits(p.at, size, i));
   }, () => {
     if ((size[0] !== p.size[0] || size[1] !== p.size[1]) && fits(p.at, size, i)) { p.size = size; changed(); }
@@ -241,26 +350,30 @@ function startResize(e, i) {
 }
 
 function startAdd(e, name) {
-  // Start at 2 x 1 cells, or 1 x 1 where that does not fit.
+  // Start at 2 x 1 cells (or the widget's smallest size if that is more), or at its
+  // smallest size where that does not fit.
+  const min = minSize(name);
+  const want = [Math.max(2, min[0]), min[1]];
   let target = null;
   track(e, ev => {
     const c = cellAt(ev.clientX, ev.clientY);
     const inside = c[0] >= 0 && c[1] >= 0 && c[0] < GRID && c[1] < GRID;
     if (!inside) { clearGhost(); target = null; return; }
-    const size = fits(c, [2, 1], -1) ? [2, 1] : [1, 1];
+    const size = fits(c, want, -1) ? want : min;
     target = { at: c, size };
     ghost(c, size, fits(c, size, -1));
   }, () => {
     if (target && fits(target.at, target.size, -1)) {
-      placed.push({ name, at: target.at, size: target.size });
+      placed.push({ name, at: target.at, size: target.size, settings: {} });
       selected = placed.length - 1;
+      renderSettings();
       changed();
     }
   });
 }
 
 stage.addEventListener("pointerdown", e => {
-  if (e.target === stage || e.target === preview) { selected = -1; draw(); }
+  if (e.target === stage || e.target === preview) select(-1);
 });
 
 stage.addEventListener("keydown", e => {
@@ -272,7 +385,8 @@ stage.addEventListener("keydown", e => {
   e.preventDefault();
   if (e.shiftKey) {
     const size = [p.size[0] + step[0], p.size[1] + step[1]];
-    if (fits(p.at, size, selected)) { p.size = size; changed(); }
+    const min = minSize(p.name);
+    if (size[0] >= min[0] && size[1] >= min[1] && fits(p.at, size, selected)) { p.size = size; changed(); }
   } else {
     const at = [p.at[0] + step[0], p.at[1] + step[1]];
     if (fits(at, p.size, selected)) { p.at = at; changed(); }
@@ -306,8 +420,11 @@ window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); })
 
 async function loadScene() {
   const scene = await (await fetch("/scene.json")).json();
-  placed = (scene.widgets || []).map(w => ({ name: nameOf(w.script), at: w.at, size: w.size }));
+  placed = (scene.widgets || []).map(w => ({
+    name: nameOf(w.script), at: w.at, size: w.size, settings: w.settings || {},
+  }));
   selected = -1;
+  renderSettings();
   dirty = false;
   savedLabel.textContent = "Saved";
   savedLabel.classList.remove("dirty");
@@ -322,9 +439,9 @@ function codeHeader() {
 }
 
 async function start() {
-  const info = await (await fetch("/widgets.json")).json();
-  document.getElementById("file").textContent = info.scene;
-  if (info.needs_code) {
+  const widgets = await (await fetch("/widgets.json")).json();
+  document.getElementById("file").textContent = widgets.scene;
+  if (widgets.needs_code) {
     document.getElementById("code-box").hidden = false;
     if (location.hash) {
       document.getElementById("code").value = location.hash.slice(1);
@@ -332,7 +449,8 @@ async function start() {
     }
   }
   const list = document.getElementById("widgets");
-  for (const w of info.widgets) {
+  for (const w of widgets.widgets) {
+    info[w.name] = w;
     const li = document.createElement("li");
     li.innerHTML = "<b></b><span></span>";
     li.querySelector("b").textContent = w.name;

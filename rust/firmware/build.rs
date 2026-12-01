@@ -32,6 +32,7 @@ fn main() {
     let layouts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../layouts");
     let mut out = String::new();
     table(&layouts.join("widgets"), "lua", "WIDGETS", &mut out);
+    table(&layouts.join("widgets"), "json", "MANIFESTS", &mut out);
     table(&layouts.join("lib"), "lua", "LIBRARIES", &mut out);
     table(&layouts.join("scenes"), "json", "SCENES", &mut out);
     let file = Path::new(&std::env::var("OUT_DIR").unwrap()).join("builtin.rs");

@@ -48,6 +48,7 @@ A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colour
 | `print(...)` | Write to the device log. |
 | `ctx.time([format])` | Local time with strftime codes aAbBdeHIjmMpSyY%. Default "%H:%M". nil if the clock is not set. |
 | `ctx.battery()` | Returns percent, volts. nil if unknown. |
+| `ctx.settings` | A table of the widget's settings, by key, as its manifest declares them (layouts/README.md). Empty for a full-screen layout. |
 
 ## Modules
 

@@ -2,7 +2,7 @@ use opentabula_core::canvas::FRAME_BYTES;
 use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
-use opentabula_script::{run, run_with_libraries, Context, Limits};
+use opentabula_script::{run, run_widget, run_with_libraries, Context, Limits};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
 const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
@@ -268,4 +268,20 @@ fn qr_module() {
         assert_eq!(pixel(x, y), dark, "module {mx},{my}");
     }
     assert!(!pixel(12, 12), "quiet zone is white");
+}
+
+#[test]
+fn settings_reach_the_widget() {
+    let mut settings = Value::map();
+    settings.set("days", 3).set("title", "Hi").set("icons", false);
+    let mut frame = vec![0u8; FRAME_BYTES];
+    let src = "function render(ctx) local s = ctx.settings \
+               assert(s.days == 3 and s.title == 'Hi' and s.icons == false and s.nothing == nil) \
+               s.days = 99 end";
+    let outcome = run_widget(src, "test", &mut frame, &slots(), &settings, context(), Limits::default(), None);
+    assert!(outcome.ok, "{}", outcome.error);
+    // A plain run, and a widget with no settings, get an empty table.
+    let (outcome, _) =
+        draw("function render(ctx) assert(type(ctx.settings) == 'table' and next(ctx.settings) == nil) end");
+    assert!(outcome.ok, "{}", outcome.error);
 }

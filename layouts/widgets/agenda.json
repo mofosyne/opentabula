@@ -1,0 +1,6 @@
+{
+  "min_size": [1, 1],
+  "settings": [
+    { "key": "look_ahead", "label": "Look ahead (days)", "type": "number", "min": 1, "max": 30, "default": 30 }
+  ]
+}

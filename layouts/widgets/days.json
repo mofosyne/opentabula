@@ -1,0 +1,7 @@
+{
+  "min_size": [2, 1],
+  "settings": [
+    { "key": "days", "label": "Days shown (at most)", "type": "number", "min": 1, "max": 6, "default": 6 },
+    { "key": "icons", "label": "Weather icons when tall", "type": "bool", "default": true }
+  ]
+}

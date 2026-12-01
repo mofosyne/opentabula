@@ -48,6 +48,8 @@ int ot_font_height(const char *font); /* -1 for an unknown font */
  * row by row, one byte (0 or 1) each; valid until the next call. Nonzero if
  * the text does not fit. */
 int ot_qr_encode(void *ctx, const char *s, size_t len, char level, const unsigned char **modules, int *size);
+/* The widget's settings (a map) in the encoding read by push_value; 0 if given. */
+int ot_settings(void *ctx, const unsigned char **data, size_t *len);
 /* JSON text to a value in the encoding read by push_value; nonzero if not JSON. */
 int ot_json_decode(void *ctx, const char *s, size_t len, const unsigned char **data, size_t *data_len);
 
@@ -966,11 +968,20 @@ static int protected_run(lua_State *L) {
     lua_call(L, 0, 0);
     if (lua_getglobal(L, "render") != LUA_TFUNCTION) return luaL_error(L, "script has no render(ctx) function");
     lock_globals(L);
-    lua_createtable(L, 0, 2);
+    lua_createtable(L, 0, 3);
     lua_pushcfunction(L, ctx_time);
     lua_setfield(L, -2, "time");
     lua_pushcfunction(L, ctx_battery);
     lua_setfield(L, -2, "battery");
+    const unsigned char *settings;
+    size_t settings_len;
+    if (ot_settings(run->ctx, &settings, &settings_len) == 0) {
+        reader_t r = {settings, settings + settings_len};
+        push_value(L, &r);
+    } else {
+        lua_newtable(L);
+    }
+    lua_setfield(L, -2, "settings");
     lua_call(L, 1, 0);
     return 0;
 }

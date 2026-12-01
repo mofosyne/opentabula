@@ -147,8 +147,11 @@ editor.html`). On the board since 2026-12-02: scene drawing shared by emulator
 and firmware (`rust/script/src/scene.rs`); the firmware builds in the widgets,
 libraries and scenes of `layouts/`, keeps the chosen scene, and serves the same
 editor at `/editor` with a preview drawn on the device (a five-widget scene in
-about 320 ms) and saving behind the code. Left: packages as widgets (phase 4),
-per-widget settings, and your calendar in a scene.
+about 320 ms) and saving behind the code. Per-widget settings, 2026-12-02: a mini
+manifest per widget (`layouts/widgets/NAME.json`: smallest size and settings),
+a form in the editor, values in the scene file, `ctx.settings` in Lua (on the
+device after the next flash). Left: packages as widgets (phase 4) and your
+calendar in a scene.
 
 ### 6. XML and feeds
 

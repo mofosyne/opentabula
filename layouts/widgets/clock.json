@@ -1,0 +1,6 @@
+{
+  "min_size": [1, 1],
+  "settings": [
+    { "key": "big_date", "label": "Large day number when roomy", "type": "bool", "default": true }
+  ]
+}

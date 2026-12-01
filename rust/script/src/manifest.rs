@@ -1,0 +1,367 @@
+//! Widget manifests: `layouts/widgets/NAME.json` beside `NAME.lua`. A manifest
+//! says how small the widget may be and which settings it has; the editor draws a
+//! form from it, the scene file holds the values, and the widget reads them from
+//! `ctx.settings`. A widget without a manifest has no settings and any size.
+//!
+//! ```json
+//! { "min_size": [2, 1],
+//!   "settings": [
+//!     { "key": "days", "label": "Days shown", "type": "number", "min": 1, "max": 6, "default": 6 },
+//!     { "key": "icons", "label": "Weather icons", "type": "bool", "default": true },
+//!     { "key": "units", "label": "Units", "type": "choice", "options": ["C", "F"], "default": "C" },
+//!     { "key": "title", "label": "Title", "type": "text", "max_len": 24, "default": "" } ] }
+//! ```
+//!
+//! Numbers are whole. Shared by the emulator and the firmware.
+
+use opentabula_core::json::from_json;
+use opentabula_core::slots::Value;
+
+const MAX_SETTINGS: usize = 8;
+const MAX_OPTIONS: usize = 12;
+const MAX_KEY: usize = 24;
+const MAX_LABEL: usize = 40;
+const MAX_OPTION: usize = 24;
+const MAX_TEXT: usize = 80;
+const DEFAULT_TEXT: usize = 40;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    Number { min: i64, max: i64, default: i64 },
+    Bool { default: bool },
+    Choice { options: Vec<String>, default: String },
+    Text { max_len: usize, default: String },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setting {
+    pub key: String,
+    pub label: String,
+    pub kind: Kind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Manifest {
+    /// Columns and rows of the smallest box the widget draws in.
+    pub min_size: (usize, usize),
+    pub settings: Vec<Setting>,
+}
+
+impl Default for Manifest {
+    fn default() -> Self {
+        Manifest { min_size: (1, 1), settings: Vec::new() }
+    }
+}
+
+fn valid_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_KEY
+        && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn plain(text: &str, max_chars: usize) -> bool {
+    text.chars().count() <= max_chars && !text.chars().any(char::is_control)
+}
+
+impl Setting {
+    fn default_value(&self) -> Value {
+        match &self.kind {
+            Kind::Number { default, .. } => Value::Int(*default),
+            Kind::Bool { default } => Value::Bool(*default),
+            Kind::Choice { default, .. } | Kind::Text { default, .. } => Value::Str(default.clone()),
+        }
+    }
+
+    /// The value as given if it fits this setting: a whole number in range,
+    /// a bool, one of the options, or plain text no longer than allowed.
+    fn accept(&self, value: &Value) -> Result<Value, String> {
+        let wrong = |what: &str| format!("{}: {what}", self.key);
+        match (&self.kind, value) {
+            (Kind::Number { min, max, .. }, Value::Int(n)) if (*min..=*max).contains(n) => Ok(Value::Int(*n)),
+            (Kind::Number { min, max, .. }, Value::Number(n))
+                if n.fract() == 0.0 && (*min as f64..=*max as f64).contains(n) =>
+            {
+                Ok(Value::Int(*n as i64))
+            }
+            (Kind::Number { min, max, .. }, _) => Err(wrong(&format!("a whole number from {min} to {max}"))),
+            (Kind::Bool { .. }, Value::Bool(b)) => Ok(Value::Bool(*b)),
+            (Kind::Bool { .. }, _) => Err(wrong("true or false")),
+            (Kind::Choice { options, .. }, Value::Str(s)) if options.contains(s) => Ok(Value::Str(s.clone())),
+            (Kind::Choice { options, .. }, _) => Err(wrong(&format!("one of {}", options.join(", ")))),
+            (Kind::Text { max_len, .. }, Value::Str(s)) if plain(s, *max_len) => Ok(Value::Str(s.clone())),
+            (Kind::Text { max_len, .. }, _) => Err(wrong(&format!("plain text up to {max_len} characters"))),
+        }
+    }
+
+    /// What the editor needs to draw this setting's control.
+    fn describe(&self) -> Value {
+        let mut item = Value::map();
+        item.set("key", self.key.as_str()).set("label", self.label.as_str());
+        match &self.kind {
+            Kind::Number { min, max, default } => {
+                item.set("type", "number").set("min", *min).set("max", *max).set("default", *default);
+            }
+            Kind::Bool { default } => {
+                item.set("type", "bool").set("default", *default);
+            }
+            Kind::Choice { options, default } => {
+                let list: Vec<Value> = options.iter().map(|o| Value::from(o.as_str())).collect();
+                item.set("type", "choice").set("options", list).set("default", default.as_str());
+            }
+            Kind::Text { max_len, default } => {
+                item.set("type", "text").set("max_len", *max_len as i64).set("default", default.as_str());
+            }
+        }
+        item
+    }
+}
+
+fn read_setting(item: &Value) -> Result<Setting, String> {
+    let text = |name: &str| item.get(name).and_then(Value::as_str);
+    let key = text("key").ok_or("a setting has no \"key\"")?;
+    if !valid_key(key) {
+        return Err(format!("{key}: a key is 1 to {MAX_KEY} characters of a-z, 0-9 and _"));
+    }
+    let label = text("label").ok_or(format!("{key}: no \"label\""))?;
+    if label.is_empty() || !plain(label, MAX_LABEL) {
+        return Err(format!("{key}: the label is 1 to {MAX_LABEL} plain characters"));
+    }
+    let kind_name = text("type").ok_or(format!("{key}: no \"type\""))?;
+    let whole = |name: &str| item.get(name).and_then(Value::as_int);
+    let kind = match kind_name {
+        "number" => {
+            let (min, max) =
+                (whole("min").ok_or(format!("{key}: no \"min\""))?, whole("max").ok_or(format!("{key}: no \"max\""))?);
+            let default = whole("default").ok_or(format!("{key}: no \"default\""))?;
+            if min > max || !(min..=max).contains(&default) {
+                return Err(format!("{key}: needs min <= default <= max"));
+            }
+            Kind::Number { min, max, default }
+        }
+        "bool" => match item.get("default") {
+            Some(Value::Bool(default)) => Kind::Bool { default: *default },
+            _ => return Err(format!("{key}: \"default\" must be true or false")),
+        },
+        "choice" => {
+            let options: Vec<String> = item
+                .get("options")
+                .map(Value::items)
+                .unwrap_or(&[])
+                .iter()
+                .map_while(|o| o.as_str().map(String::from))
+                .collect();
+            let declared = item.get("options").map_or(0, |o| o.items().len());
+            if options.len() != declared || !(2..=MAX_OPTIONS).contains(&options.len()) {
+                return Err(format!("{key}: \"options\" is a list of 2 to {MAX_OPTIONS} strings"));
+            }
+            if options.iter().any(|o| o.is_empty() || !plain(o, MAX_OPTION)) {
+                return Err(format!("{key}: an option is 1 to {MAX_OPTION} plain characters"));
+            }
+            let default = text("default").ok_or(format!("{key}: no \"default\""))?;
+            if !options.iter().any(|o| o == default) {
+                return Err(format!("{key}: the default is not one of the options"));
+            }
+            Kind::Choice { options, default: default.to_string() }
+        }
+        "text" => {
+            let max_len = match whole("max_len") {
+                None => DEFAULT_TEXT,
+                Some(n) if (1..=MAX_TEXT as i64).contains(&n) => n as usize,
+                Some(_) => return Err(format!("{key}: \"max_len\" is 1 to {MAX_TEXT}")),
+            };
+            let default = text("default").ok_or(format!("{key}: no \"default\""))?;
+            if !plain(default, max_len) {
+                return Err(format!("{key}: the default is not plain text of up to {max_len} characters"));
+            }
+            Kind::Text { max_len, default: default.to_string() }
+        }
+        other => return Err(format!("{key}: unknown type \"{other}\" (number, bool, choice or text)")),
+    };
+    Ok(Setting { key: key.to_string(), label: label.to_string(), kind })
+}
+
+impl Manifest {
+    /// Reads a manifest from its JSON text.
+    pub fn parse(text: &str) -> Result<Manifest, String> {
+        let value = from_json(text).ok_or("not valid JSON")?;
+        if !matches!(value, Value::Map(_)) {
+            return Err("a manifest is a JSON object".into());
+        }
+        let mut manifest = Manifest::default();
+        if let Some(size) = value.get("min_size") {
+            let cell = |i: usize| size.items().get(i).and_then(Value::as_int).filter(|n| (1..=4).contains(n));
+            let (Some(columns), Some(rows), 2) = (cell(0), cell(1), size.items().len()) else {
+                return Err("\"min_size\" is [columns, rows], each 1 to 4".into());
+            };
+            manifest.min_size = (columns as usize, rows as usize);
+        }
+        if let Some(list) = value.get("settings") {
+            let items = list.items();
+            if !matches!(list, Value::List(_)) || items.len() > MAX_SETTINGS {
+                return Err(format!("\"settings\" is a list of at most {MAX_SETTINGS}"));
+            }
+            for item in items {
+                let setting = read_setting(item)?;
+                if manifest.settings.iter().any(|s| s.key == setting.key) {
+                    return Err(format!("{}: listed twice", setting.key));
+                }
+                manifest.settings.push(setting);
+            }
+        }
+        Ok(manifest)
+    }
+
+    /// Every declared setting with a value: the one given if it fits (a number
+    /// out of range is pulled into range), else the default. For drawing, so
+    /// bad data in a stored scene never stops a widget.
+    pub fn resolve(&self, given: &Value) -> Value {
+        let mut out = Value::map();
+        for setting in &self.settings {
+            let value = match (given.get(&setting.key), &setting.kind) {
+                (Some(Value::Int(n)), Kind::Number { min, max, .. }) => Value::Int(*n.clamp(min, max)),
+                (Some(v), _) => setting.accept(v).unwrap_or_else(|_| setting.default_value()),
+                (None, _) => setting.default_value(),
+            };
+            out.set(&setting.key, value);
+        }
+        out
+    }
+
+    /// Checks settings sent by a person or a page: known keys, fitting values.
+    /// Returns them as the scene file keeps them: in manifest order, without
+    /// the ones equal to their default.
+    pub fn check(&self, given: &Value) -> Result<Value, String> {
+        let entries: &[(String, Value)] = match given {
+            Value::Map(entries) => entries,
+            Value::Nil => &[],
+            _ => return Err("\"settings\" must be an object".into()),
+        };
+        if let Some((key, _)) = entries.iter().find(|(k, _)| !self.settings.iter().any(|s| &s.key == k)) {
+            return Err(format!("no setting called \"{key}\""));
+        }
+        let mut out = Value::map();
+        for setting in &self.settings {
+            let Some(value) = given.get(&setting.key) else { continue };
+            let accepted = setting.accept(value)?;
+            if accepted != setting.default_value() {
+                out.set(&setting.key, accepted);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The settings as the editor reads them: a list of controls.
+    pub fn describe(&self) -> Vec<Value> {
+        self.settings.iter().map(Setting::describe).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAYS: &str = r#"{ "min_size": [2, 1], "settings": [
+        { "key": "days", "label": "Days shown", "type": "number", "min": 1, "max": 6, "default": 6 },
+        { "key": "icons", "label": "Weather icons", "type": "bool", "default": true },
+        { "key": "units", "label": "Units", "type": "choice", "options": ["C", "F"], "default": "C" },
+        { "key": "title", "label": "Title", "type": "text", "max_len": 8, "default": "" } ] }"#;
+
+    fn map(text: &str) -> Value {
+        from_json(text).unwrap()
+    }
+
+    #[test]
+    fn reads_a_manifest() {
+        let m = Manifest::parse(DAYS).unwrap();
+        assert_eq!(m.min_size, (2, 1));
+        assert_eq!(m.settings.len(), 4);
+        assert_eq!(Manifest::parse("{}").unwrap(), Manifest::default());
+        assert_eq!(m.describe()[2].get("options").unwrap().items().len(), 2);
+    }
+
+    #[test]
+    fn refuses_bad_manifests() {
+        for (bad, why) in [
+            ("[]", "JSON object"),
+            ("nope", "not valid JSON"),
+            (r#"{"min_size":[0,1]}"#, "min_size"),
+            (r#"{"min_size":[5,1]}"#, "min_size"),
+            (r#"{"min_size":[1]}"#, "min_size"),
+            (r#"{"settings":{}}"#, "list"),
+            (r#"{"settings":[{"label":"x","type":"bool","default":true}]}"#, "no \"key\""),
+            (r#"{"settings":[{"key":"Bad","label":"x","type":"bool","default":true}]}"#, "key is"),
+            (r#"{"settings":[{"key":"a","type":"bool","default":true}]}"#, "no \"label\""),
+            (r#"{"settings":[{"key":"a","label":"x","type":"float","default":1}]}"#, "unknown type"),
+            (r#"{"settings":[{"key":"a","label":"x","type":"number","min":3,"max":1,"default":2}]}"#, "min <= default"),
+            (r#"{"settings":[{"key":"a","label":"x","type":"number","min":1,"max":3,"default":9}]}"#, "min <= default"),
+            (r#"{"settings":[{"key":"a","label":"x","type":"number","min":1,"max":3}]}"#, "no \"default\""),
+            (r#"{"settings":[{"key":"a","label":"x","type":"bool","default":"yes"}]}"#, "true or false"),
+            (r#"{"settings":[{"key":"a","label":"x","type":"choice","options":["a"],"default":"a"}]}"#, "2 to"),
+            (r#"{"settings":[{"key":"a","label":"x","type":"choice","options":["a",2],"default":"a"}]}"#, "2 to"),
+            (
+                r#"{"settings":[{"key":"a","label":"x","type":"choice","options":["a","b"],"default":"c"}]}"#,
+                "not one of",
+            ),
+            (r#"{"settings":[{"key":"a","label":"x","type":"text","max_len":500,"default":""}]}"#, "max_len"),
+            (
+                r#"{"settings":[{"key":"a","label":"x","type":"bool","default":true},
+                    {"key":"a","label":"y","type":"bool","default":false}]}"#,
+                "twice",
+            ),
+        ] {
+            let err = Manifest::parse(bad).unwrap_err();
+            assert!(err.contains(why), "{bad}: {err}");
+        }
+        let many: Vec<String> =
+            (0..9).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
+        assert!(Manifest::parse(&format!(r#"{{"settings":[{}]}}"#, many.join(","))).is_err());
+    }
+
+    #[test]
+    fn resolves_for_drawing() {
+        let m = Manifest::parse(DAYS).unwrap();
+        let all = m.resolve(&Value::map());
+        assert_eq!(to_string(&all), r#"{"days":6,"icons":true,"units":"C","title":""}"#);
+        // Given values win; a number out of range is pulled in; anything else bad falls back.
+        let given = map(r#"{"days": 99, "icons": "yes", "units": "F", "title": "Hi", "stray": 1}"#);
+        assert_eq!(to_string(&m.resolve(&given)), r#"{"days":6,"icons":true,"units":"F","title":"Hi"}"#);
+        assert_eq!(to_string(&m.resolve(&map(r#"{"days": 0}"#))), r#"{"days":1,"icons":true,"units":"C","title":""}"#);
+        assert_eq!(
+            to_string(&m.resolve(&map(r#"{"days": 3.0}"#))),
+            r#"{"days":3,"icons":true,"units":"C","title":""}"#
+        );
+        assert_eq!(to_string(&m.resolve(&Value::Nil)), to_string(&all));
+        assert_eq!(Manifest::default().resolve(&map(r#"{"a":1}"#)), Value::map());
+    }
+
+    #[test]
+    fn checks_what_people_send() {
+        let m = Manifest::parse(DAYS).unwrap();
+        // Defaults are dropped, the rest keeps the manifest's order.
+        let kept = m.check(&map(r#"{"title": "Hi", "icons": true, "days": 3, "units": "C"}"#)).unwrap();
+        assert_eq!(to_string(&kept), r#"{"days":3,"title":"Hi"}"#);
+        assert_eq!(m.check(&Value::Nil).unwrap(), Value::map());
+        assert_eq!(m.check(&map("{}")).unwrap(), Value::map());
+        for (bad, why) in [
+            (r#"{"days": 0}"#, "whole number from 1 to 6"),
+            (r#"{"days": 7}"#, "whole number from 1 to 6"),
+            (r#"{"days": 2.5}"#, "whole number"),
+            (r#"{"days": "3"}"#, "whole number"),
+            (r#"{"icons": 1}"#, "true or false"),
+            (r#"{"units": "K"}"#, "one of C, F"),
+            (r#"{"title": "too long!!"}"#, "up to 8"),
+            (r#"{"title": "tab\there"}"#, "plain text"),
+            (r#"{"title": 5}"#, "plain text"),
+            (r#"{"nothing": 1}"#, "no setting called \"nothing\""),
+            (r#"[1]"#, "must be an object"),
+        ] {
+            let err = m.check(&map(bad)).unwrap_err();
+            assert!(err.contains(why), "{bad}: {err}");
+        }
+        assert!(Manifest::default().check(&map(r#"{"a":1}"#)).is_err());
+    }
+
+    fn to_string(value: &Value) -> String {
+        opentabula_core::json::to_json(value)
+    }
+}

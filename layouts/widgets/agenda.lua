@@ -1,8 +1,9 @@
 -- Agenda widget: the coming events, grouped by day, as many as fit the box.
 -- Data: slot("cal"), the private calendar slot (see docs/api.md); module time/1
--- and text/1. Works at one cell (200 x 120) and up. A box under 200 pixels high
--- has no day headings: other days' events start with the weekday ("Tmrw 10:00").
--- A box 560 pixels wide or more flows into two columns.
+-- and text/1. Setting: look_ahead (agenda.json). Works at one cell (200 x 120)
+-- and up. A box under 200 pixels high has no day headings: other days' events
+-- start with the weekday ("Tmrw 10:00"). A box 560 pixels wide or more flows
+-- into two columns.
 
 local time = require("time/1")
 local text_ = require("text/1")
@@ -94,6 +95,16 @@ function render(ctx)
     return
   end
   local events = cal.events or {}
+  -- Only the coming `look_ahead` days. If that drops any event, the connector's
+  -- count of events it left out would be beyond the window too.
+  local limit = ctx.settings.look_ahead
+  local within = {}
+  for _, event in ipairs(events) do
+    local days_off = time.days_between(cal.today, event.date)
+    if not days_off or days_off < limit then within[#within + 1] = event end
+  end
+  if #within < #events then cal.more = 0 end
+  events = within
   if #events == 0 then
     local message = cal.error and ("Calendar: " .. cal.error) or "Nothing coming up"
     local lines = text_.wrap(message, WIDTH - 16, { lines = math.max(1, HEIGHT // 24 - 1) })

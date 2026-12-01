@@ -1,6 +1,7 @@
 -- Outlook widget: the coming days' low to high temperatures, with the chance of
 -- rain under them. In a box one row high, just the temperature bars.
--- Data: slot("weather"). Libraries: layouts/lib; module time/1. Draw API: docs/api.md
+-- Data: slot("weather"). Settings: rain (outlook.json). Libraries: layouts/lib;
+-- module time/1. Draw API: docs/api.md
 
 local chart = require("chart")
 local time = require("time/1")
@@ -36,6 +37,11 @@ function render(ctx)
   end
   local n = #days
   lows.n, highs.n, rain.n = n, n, n
+
+  if not ctx.settings.rain then
+    chart.range(8, 4, WIDTH - 16, HEIGHT - 8, lows, highs, { unit = "°", labels = names })
+    return
+  end
 
   local split = HEIGHT * 3 // 5
   chart.range(8, 4, WIDTH - 16, split - 8, lows, highs, { unit = "°" })

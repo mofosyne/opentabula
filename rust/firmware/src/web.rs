@@ -212,9 +212,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         Endpoint::Widgets => {
             let list: Vec<Value> = crate::builtin::widget_names()
                 .map(|(name, source)| {
-                    let mut item = Value::map();
-                    item.set("name", name).set("about", opentabula_script::scene::about(source));
-                    item
+                    let manifest = crate::builtin::manifest(&format!("../widgets/{name}.lua"));
+                    opentabula_script::scene::widget_info(name, source, manifest.as_deref())
                 })
                 .collect();
             let mut out = Value::map();

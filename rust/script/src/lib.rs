@@ -3,6 +3,7 @@
 //! The Lua side is C (`csrc/host.c`), so Lua's error jumps never cross a Rust
 //! frame. It calls back into the `ot_*` functions here, which never raise.
 
+pub mod manifest;
 pub mod scene;
 
 use core::ffi::{c_char, c_int, c_void, CStr};
@@ -103,6 +104,7 @@ pub type Libraries<'a> = &'a dyn Fn(&str) -> Option<String>;
 struct Run<'a> {
     frame: &'a mut [u8],
     slots: &'a Value,
+    settings: &'a Value,
     libraries: Option<Libraries<'a>>,
     library_source: String,
     encoded: Vec<u8>,
@@ -127,10 +129,27 @@ pub fn run_with_libraries(
     limits: Limits,
     libraries: Option<Libraries>,
 ) -> Outcome {
+    run_widget(source, name, frame, slots, &Value::map(), context, limits, libraries)
+}
+
+/// As [`run_with_libraries`], and `ctx.settings` is the table `settings` (a map
+/// of the widget's settings; see [`manifest`]).
+#[allow(clippy::too_many_arguments)]
+pub fn run_widget(
+    source: &str,
+    name: &str,
+    frame: &mut [u8],
+    slots: &Value,
+    settings: &Value,
+    context: Context,
+    limits: Limits,
+    libraries: Option<Libraries>,
+) -> Outcome {
     assert_eq!(frame.len(), FRAME_BYTES);
     let mut run = Run {
         frame,
         slots,
+        settings,
         libraries,
         library_source: String::new(),
         encoded: Vec::new(),
@@ -475,6 +494,16 @@ unsafe extern "C" fn ot_qr_encode(
 }
 
 #[no_mangle]
+unsafe extern "C" fn ot_settings(ctx: *mut c_void, data: *mut *const u8, len: *mut usize) -> c_int {
+    let run = run_of(ctx);
+    run.encoded.clear();
+    encode(run.settings, &mut run.encoded);
+    *data = run.encoded.as_ptr();
+    *len = run.encoded.len();
+    0
+}
+
+#[no_mangle]
 unsafe extern "C" fn ot_font_height(font: *const c_char) -> c_int {
     find_font(&CStr::from_ptr(font).to_string_lossy()).map_or(-1, |f| f.line_height)
 }
@@ -519,7 +548,7 @@ mod platform {
 
 /// The draw API reference, for `/api.md`.
 pub fn api_markdown() -> String {
-    let entries: [(&str, &str); 11] = [
+    let entries: [(&str, &str); 12] = [
         ("clear([color])", "Fill the screen. Default WHITE."),
         ("rect(x, y, w, h [, {fill=, color=}])", "Rectangle outline, or filled with fill=true."),
         ("line(x1, y1, x2, y2 [, {width=, color=}])", "Straight line, width 1 to 32."),
@@ -538,6 +567,11 @@ pub fn api_markdown() -> String {
             "Local time with strftime codes aAbBdeHIjmMpSyY%. Default \"%H:%M\". nil if the clock is not set.",
         ),
         ("ctx.battery()", "Returns percent, volts. nil if unknown."),
+        (
+            "ctx.settings",
+            "A table of the widget's settings, by key, as its manifest declares them (layouts/README.md). \
+             Empty for a full-screen layout.",
+        ),
     ];
     let modules: [(&str, &str); 16] = [
         ("time.now()", "Local time in seconds since 1970, or nil if the clock is not set."),

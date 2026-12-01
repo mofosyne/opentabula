@@ -12,6 +12,12 @@ pub fn widget(script: &str) -> Option<String> {
     opentabula_script::scene::widget_name(script).and_then(|name| find(WIDGETS, name)).map(String::from)
 }
 
+/// A widget's manifest (`layouts/widgets/NAME.json`) by its script path in a
+/// scene; none for a widget without one.
+pub fn manifest(script: &str) -> Option<String> {
+    opentabula_script::scene::widget_name(script).and_then(|name| find(MANIFESTS, name)).map(String::from)
+}
+
 /// A library for `require(name)`.
 pub fn library(name: &str) -> Option<String> {
     find(LIBRARIES, name).map(String::from)

@@ -244,6 +244,15 @@ the forms, once per source and once per widget. Types: `text`, `number`, `bool`,
 `choice`, `secret`, `site`. Linking a widget's inputs to sources is part of its
 form.
 
+Built (2026-12-02) for the built-in widgets, in `rust/script/src/manifest.rs`:
+a mini manifest `layouts/widgets/NAME.json` with `min_size` and settings of the
+types `number` (whole), `bool`, `choice` and `text`; the scene file holds the
+values, the editor draws the form, and the widget reads `ctx.settings`. Values
+are checked on saving and when the emulator draws; the device draws a stored
+scene leniently (a bad value becomes the default). See
+[../layouts/README.md](../layouts/README.md#manifests-and-settings). The package
+manifest above will contain the same fields.
+
 - A setting may start from a shared value that is not private; that counts as
   reading it.
 - A `secret` is given to its source but never shown again on the page or in logs.
