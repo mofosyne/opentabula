@@ -85,6 +85,24 @@ jobs:
           done
           ls ~/.platformio/packages
 
+          # The registry's compiler package is only metadata (package.json and
+          # tools.json): PlatformIO fetches the compiler itself when it first
+          # builds with the platform, which CI never does. Fetch what tools.json
+          # names (Espressif's release of the compiler), check its SHA-256, and
+          # unpack it into the package; env.sh finds it in xtensa-esp-elf/bin.
+          pkg=~/.platformio/packages/toolchain-xtensa-esp-elf
+          read -r url sha < <(python3 - "$pkg/tools.json" <<'PY'
+          import json, sys
+          tool = json.load(open(sys.argv[1]))["tools"][0]["versions"][0]["linux-amd64"]
+          print(tool["url"], tool["sha256"])
+          PY
+          )
+          curl -sSfL -o /tmp/xtensa-esp-elf.tar.xz "$url"
+          echo "$sha  /tmp/xtensa-esp-elf.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/xtensa-esp-elf.tar.xz -C "$pkg"
+          rm /tmp/xtensa-esp-elf.tar.xz
+          test -x "$pkg/xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc" || { ls "$pkg/xtensa-esp-elf/bin"; exit 1; }
+
       - name: Cache the Python packages
         uses: actions/cache@v4
         with:
