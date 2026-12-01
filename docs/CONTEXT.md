@@ -78,6 +78,37 @@ Build, flash and watch:
 
 Serial commands in this build: `i` prints the report, `r` redraws.
 
+### Temperature sensing (schematic check, 2026-12-01)
+
+From the v1.0 driver board schematic (sheets 3 to 6); nothing here tried on the board.
+
+- **No sensor chip** on the driver board.
+- **The NTC is battery safety only:** pin 2 of the battery connector J3 goes to the
+  charger U1 (ETA6003) NTC pin through R21 6.8k / R22 47k. It is not wired to the
+  ESP32-S3, and the ETA6003 has no data link, so firmware cannot read it. Boards
+  from 2025/11/21 use the SY6974B charger instead; what that one exposes is not
+  checked.
+- **"Touch Connector" (I²C)** is in the block diagram but on no sheet; probably not
+  on this board. The XIAO's I²C-labelled pins are taken: D4 (GPIO5) is button 3,
+  D5 (GPIO6) is ADC_EN.
+- **Free pins for an external sensor:** GPIO41 and GPIO42 (RX1/TX1) go only to J4,
+  a 2-pin 2.54 mm footprint marked not fitted, so a header there could carry I²C
+  (3.3 V and GND from elsewhere). D9 (GPIO8) is not connected on the driver board.
+  GPIO39/40 are SPI1 chip selects for the font chip (not fitted) and the flash
+  (did not respond, see above).
+- **The ESP32-S3's internal sensor** measures the chip, not the room. Espressif:
+  it "can reflect the temperature changes very well but it can't give a precise
+  measurement value. So it's not recommended to use it for ambient temperature
+  measurement" ([ESP-IDF temperature sensor](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/temp_sensor.html);
+  driver `driver/temperature_sensor.h`). Still worth having (user, 2026-12-01):
+  as device health, and as a rough reading on a wake that only redraws the
+  screen without starting Wi-Fi, when the chip has had least time to heat itself.
+  How close it gets to room temperature then is to be measured.
+- **Idea (user, 2026-12-01): an external I²C sensor read from Lua** as a showcase
+  app, for example indoor against outdoor temperature with the chart library.
+  Needs a capability for it (e.g. `i2c/1`: approved bus and addresses only), which
+  the app contract does not have yet, and a header on J4.
+
 ### Entering the bootloader
 - Hold BOOT, tap RESET, release BOOT. Or unplug, hold BOOT, plug in USB, release.
 - The USB Serial/JTAG port disappears in deep sleep, so a sleeping frame shows no port. ROM download mode ignores the app firmware.
