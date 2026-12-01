@@ -26,12 +26,14 @@ so nothing here depends on pointers or memory layout.
 |---|---|---|
 | 1 | **Code not approved before** runs only after holding the top button (button layout agreed 2026-11-29) | The web page is plain HTTP, so what is sent there can be changed on the way |
 | 2 | Many widgets installed; **one scene** on screen, made of widgets; the host switches scenes | Runs happen one at a time |
-| 3 | **A fresh Lua state for every run**; only saved storage carries over | Fits deep sleep, keeps fetch and draw apart |
+| 3 | **A fresh Lua state for every run**; only kept data (results and store) carries over | Fits deep sleep, keeps fetch and draw apart |
 | 4 | **No files, OS or debug access**; everything a script can do is in the capability list | You can see what a package can do |
 | 5 | Each kind of network access is **its own capability** | You can see what a package may reach |
 | 6 | **Shared values** are set only by you | Packages cannot use them to pass data to each other |
 | 7 | **Buttons belong to the host**; packages never receive them (agreed 2026-11-29) | Predictable; the same inputs draw the same picture |
 | 8 | **Sensors are built-in connectors**, not Lua drivers: an optional `room` connector fills a slot | The host owns the pins and the power budget; no new run type or bus capability. Sensing is a side feature of a display |
+| 9 | **Results and store are kept in flash**, written only when they change | The screen can be redrawn after deep sleep or a reboot without Wi-Fi; few writes spare the flash and the battery |
+| 10 | **A widget may draw another widget's results**, if you choose that widget in its settings | One poller can feed several displays. Results never hold private data, and draw runs cannot send, so data still flows one way |
 
 ## Words
 
@@ -91,6 +93,7 @@ files and any static files. A widget package's manifest:
     "entry": "fetch.lua",
     "requires": ["core/1", "publish/1", "http/1", "storage/1"],
     "modules": ["json/1", "xml/1"],
+    "publishes": ["feed-items/1"],
     "hosts": [],
     "every_minutes": 60,
     "tolerance_minutes": 15
@@ -111,6 +114,8 @@ files and any static files. A widget package's manifest:
 - `sizes` are the grid sizes it can draw, in cells, smallest first.
 - `uses` names library packages, by id and major version.
 - `modules` names the built-in modules each run may `require`.
+- `publishes` names the kinds of results other widgets may draw (see
+  [Sharing results](#sharing-results)).
 - A library package has `"kind": "library"`, an `entry` returning a table, and
   its own `modules`; it gets no capabilities beyond those of the run that loads
   it.
@@ -172,7 +177,8 @@ widgets needs no press, unless a setting adds a new site.
   outside is clipped; pixels cannot be read.
 - **No overlap**, so a widget cannot cover or fake another.
 - **Data per widget:** results, store and settings belong to the widget, so the
-  same widget in two scenes fetches once and shares them.
+  same widget in two scenes fetches once and shares them. Another widget may
+  also draw those results; see [Sharing results](#sharing-results).
 - **Failure:** a failed draw run leaves its box with a short error; the others
   draw.
 - **Arranging:** on the web page, by dragging widgets onto the grid, resizing by
@@ -203,13 +209,17 @@ Pages are unencrypted and open to anyone on your network; not for the internet.
 ## Settings
 
 A package lists its settings and the host draws the form, once per widget. Types:
-`text`, `number`, `bool`, `choice`, `secret`, `site`.
+`text`, `number`, `bool`, `choice`, `secret`, `site`, `widget`.
 
 - A setting may start from a shared value that is not private; that counts as
   reading it.
 - A `secret` is given to its widget but never shown again on the page or in logs.
 - A `site` is an `https://` address you choose; its host is added to what that
   widget may contact, after you approve it on the device.
+- A `widget` setting is another widget you choose, whose results this widget may
+  draw (see [Sharing results](#sharing-results)). It names a kind of results,
+  such as `"accepts": "feed-items/1"`, and the form offers only widgets whose
+  package says it publishes that kind.
 
 ## Capabilities
 
@@ -224,7 +234,7 @@ asking for one the firmware lacks is refused, with its name.
 | `shared/1` | Fetch, draw | `ctx.shared(key)` | The keys; those that can be sent |
 | `draw/1` | Draw | `clear`, `rect`, `line`, `circle`, `polygon`, `text`, `text_width`, and later `blit`, `redraw_at`; `WIDTH`, `HEIGHT` (the box), `BLACK`, `WHITE`. Today's calls and fonts: [api.md](api.md) | |
 | `slots/1` | Draw | `slot(name)` | The slots, marking private ones |
-| `results/1` | Draw | `result(name)` | |
+| `results/1` | Draw | `result(name [, from])`, `result_time(name [, from])`: the local time it was published | Widgets it may read, if any |
 | `publish/1` | Fetch | `publish(name, text)` | |
 | `storage/1` | Fetch | `store.load`, `store.save`, `store.keys` | |
 | `random/1` | Fetch | `random(bytes)` | |
@@ -322,6 +332,52 @@ battery life when unused.
   GPIO0 to GPIO21, and the J4 pins are not among them.
 - Lua drivers for other sensors are [deferred](#deferred).
 
+## Keeping data
+
+Results and store survive deep sleep and reboots, so after a wake the host can
+redraw without Wi-Fi.
+
+- **Where:** in flash, in a wear-levelled store (NVS or a small file system, to be
+  chosen with the partition table).
+- **When written:** at the end of a fetch run that succeeded, and only for results
+  or a store whose contents changed. A fetch that brings the same data writes
+  nothing. Nothing is written in draw runs, and nothing on a timer.
+- **Safely:** the new copy is written in full before the old one is dropped, so a
+  power cut leaves the last good data.
+- **Time:** each result keeps the local time it was published; draw runs read it
+  with `result_time` to say how old the data is. The host's out-of-date warning
+  uses it too.
+- **Lifetime:** kept while the widget exists, also while its package is unloaded;
+  removed with the widget. A package update keeps them; the new version must
+  read what the old one saved, or ignore it.
+- Frames are still not kept: only a hash of the one on the panel (see
+  [Waking and power](#waking-and-power)).
+
+## Sharing results
+
+One fetching widget can feed several drawing widgets: a headlines widget and a
+ticker from one feed, or a graph and a number from one service.
+
+```json
+{ "id": "w4", "package": "ticker", "settings": { "source": "w3" } }
+```
+
+- **You choose it:** the reader's package has a `widget` setting, and you pick
+  the source in that widget's settings. A package cannot pick a source itself.
+- **Draw runs only:** `result(name, ctx.settings.source)` reads the source's
+  results. Fetch runs never read another widget's results, and nobody reads
+  another widget's store or settings.
+- **Still one way:** results come from fetch runs, which never see private data,
+  and a draw run cannot send or write anything. So sharing adds readers, not a
+  path back.
+- **A known shape:** results are text, so the two packages agree on a format. A
+  package lists what it publishes (`"publishes": ["feed-items/1"]`) and a reader
+  what it accepts; versioned like capabilities.
+- **Redraws:** a reader redraws when the source's results change.
+- **Fetching:** the source is fetched while any widget on a scene in the order
+  shows it or reads from it.
+- If the source is removed or fails, the reader gets `nil` and says so in its box.
+
 ## Runs and failures
 
 A draw run draws into a white box, shown only if it returns without error. A
@@ -359,6 +415,7 @@ widgets move to it.
 | Fetch run | 20 s, 4 requests, 512 KB each | |
 | Results per widget | 256 KB | |
 | Store per widget | 16 KB | |
+| Kept data, all widgets | 1 MB of flash | |
 | Log per run | 4 KB | |
 | Package size | 256 KB | |
 
@@ -412,7 +469,10 @@ in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5)
 - Each run refused every capability not offered to it.
 - Nothing written in a draw run is readable in a fetch run.
 - Drawing outside a box changes no other pixel.
-- No widget reads another's results, store or settings.
+- No widget reads another's store or settings, nor its results unless that
+  widget is chosen in its `widget` setting; fetch runs never read other results.
+- Kept data survives a reboot; a power cut while writing leaves the old copy; a
+  fetch with unchanged data writes nothing.
 - A package whose bytes do not match its hash, or whose hash is not approved,
   never runs; bytecode is refused.
 - Endless loops, memory bombs and deep recursion end as errors, including inside
@@ -425,3 +485,4 @@ in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5)
 - Should packages be signed as well as hashed?
 - Over-the-air firmware updates: from where, and signed by whom?
 - Which sensor chip, if any, does the `room` connector support first?
+- NVS or a small file system for kept data?
