@@ -2,7 +2,7 @@ use opentabula_core::canvas::FRAME_BYTES;
 use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
-use opentabula_script::{run, Context, Limits};
+use opentabula_script::{run, run_with_libraries, Context, Limits};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
 const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
@@ -87,4 +87,58 @@ fn slots_and_context_reach_the_script() {
         "{}",
         outcome.log
     );
+}
+
+fn draw_with_libraries(script: &str) -> opentabula_script::Outcome {
+    let find = |name: &str| -> Option<String> {
+        Some(
+            match name {
+                "shapes" => "print('loading shapes') return { size = function() return WIDTH end }",
+                "nothing" => "local x = 1",
+                "loop_a" => "return require('loop_b')",
+                "loop_b" => "return require('loop_a')",
+                "broken" => "error('broken library')",
+                "spin" => "while true do end",
+                _ => return None,
+            }
+            .to_string(),
+        )
+    };
+    let mut frame = vec![0u8; FRAME_BYTES];
+    run_with_libraries(script, "test", &mut frame, &slots(), context(), Limits::default(), Some(&find))
+}
+
+#[test]
+fn require_loads_each_library_once() {
+    let outcome = draw_with_libraries(
+        "local a = require('shapes') local b = require('shapes') \
+         function render() print(a == b, a.size(), require('nothing')) end",
+    );
+    assert!(outcome.ok, "{}", outcome.error);
+    assert_eq!(outcome.log, "loading shapes\ntrue 800 true\n");
+}
+
+#[test]
+fn require_refuses_what_it_should() {
+    for (script, expected) in [
+        ("require('../etc/passwd') function render() end", "bad library name"),
+        ("require('Shapes') function render() end", "bad library name"),
+        ("require('') function render() end", "bad library name"),
+        ("require(string.rep('a', 33)) function render() end", "bad library name"),
+        ("require('missing') function render() end", "no library 'missing'"),
+        ("require('loop_a') function render() end", "requires itself"),
+        ("require('broken') function render() end", "broken library"),
+        ("pcall(require, 'broken') require('broken') function render() end", "broken library"),
+        ("pcall(require, 'spin') function render() end", "limit exceeded"),
+    ] {
+        let outcome = draw_with_libraries(script);
+        assert!(!outcome.ok && outcome.error.contains(expected), "{script}: {}", outcome.error);
+    }
+}
+
+#[test]
+fn plain_run_has_no_require() {
+    let (outcome, _) = draw("function render() print(require) end");
+    assert!(outcome.ok, "{}", outcome.error);
+    assert_eq!(outcome.log, "nil\n");
 }

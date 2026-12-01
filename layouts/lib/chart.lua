@@ -1,0 +1,241 @@
+-- Charts for widgets: sparklines, line graphs, bars and low-high ranges.
+-- local chart = require("chart"). Draw API: docs/api.md
+--
+-- Every chart draws inside the box (x, y, w, h) it is given, in the widget's own
+-- coordinates. `values` is a list of numbers; `false` marks a gap (set
+-- `values.n` if the list ends in gaps). Labels are left out when the box is too
+-- small for them. With no numbers at all, the box says "No data".
+
+local chart = {}
+
+local FONT = "sans18"
+local LABEL_H = 22 -- line height of sans18
+
+local function count(values) return values.n or #values end
+
+local function value_at(values, i)
+  local v = values[i]
+  if type(v) == "number" and v == v then return v end -- skips false, nil, NaN
+  return nil
+end
+
+-- Lowest and highest number in any of the lists, or nil when there are none.
+local function extent(...)
+  local lo, hi
+  for _, values in ipairs({ ... }) do
+    for i = 1, count(values) do
+      local v = value_at(values, i)
+      if v then
+        if not lo or v < lo then lo = v end
+        if not hi or v > hi then hi = v end
+      end
+    end
+  end
+  return lo, hi
+end
+
+-- The value range to draw: opts.min and opts.max win; a flat line gets room.
+local function range_of(opts, lo, hi)
+  lo, hi = opts.min or lo, opts.max or hi
+  if hi <= lo then lo, hi = lo - 1, hi + 1 end
+  return lo, hi
+end
+
+local function label(v, opts)
+  return string.format("%d", math.floor(v + 0.5)) .. (opts.unit or "")
+end
+
+local function empty(x, y, w, h, opts)
+  local message = opts.empty or "No data"
+  if h >= LABEL_H then
+    text(x + w // 2, y + (h - LABEL_H) // 2, message, { font = FONT, align = "center", max_w = w - 4 })
+  end
+end
+
+-- A dotted line, for grid lines and markers that should not compete with data.
+function chart.dotted(x1, y1, x2, y2, gap)
+  gap = gap or 4
+  local steps = math.max(math.abs(x2 - x1), math.abs(y2 - y1)) // gap
+  for s = 0, steps do
+    local t = steps > 0 and s / steps or 0
+    rect(math.floor(x1 + (x2 - x1) * t + 0.5), math.floor(y1 + (y2 - y1) * t + 0.5), 1, 1, { fill = true })
+  end
+end
+
+-- Pixel positions of point i of n, and of value v, inside the plot area.
+local function plotter(x, y, w, h, n, lo, hi)
+  local function px(i)
+    if n <= 1 then return x + w // 2 end
+    return math.floor(x + (i - 1) * (w - 1) / (n - 1) + 0.5)
+  end
+  local function py(v)
+    return math.floor(y + (h - 1) - (v - lo) / (hi - lo) * (h - 1) + 0.5)
+  end
+  return px, py
+end
+
+-- The polyline through the values, broken at gaps. Lone points get a dot.
+local function trace(values, px, py, width)
+  local n = count(values)
+  for i = 1, n do
+    local v = value_at(values, i)
+    if v then
+      local nxt = i < n and value_at(values, i + 1)
+      local before = i > 1 and value_at(values, i - 1)
+      if nxt then
+        line(px(i), py(v), px(i + 1), py(nxt), { width = width })
+      elseif not before then
+        circle(px(i), py(v), math.max(1, width), { fill = true })
+      end
+    end
+  end
+end
+
+-- Fills under the line down to `bottom`, column by column, so it is not held
+-- to polygon()'s 32 points. style: "solid", "lines" (vertical hatching) or "dots".
+local function fill_under(values, px, py, bottom, style)
+  local n = count(values)
+  for i = 1, n - 1 do
+    local a, b = value_at(values, i), value_at(values, i + 1)
+    if a and b then
+      local x1, x2 = px(i), px(i + 1)
+      for cx = x1, x2 do
+        local t = x2 > x1 and (cx - x1) / (x2 - x1) or 0
+        local top = math.floor(py(a) + (py(b) - py(a)) * t + 0.5)
+        if style == "solid" then
+          line(cx, top, cx, bottom)
+        elseif style == "lines" then
+          if cx % 3 == 0 then line(cx, top, cx, bottom) end
+        elseif cx % 3 == 0 then -- dots
+          for cy = bottom - ((bottom - top) % 3), top + 1, -3 do rect(cx, cy, 1, 1, { fill = true }) end
+        end
+      end
+    end
+  end
+end
+
+-- A bare line using the box's full height. opts: width (line), min, max, last
+-- (a dot on the last value).
+function chart.spark(x, y, w, h, values, opts)
+  opts = opts or {}
+  local lo, hi = extent(values)
+  if not lo then return empty(x, y, w, h, opts) end
+  local width = opts.width or 2
+  local pad = opts.last and width + 2 or width // 2
+  lo, hi = range_of(opts, lo, hi)
+  local px, py = plotter(x + pad, y + pad, w - 2 * pad, h - 2 * pad, count(values), lo, hi)
+  trace(values, px, py, width)
+  if opts.last then
+    for i = count(values), 1, -1 do
+      local v = value_at(values, i)
+      if v then
+        circle(px(i), py(v), width + 2, { fill = true })
+        break
+      end
+    end
+  end
+end
+
+-- A line graph with its top and bottom values labelled on the left.
+-- opts: min, max, unit ("°"), fill ("solid", "lines", "dots"), width,
+-- mark (index of a point to mark with a dotted line, such as "now"),
+-- labels (false to leave them out).
+function chart.line(x, y, w, h, values, opts)
+  opts = opts or {}
+  local lo, hi = extent(values)
+  if not lo then return empty(x, y, w, h, opts) end
+  lo, hi = range_of(opts, lo, hi)
+  local width = opts.width or 2
+  local gutter = 0
+  local show_labels = opts.labels ~= false and h >= 2 * LABEL_H + 8 and w >= 120
+  local top_label, bottom_label = label(hi, opts), label(lo, opts)
+  if show_labels then
+    gutter = math.max(text_width(top_label, FONT), text_width(bottom_label, FONT)) + 8
+    text(x + gutter - 6, y, top_label, { font = FONT, align = "right" })
+    text(x + gutter - 6, y + h - LABEL_H, bottom_label, { font = FONT, align = "right" })
+  end
+  -- The plot area keeps the line inside the box: labels sit level with its ends.
+  local inset = width // 2 + 1
+  local area_y = y + (show_labels and LABEL_H // 2 or inset)
+  local area_h = h - (show_labels and LABEL_H or 2 * inset)
+  local area_x, area_w = x + gutter, w - gutter
+  if show_labels then
+    chart.dotted(area_x, area_y, x + w - 1, area_y)
+    chart.dotted(area_x, area_y + area_h - 1, x + w - 1, area_y + area_h - 1)
+  end
+  local px, py = plotter(area_x + inset, area_y, area_w - 2 * inset, area_h, count(values), lo, hi)
+  if opts.fill then fill_under(values, px, py, area_y + area_h - 1, opts.fill) end
+  if opts.mark and opts.mark >= 1 and opts.mark <= count(values) then
+    chart.dotted(px(opts.mark), y, px(opts.mark), y + h - 1, 3)
+  end
+  trace(values, px, py, width)
+end
+
+-- Bars from a baseline. opts: max (default the largest value), unit,
+-- labels (a list drawn under the bars), values (true to print each value
+-- above its bar), outline (true for hollow bars).
+function chart.bars(x, y, w, h, values, opts)
+  opts = opts or {}
+  local n = count(values)
+  local lo, hi = extent(values)
+  if not lo or n == 0 then return empty(x, y, w, h, opts) end
+  local top = math.max(opts.max or hi, 1)
+  local slot = w / n
+  local bar_w = math.max(1, math.floor(math.min(slot * 0.6, 48)))
+  local below = (opts.labels and h >= 3 * LABEL_H) and LABEL_H or 0
+  local above = (opts.values and h >= 3 * LABEL_H) and LABEL_H or 0
+  local base = y + h - 1 - below
+  local tallest = h - below - above - 1
+  line(x, base, x + w - 1, base)
+  for i = 1, n do
+    local cx = math.floor(x + slot * (i - 0.5))
+    local v = value_at(values, i)
+    if v then
+      local bar_h = math.floor(math.max(0, math.min(v, top)) / top * tallest + 0.5)
+      if bar_h > 0 then
+        rect(cx - bar_w // 2, base - bar_h, bar_w, bar_h, { fill = not opts.outline })
+      end
+      if above > 0 then
+        text(cx, base - bar_h - LABEL_H, label(v, opts), { font = FONT, align = "center", max_w = math.floor(slot) })
+      end
+    end
+    if below > 0 and opts.labels[i] then
+      text(cx, base + 2, opts.labels[i], { font = FONT, align = "center", max_w = math.floor(slot) })
+    end
+  end
+end
+
+-- One upright bar per entry from its low to its high, such as each day's
+-- temperatures, all on one scale. opts: unit, labels (a list drawn under the
+-- bars), min, max.
+function chart.range(x, y, w, h, lows, highs, opts)
+  opts = opts or {}
+  local n = math.max(count(lows), count(highs))
+  local lo, hi = extent(lows, highs)
+  if not lo then return empty(x, y, w, h, opts) end
+  lo, hi = range_of(opts, lo, hi)
+  local slot = w / n
+  local numbers = h >= 4 * LABEL_H and slot >= 40
+  local below = (opts.labels and h >= 5 * LABEL_H) and LABEL_H + 2 or 0
+  local area_y = y + (numbers and LABEL_H or 0)
+  local area_h = h - below - (numbers and 2 * LABEL_H or 0)
+  local bar_w = math.max(3, math.floor(math.min(slot * 0.3, 16)))
+  local _, py = plotter(x, area_y, w, area_h, n, lo, hi)
+  for i = 1, n do
+    local cx = math.floor(x + slot * (i - 0.5))
+    local low, high = value_at(lows, i), value_at(highs, i)
+    if low and high then
+      local top, bottom = py(high), py(low)
+      rect(cx - bar_w // 2, top, bar_w, math.max(bottom - top, 2), { fill = true })
+      if numbers then
+        text(cx, top - LABEL_H, label(high, opts), { font = FONT, align = "center" })
+        text(cx, bottom + 2, label(low, opts), { font = FONT, align = "center" })
+      end
+    end
+    if below > 0 and opts.labels[i] then
+      text(cx, y + h - LABEL_H, opts.labels[i], { font = FONT, align = "center", max_w = math.floor(slot) })
+    end
+  end
+end
+
+return chart

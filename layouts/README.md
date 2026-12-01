@@ -14,6 +14,25 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 |---|---|---|
 | [widgets/clock.lua](widgets/clock.lua) | Day and date | any |
 | [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit | 2 × 1 and up |
+| [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures and chance of rain per day; a sparkline of highs when one row high | any; 2 × 2 and up for the full chart |
+
+## Libraries
+
+Lua shared between widgets, in `lib/`, loaded with `require("name")`. A library
+returns a table and runs once per run; names are `a-z`, `0-9` and `_`. Only the
+emulator offers `require` for now: the device gets it with the module system
+(phase 2 of [../docs/plan.md](../docs/plan.md)).
+
+| File | Gives |
+|---|---|
+| [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
+| [lib/dates.lua](lib/dates.lua) | `weekday("2026-11-28")` → `"Sat"` |
+
+```lua
+local chart = require("chart")
+chart.line(0, 0, WIDTH, HEIGHT, temps, { unit = "°", fill = "dots", mark = 1 })
+chart.bars(0, 0, WIDTH, HEIGHT, rain, { max = 100, unit = "%", values = true, labels = days })
+```
 
 ## Scenes
 
@@ -31,7 +50,7 @@ A widget that fails shows its error in its own box; the others still draw.
 
 ## Status
 
-The emulator runs widgets and scenes now. The device runs only the full-screen
+The emulator runs widgets, scenes and libraries now. The device runs only the full-screen
 `firmware/scripts/weather.lua` until widgets land in the firmware (phase 5 of
 [../docs/plan.md](../docs/plan.md)); the format above may still change then (see
 [../docs/app-contract.md](../docs/app-contract.md)).

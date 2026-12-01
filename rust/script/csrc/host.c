@@ -30,8 +30,13 @@ int ot_draw_text(void *ctx, int x, int y, const char *s, size_t len, const char 
 int ot_text_width(void *ctx, const char *s, size_t len, const char *font);
 /* The slot's value in the encoding read by push_value; 0 if found. */
 int ot_slot(void *ctx, const char *name, const unsigned char **data, size_t *len);
+/* A library's Lua source for require(name); 0 if found. Valid until the next call. */
+int ot_library(void *ctx, const char *name, const char **source, size_t *len);
 
-enum { HOOK_STEP = 1000, COORD_LIMIT = 4000, TEXT_LIMIT = 1024, BLACK = 0, WHITE = 1 };
+enum { HOOK_STEP = 1000, COORD_LIMIT = 4000, TEXT_LIMIT = 1024, LIBRARY_NAME_LIMIT = 32, BLACK = 0, WHITE = 1 };
+
+#define LIBRARIES_KEY "opentabula.libraries"
+
 
 typedef struct {
     void *ctx;
@@ -40,6 +45,7 @@ typedef struct {
     const char *source;
     size_t source_len;
     const char *name;
+    int libraries; /* whether require() is offered */
     size_t memory, peak_memory;
     long instructions;
     uint32_t started;
@@ -346,6 +352,43 @@ static int ctx_battery(lua_State *L) {
     return 2;
 }
 
+/* require(name): a library from the host, run once per run and cached. Names are
+ * lower case letters, digits and _, so they cannot name a path. */
+static int api_require(lua_State *L) {
+    size_t len;
+    const char *name = luaL_checklstring(L, 1, &len);
+    int valid = len > 0 && len <= LIBRARY_NAME_LIMIT;
+    for (size_t i = 0; valid && i < len; i++)
+        valid = (name[i] >= 'a' && name[i] <= 'z') || (name[i] >= '0' && name[i] <= '9') || name[i] == '_';
+    if (!valid) return luaL_error(L, "bad library name (use a-z, 0-9 and _)");
+    lua_getfield(L, LUA_REGISTRYINDEX, LIBRARIES_KEY);
+    int loaded = lua_gettop(L);
+    int type = lua_getfield(L, loaded, name);
+    if (type == LUA_TBOOLEAN && !lua_toboolean(L, -1)) return luaL_error(L, "library '%s' requires itself", name);
+    if (type != LUA_TNIL) return 1;
+    lua_pop(L, 1);
+    const char *source;
+    size_t source_len;
+    if (ot_library(ctx_of(L), name, &source, &source_len) != 0) return luaL_error(L, "no library '%s'", name);
+    char chunk[LIBRARY_NAME_LIMIT + 8];
+    snprintf(chunk, sizeof chunk, "=%s.lua", name);
+    if (luaL_loadbufferx(L, source, source_len, chunk, "t") != LUA_OK) return lua_error(L);
+    lua_pushboolean(L, 0); /* loading */
+    lua_setfield(L, loaded, name);
+    if (lua_pcall(L, 0, 1, 0) != LUA_OK) { /* forget the mark, then pass the error on */
+        lua_pushnil(L);
+        lua_setfield(L, loaded, name);
+        return lua_error(L);
+    }
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        lua_pushboolean(L, 1);
+    }
+    lua_pushvalue(L, -1);
+    lua_setfield(L, loaded, name);
+    return 1;
+}
+
 /* setmetatable without __gc: finalisers run with the limits switched off. */
 static int safe_setmetatable(lua_State *L) {
     if (lua_istable(L, 2)) {
@@ -389,6 +432,11 @@ static void open_sandbox(lua_State *L) {
     lua_setglobal(L, "setmetatable");
 
     for (const luaL_Reg *e = DRAW_API; e->name; e++) lua_register(L, e->name, e->func);
+    if (run_of(L)->libraries) {
+        lua_newtable(L);
+        lua_setfield(L, LUA_REGISTRYINDEX, LIBRARIES_KEY);
+        lua_register(L, "require", api_require);
+    }
     const struct {
         const char *name;
         int value;
@@ -420,7 +468,7 @@ static int protected_run(lua_State *L) {
 }
 
 int ot_script_run(const char *source, size_t len, const char *name, void *ctx, const ot_script_context *context,
-                  const ot_script_limits *limits, ot_script_result *result) {
+                  const ot_script_limits *limits, int libraries, ot_script_result *result) {
     memset(result, 0, sizeof *result);
     run_t run = {0};
     run.ctx = ctx;
@@ -429,6 +477,7 @@ int ot_script_run(const char *source, size_t len, const char *name, void *ctx, c
     run.source = source;
     run.source_len = len;
     run.name = name;
+    run.libraries = libraries;
     run.started = ot_millis(ctx);
 
     lua_State *L = lua_newstate(allocate, &run);

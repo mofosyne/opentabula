@@ -85,14 +85,21 @@ extern "C" {
         ctx: *mut c_void,
         context: *const CContext,
         limits: *const CLimits,
+        libraries: c_int,
         result: *mut CResult,
     ) -> c_int;
 }
+
+/// Finds a library's Lua source by name for `require`; `None` if there is none.
+/// Names are already checked: 1 to 32 of `a-z`, `0-9` and `_`. Must not panic.
+pub type Libraries<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// One run's state, reached from the callbacks.
 struct Run<'a> {
     frame: &'a mut [u8],
     slots: &'a Value,
+    libraries: Option<Libraries<'a>>,
+    library_source: String,
     encoded: Vec<u8>,
     log: String,
     started: Instant,
@@ -101,8 +108,30 @@ struct Run<'a> {
 /// Draws `source` into `frame` (800x480, 1 bit). `slots` is a map of slot name
 /// to value. On failure the frame holds whatever was drawn; the caller decides.
 pub fn run(source: &str, name: &str, frame: &mut [u8], slots: &Value, context: Context, limits: Limits) -> Outcome {
+    run_with_libraries(source, name, frame, slots, context, limits, None)
+}
+
+/// As [`run`]; with `libraries` the script also gets `require(name)`, which runs
+/// the library once per run and returns what it returns.
+pub fn run_with_libraries(
+    source: &str,
+    name: &str,
+    frame: &mut [u8],
+    slots: &Value,
+    context: Context,
+    limits: Limits,
+    libraries: Option<Libraries>,
+) -> Outcome {
     assert_eq!(frame.len(), FRAME_BYTES);
-    let mut run = Run { frame, slots, encoded: Vec::new(), log: String::new(), started: Instant::now() };
+    let mut run = Run {
+        frame,
+        slots,
+        libraries,
+        library_source: String::new(),
+        encoded: Vec::new(),
+        log: String::new(),
+        started: Instant::now(),
+    };
     let c_name = std::ffi::CString::new(format!("={name}")).unwrap_or_default();
     let ccontext = CContext {
         local_time: context.local_time,
@@ -125,6 +154,7 @@ pub fn run(source: &str, name: &str, frame: &mut [u8], slots: &Value, context: C
             &mut run as *mut Run as *mut c_void,
             &ccontext,
             &climits,
+            run.libraries.is_some() as c_int,
             &mut result,
         );
     }
@@ -294,6 +324,18 @@ unsafe extern "C" fn ot_slot(ctx: *mut c_void, name: *const c_char, data: *mut *
     encode(value, &mut run.encoded);
     *data = run.encoded.as_ptr();
     *len = run.encoded.len();
+    0
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_library(ctx: *mut c_void, name: *const c_char, source: *mut *const u8, len: *mut usize) -> c_int {
+    let run = run_of(ctx);
+    let Ok(name) = CStr::from_ptr(name).to_str() else { return -1 };
+    let Some(found) = run.libraries.and_then(|find| find(name)) else { return -1 };
+    // Kept until the next call; the C side loads it into Lua straight away.
+    run.library_source = found;
+    *source = run.library_source.as_ptr();
+    *len = run.library_source.len();
     0
 }
 

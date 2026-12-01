@@ -22,6 +22,7 @@ typedef struct {
     uint32_t milliseconds;
 } ot_script_result;
 
-/* Runs `render(ctx)` from the script; returns result->ok. */
+/* Runs `render(ctx)` from the script; returns result->ok. With `libraries`
+ * nonzero the script gets require(name), served by ot_library. */
 int ot_script_run(const char *source, size_t len, const char *name, void *ctx, const ot_script_context *context,
-                  const ot_script_limits *limits, ot_script_result *result);
+                  const ot_script_limits *limits, int libraries, ot_script_result *result);
