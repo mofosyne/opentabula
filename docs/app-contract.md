@@ -1,9 +1,13 @@
-# App contract (draft 8)
+# App contract (draft 9)
 
 **Status: a proposal, mostly not built.** Matches [plan.md](plan.md): Lua
 only on the device, built-in Rust modules, widgets on a grid. Draft 8 (phase 0)
-lines draft 7 up with what the Lua host and emulator already do; see
-[What exists today](#what-exists-today). Limits are starting guesses. Draft 6,
+lined draft 7 up with what the Lua host and emulator already do; see
+[What exists today](#what-exists-today). Draft 9 (2026-12-01) replaces slots,
+results and stores with one idea, [sources and their data
+sets](#sources-widgets-and-data), adds pushing data, keeping it in flash, and
+page apps.
+Limits are starting guesses. Draft 6,
 with WebAssembly modules and server apps, is in the git history.
 
 There is no binary interface: a capability is a set of Lua functions and values,
@@ -13,8 +17,8 @@ so nothing here depends on pointers or memory layout.
 
 1. **Lua first.** Protocols and service glue are packages; the host provides
    building blocks, plus modules for very common standards too heavy for Lua.
-2. **Data flows one way:** a run that touches the network never sees what a draw
-   run reads.
+2. **Data flows one way:** sources fill data sets, widgets draw them, and nothing
+   goes back. A run that touches the network never sees private data.
 3. **The host owns the device:** waking, buttons, approvals, privacy and its own
    pages.
 4. **A lean core:** one script language, modules as build-time switches; build
@@ -26,14 +30,16 @@ so nothing here depends on pointers or memory layout.
 |---|---|---|
 | 1 | **Code not approved before** runs only after holding the top button (button layout agreed 2026-11-29) | The web page is plain HTTP, so what is sent there can be changed on the way |
 | 2 | Many widgets installed; **one scene** on screen, made of widgets; the host switches scenes | Runs happen one at a time |
-| 3 | **A fresh Lua state for every run**; only kept data (results and store) carries over | Fits deep sleep, keeps fetch and draw apart |
+| 3 | **A fresh Lua state for every run**; only data sets carry over | Fits deep sleep, keeps fetch and draw apart |
 | 4 | **No files, OS or debug access**; everything a script can do is in the capability list | You can see what a package can do |
 | 5 | Each kind of network access is **its own capability** | You can see what a package may reach |
 | 6 | **Shared values** are set only by you | Packages cannot use them to pass data to each other |
 | 7 | **Buttons belong to the host**; packages never receive them (agreed 2026-11-29) | Predictable; the same inputs draw the same picture |
-| 8 | **Sensors are built-in connectors**, not Lua drivers: an optional `room` connector fills a slot | The host owns the pins and the power budget; no new run type or bus capability. Sensing is a side feature of a display |
-| 9 | **Results and store are kept in flash**, written only when they change | The screen can be redrawn after deep sleep or a reboot without Wi-Fi; few writes spare the flash and the battery |
-| 10 | **A widget may draw another widget's results**, if you choose that widget in its settings | One poller can feed several displays. Results never hold private data, and draw runs cannot send, so data still flows one way |
+| 8 | **Sensors are built-in connectors**, not Lua drivers: an optional `room` connector fills a data set | The host owns the pins and the power budget; no new run type or bus capability. Sensing is a side feature of a display |
+| 9 | **One kind of data: a source's data set.** Built-in connectors, Lua fetches and pushes all fill one; widgets draw the data sets you link them to | One idea instead of slots, results and stores; one source can feed many widgets (headlines and a ticker; a room's bookings on several screens) |
+| 10 | **Data sets are kept in flash**, written only when they change | The screen can be redrawn after deep sleep or a reboot without Wi-Fi; few writes spare the flash and the battery |
+| 11 | **Data can be pushed** to a source while the device is awake, with that source's key | Inventory lists, room status and other data a system of yours already has; nothing to poll |
+| 12 | **A source may serve pages** from the device (a page app), on mains power only | A meeting room display that takes its own bookings, with no other system; still writes only its own data set |
 
 ## Words
 
@@ -41,45 +47,57 @@ so nothing here depends on pointers or memory layout.
 |---|---|---|
 | **Module** | Built into the firmware, in Rust, loaded with `require` | `json`, `time`, `text` |
 | **Package** | One file loaded onto the device, identified by its hash | |
-| **Widget package** | A package that fetches and draws | headlines |
 | **Library package** | Lua code other packages `require` | `feed` |
-| **Widget** | A widget package plus your settings, with its own data | "Headlines: ABC News" |
+| **Source** | Something that fills one data set: a built-in connector, a Lua fetch, pushes from outside, or its own pages | weather, "ABC News", "Stock room", "Room 2 bookings" |
+| **Data set** | A source's data: named values, kept in flash, each with the time it was set | `items`, `updated` |
+| **Widget** | A draw script plus your settings, drawing the data sets you link it to | "Headlines", "Room 2 status" |
 | **Scene** | A grid of widgets shown together | "Morning" |
-| **Slot** | Read-only data from a built-in connector; some are private | `weather`, `cal`, `room` |
-| **Shared value** | A setting any widget may ask for | location, units, language |
+| **Shared value** | A setting any source or widget may ask for | location, units, language |
 
-## Runs
+## Sources, widgets and data
 
-A widget package defines up to two functions. Each call is a separate run in a
-**fresh Lua state**, and the host decides which capabilities work in it.
+```
+built-in connector ─┐
+Lua fetch run ──────┤
+push to the device ─┼──> data set ──> widgets linked to it ──> their boxes on the scene
+page app request ───┘    (in flash)   (draw runs; write nothing)
+```
 
-| | Fetch run: `fetch(ctx)` | Draw run: `render(ctx)` |
+| | Source | Widget |
 |---|---|---|
-| Happens | When due, or on refresh | When its scene is shown and something changed |
-| Network | Its listed capabilities | **Never** |
-| Slots, including private ones | **Never** | The ones it lists |
-| Shared values | Listed, not private | Listed |
-| Saved storage | The widget's store | None (agreed 2026-11-29) |
-| Output | Named results | Pixels inside its box |
+| Kinds | Built-in connector (`weather`, `cal`, `room`); Lua fetch run `fetch(ctx)`; push; page app request run `handle(req)` | Lua draw run `render(ctx)` |
+| Happens | When due, on refresh, when data is pushed, or on a request to its pages | When its scene is shown and an input changed |
+| Network | A fetch run: its listed capabilities. A request run: none, it only answers | **Never** |
+| Reads | Its own data set, `_` values included, and settings; shared values that are not private | The data sets you link it to (without `_` values), private ones included; its settings; shared values |
+| Writes | **Only its own data set** | **Nothing**; pixels inside its box |
 
-Each function is defined at the top level of its entry file
-(`function render(ctx) ... end`); see [strict globals](#the-lua-environment).
-
-```
-connectors (Rust) ------> slots ------------------------\
-fetch run (Lua) --------> results -----------------------> draw run (Lua) --> its box on the scene
-   ^                                                        (nothing flows back)
-   '-- settings, store, public shared values, approved hosts
-```
-
-The built-in weather and calendar connectors fill the `weather` and `cal` slots.
-An optional sensor connector fills `room` (see [Sensors](#sensors)).
-A layout is a widget package with a draw run only.
+- **A source's own area:** its data set is read-write for that source. Values
+  whose names start with `_` stay with the source: widgets never get them (the
+  admin page still shows them). For working data: a feed's last item seen, a
+  booking app's names and contact details behind the "busy until 14:00" it
+  shows.
+- **One way:** sources never read another source's data set, and widgets write
+  nothing. So private data (a `cal` data set) reaches widgets only, never a run
+  that can send.
+- **Linking:** a widget names its inputs in its manifest (`"inputs"`), each with
+  the kind of data it accepts; you pick a source for each input, and the form
+  offers only sources of that kind. A package cannot pick a source itself.
+- **One source, many widgets:** a headlines list and a ticker from one feed; one
+  room's bookings in a status tile and a day plan. The source is fetched once.
+- **Kinds of data** are named and versioned like capabilities: `weather/1`,
+  `calendar/1`, `room/1` from the built-in connectors, and kinds packages
+  declare, such as `feed-items/1`. A kind says which names a data set holds and
+  their shape.
+- **A package** may hold a source, a widget, or both (a headlines package that
+  fetches a feed and draws it; adding it makes both, already linked). A layout
+  is a widget with one input or none.
+- Each function is defined at the top level of its entry file
+  (`function render(ctx) ... end`); see [strict globals](#the-lua-environment).
 
 ## Packages
 
 A package is a ZIP file, stored uncompressed, holding `manifest.json`, its Lua
-files and any static files. A widget package's manifest:
+files and any static files. A package with a source and a widget:
 
 ```json
 {
@@ -87,35 +105,35 @@ files and any static files. A widget package's manifest:
   "id": "headlines",
   "name": "Headlines",
   "version": "1.0.0",
-  "sizes": [[2, 1], [4, 2], [4, 4]],
   "uses": ["feed@1"],
-  "fetch": {
+  "source": {
     "entry": "fetch.lua",
-    "requires": ["core/1", "publish/1", "http/1", "storage/1"],
+    "provides": "feed-items/1",
+    "requires": ["core/1", "data/1", "http/1"],
     "modules": ["json/1", "xml/1"],
-    "publishes": ["feed-items/1"],
     "hosts": [],
     "every_minutes": 60,
-    "tolerance_minutes": 15
+    "tolerance_minutes": 15,
+    "settings": [{ "key": "url", "label": "Feed", "type": "site" }]
   },
-  "draw": {
+  "widget": {
     "entry": "draw.lua",
-    "requires": ["core/1", "draw/1", "results/1"],
+    "sizes": [[2, 1], [4, 2], [4, 4]],
+    "inputs": [{ "name": "news", "accepts": "feed-items/1" }],
+    "requires": ["core/1", "draw/1", "slots/1"],
     "modules": ["json/1", "text/1"],
-    "shared": ["language"]
-  },
-  "settings": [
-    { "key": "url", "label": "Feed", "type": "site" },
-    { "key": "count", "label": "Headlines", "type": "number", "default": 5 }
-  ]
+    "shared": ["language"],
+    "settings": [{ "key": "count", "label": "Headlines", "type": "number", "default": 5 }]
+  }
 }
 ```
 
-- `sizes` are the grid sizes it can draw, in cells, smallest first.
+- `provides` is the kind of data the source fills; `inputs` are the data sets
+  the widget draws, each with the kind it accepts.
+- `sizes` are the grid sizes the widget can draw, in cells, smallest first.
 - `uses` names library packages, by id and major version.
 - `modules` names the built-in modules each run may `require`.
-- `publishes` names the kinds of results other widgets may draw (see
-  [Sharing results](#sharing-results)).
+- A push-only source has `"push": true` and no `entry`.
 - A library package has `"kind": "library"`, an `entry` returning a table, and
   its own `modules`; it gets no capabilities beyond those of the run that loads
   it.
@@ -157,16 +175,22 @@ widgets needs no press, unless a setting adds a new site.
 
 ```json
 {
+  "sources": [
+    { "id": "s1", "package": "headlines", "settings": { "url": "https://example.com/rss" } },
+    { "id": "s2", "package": "inventory", "settings": {} }
+  ],
   "widgets": [
-    { "id": "w1", "package": "weather", "settings": {} },
-    { "id": "w2", "package": "calendar", "settings": { "days": 3 } },
-    { "id": "w3", "package": "headlines", "settings": { "url": "https://example.com/rss" } }
+    { "id": "w1", "package": "weather", "inputs": { "forecast": "weather" } },
+    { "id": "w2", "package": "headlines", "inputs": { "news": "s1" }, "settings": { "count": 5 } },
+    { "id": "w3", "package": "ticker", "inputs": { "news": "s1" } },
+    { "id": "w4", "package": "stock-list", "inputs": { "stock": "s2" } }
   ],
   "scenes": [
     { "name": "Morning", "place": [
       { "widget": "w1", "at": [0, 0], "size": [4, 2] },
       { "widget": "w2", "at": [0, 2], "size": [2, 2] },
-      { "widget": "w3", "at": [2, 2], "size": [2, 2] } ] }
+      { "widget": "w3", "at": [2, 2], "size": [2, 1] },
+      { "widget": "w4", "at": [2, 3], "size": [2, 1] } ] }
   ]
 }
 ```
@@ -176,15 +200,14 @@ widgets needs no press, unless a setting adds a new site.
   `HEIGHT` are its box's size (800 × 480 for a full-screen layout). Drawing
   outside is clipped; pixels cannot be read.
 - **No overlap**, so a widget cannot cover or fake another.
-- **Data per widget:** results, store and settings belong to the widget, so the
-  same widget in two scenes fetches once and shares them. Another widget may
-  also draw those results; see [Sharing results](#sharing-results).
+- **Data per source:** a widget in two scenes, or several widgets on one source,
+  share that source's data set; it is fetched once.
 - **Failure:** a failed draw run leaves its box with a short error; the others
   draw.
 - **Arranging:** on the web page, by dragging widgets onto the grid, resizing by
   cell, and clicking one for its settings, with a live preview.
-- The top and bottom buttons move between scenes. Only widgets on scenes in the
-  order are fetched.
+- The top and bottom buttons move between scenes. Only sources that a widget on
+  a scene in the order reads are fetched.
 
 ## Buttons
 
@@ -202,24 +225,24 @@ not told why. Any button wakes the board.
 | Address | Shows | Needs the code |
 |---|---|---|
 | `http://opentabula.local/` | Device name, current screen unless private | No |
-| `/admin` | Status, settings, packages, scene editor | **Yes** |
+| `/admin` | Status, settings, packages, sources, scene editor, and all stored data | **Yes** |
+| `/admin/data.json` | The same data for programs and LLMs | **Yes** |
+| `POST /data/<source>` | Replaces values in a push source's data set | That source's key |
 
 Pages are unencrypted and open to anyone on your network; not for the internet.
 
 ## Settings
 
-A package lists its settings and the host draws the form, once per widget. Types:
-`text`, `number`, `bool`, `choice`, `secret`, `site`, `widget`.
+A package lists the settings of its source and of its widget, and the host draws
+the forms, once per source and once per widget. Types: `text`, `number`, `bool`,
+`choice`, `secret`, `site`. Linking a widget's inputs to sources is part of its
+form.
 
 - A setting may start from a shared value that is not private; that counts as
   reading it.
-- A `secret` is given to its widget but never shown again on the page or in logs.
+- A `secret` is given to its source but never shown again on the page or in logs.
 - A `site` is an `https://` address you choose; its host is added to what that
-  widget may contact, after you approve it on the device.
-- A `widget` setting is another widget you choose, whose results this widget may
-  draw (see [Sharing results](#sharing-results)). It names a kind of results,
-  such as `"accepts": "feed-items/1"`, and the form offers only widgets whose
-  package says it publishes that kind.
+  source may contact, after you approve it on the device.
 
 ## Capabilities
 
@@ -233,10 +256,8 @@ asking for one the firmware lacks is refused, with its name.
 | `core/1` | Fetch, draw | `ctx.time(format)` (nil until the clock is set), `ctx.settings`, `print` to the log | |
 | `shared/1` | Fetch, draw | `ctx.shared(key)` | The keys; those that can be sent |
 | `draw/1` | Draw | `clear`, `rect`, `line`, `circle`, `polygon`, `text`, `text_width`, and later `blit`, `redraw_at`; `WIDTH`, `HEIGHT` (the box), `BLACK`, `WHITE`. Today's calls and fonts: [api.md](api.md) | |
-| `slots/1` | Draw | `slot(name)` | The slots, marking private ones |
-| `results/1` | Draw | `result(name [, from])`, `result_time(name [, from])`: the local time it was published | Widgets it may read, if any |
-| `publish/1` | Fetch | `publish(name, text)` | |
-| `storage/1` | Fetch | `store.load`, `store.save`, `store.keys` | |
+| `slots/1` | Draw | `slot(input)`: the linked data set as a table, or nil; `slot_time(input [, name])`: when it, or one value, was last set | The inputs, marking private ones |
+| `data/1` | Fetch, request | `data.get(name)`, `data.set(name, value)`, `data.keys()` on its own data set; values are strings, numbers, booleans and tables of them | |
 | `random/1` | Fetch | `random(bytes)` | |
 | `schedule/1` | Fetch | `fetch_after(seconds)` | The shortest interval |
 | `status/1` | Fetch, draw | `ctx.battery()`: percent, volts, or nil; `ctx.chip_temp()`: the chip's temperature in °C, or nil; `ctx.signal()` (fetch) | In a fetch run: sends battery level, chip temperature and signal |
@@ -245,10 +266,12 @@ asking for one the firmware lacks is refused, with its name.
 - **`http/1`:** HTTPS only, only the listed hosts and `site` settings, no
   redirects to other hosts, no local network addresses, response size limited.
   The host does the encryption and checks certificates.
-- **Errors:** a bad argument raises a Lua error with a message; an absent slot,
-  result or stored value is `nil`.
-- **Data:** `slot`, `result` and `ctx.shared` return fresh Lua values each call,
-  so a script cannot change what others read.
+- **Errors:** a bad argument raises a Lua error with a message; an absent data
+  set or value is `nil`.
+- **Data:** `slot`, `data.get` and `ctx.shared` return fresh Lua values each
+  call, so a script cannot change what others read. `slot` keeps today's name:
+  `slot("weather")` in today's layouts is an input linked to the weather
+  connector.
 
 ## Built-in modules
 
@@ -291,10 +314,15 @@ may choose the next time, never sooner than `min_minutes`. Fetches falling due
 within each other's `tolerance_minutes` share one Wi-Fi session, with the
 built-in connectors. Repeated failures are retried less often.
 
-**Draw.** Only the shown scene, and only widgets whose inputs changed: a result,
-listed slot or shared value with different contents, the date, a `redraw_at`
-time, a switch to the scene, a setting, or a preview. Fetching the same values
-again is not a change; becoming out of date is.
+**Draw.** Only the shown scene, and only widgets whose inputs changed: a linked
+data set or shared value with different contents, the date, a `redraw_at` time,
+a switch to the scene, a setting, or a preview. Fetching the same values again
+is not a change; becoming out of date is.
+
+**Push.** Accepted only while the device is awake and on Wi-Fi: on mains power,
+or during a wake. On battery it sleeps most of the time and cannot be reached;
+there, have your system publish the data at an address and use a fetch source
+instead. A push wakes nothing by itself.
 
 **Screen.** The panel refreshes only when the frame differs, and at least daily.
 Frames are drawn when needed, not cached; across sleep the host keeps only a hash
@@ -317,10 +345,10 @@ Measured figures come with deep sleep.
 Proposed, not built. A display first; sensing is optional and must not cost
 battery life when unused.
 
-- **`room` slot,** from a built-in connector, a build-time switch: an I²C
+- **`room` data set,** from a built-in connector, a build-time switch: an I²C
   temperature and humidity sensor on a header fitted at J4 (GPIO41 and GPIO42).
   Fields such as `temp`, `humidity` and `read_at`; nil fields when the sensor
-  lacks them, no slot when none answers. One small Rust driver per supported
+  lacks them, no data when none answers. One small Rust driver per supported
   chip, chosen when the hardware is (SHT4x, AHT20 or BME280 are candidates).
   Not private: indoor readings may show on the public web screen like the
   weather does.
@@ -334,72 +362,120 @@ battery life when unused.
 
 ## Keeping data
 
-Results and store survive deep sleep and reboots, so after a wake the host can
-redraw without Wi-Fi.
+Data sets survive deep sleep and reboots, so after a wake the host can redraw
+without Wi-Fi.
 
 - **Where:** in flash, in a wear-levelled store (NVS or a small file system, to be
   chosen with the partition table).
-- **When written:** at the end of a fetch run that succeeded, and only for results
-  or a store whose contents changed. A fetch that brings the same data writes
-  nothing. Nothing is written in draw runs, and nothing on a timer.
+- **When written:** at the end of a fetch run that succeeded, or a push that was
+  accepted, and only for values whose contents changed. A fetch that brings the
+  same data writes nothing. Nothing is written by widgets, and nothing on a timer.
 - **Safely:** the new copy is written in full before the old one is dropped, so a
   power cut leaves the last good data.
-- **Time:** each result keeps the local time it was published; draw runs read it
-  with `result_time` to say how old the data is. The host's out-of-date warning
-  uses it too.
-- **Lifetime:** kept while the widget exists, also while its package is unloaded;
-  removed with the widget. A package update keeps them; the new version must
-  read what the old one saved, or ignore it.
+- **Time:** each value keeps the local time it was set; widgets read it with
+  `slot_time` to say how old the data is. The host's out-of-date warning uses it
+  too.
+- **Lifetime:** kept while the source exists, also while its package is unloaded;
+  removed with the source. A package update keeps it; the new version must read
+  what the old one saved, or ignore it.
 - Frames are still not kept: only a hash of the one on the panel (see
   [Waking and power](#waking-and-power)).
+- **You can see all of it:** the admin page lists every data set with each value,
+  when it was set, its size, which source wrote it and which widgets read it;
+  also the shared values and every source's and widget's settings. Secrets show
+  only that they are set; the calendar address and Wi-Fi details are not shown.
+  You can clear a value or a whole data set there. Nothing a package keeps is
+  hidden from you.
 
-## Sharing results
+## Pushing data
 
-One fetching widget can feed several drawing widgets: a headlines widget and a
-ticker from one feed, or a graph and a number from one service.
+For data a system of yours already has: an inventory list, a meeting room's
+status from a booking system, a count from a script.
 
-```json
-{ "id": "w4", "package": "ticker", "settings": { "source": "w3" } }
+```
+POST http://opentabula.local/data/s2
+X-Key: <the source's key>
+Content-Type: application/json
+
+{ "items": [{ "name": "Paper A4", "count": 12 }, { "name": "Toner", "count": 1 }] }
 ```
 
-- **You choose it:** the reader's package has a `widget` setting, and you pick
-  the source in that widget's settings. A package cannot pick a source itself.
-- **Draw runs only:** `result(name, ctx.settings.source)` reads the source's
-  results. Fetch runs never read another widget's results, and nobody reads
-  another widget's store or settings.
-- **Still one way:** results come from fetch runs, which never see private data,
-  and a draw run cannot send or write anything. So sharing adds readers, not a
-  path back.
-- **A known shape:** results are text, so the two packages agree on a format. A
-  package lists what it publishes (`"publishes": ["feed-items/1"]`) and a reader
-  what it accepts; versioned like capabilities.
-- **Redraws:** a reader redraws when the source's results change.
-- **Fetching:** the source is fetched while any widget on a scene in the order
-  shows it or reads from it.
-- If the source is removed or fails, the reader gets `nil` and says so in its box.
+- **A push source** is made on the admin page, with a kind (from a package that
+  declares it, or `any/1` for widgets that check shapes themselves). It gets a
+  key, shown once; making a new key ends the old one.
+- **The body** replaces the named values; other values stay. JSON only, within
+  the data set limit. It is data, never code, so it needs no approval.
+- **Plain HTTP:** the key and the data can be read by others on your network,
+  as with the settings pages. For a local network only, not the internet.
+- **Not private** unless you mark the source private, which treats it like `cal`:
+  the web screen and data need the device code while a widget shows it.
+- Only while awake; see [Waking and power](#waking-and-power).
+- **Meeting rooms** need nothing new when a booking system exists: a room's
+  calendar is a fetch source (an `https://` iCalendar address and a calendar
+  package), or a push source fed by the booking system; widgets show "free until
+  14:00" or the day's bookings. Without one, the display can take bookings
+  itself as a [page app](#page-apps).
+
+## Page apps
+
+A source can serve its own pages from the device, so an app needs no other
+system: a meeting room display that takes bookings, a shared shopping list, a
+sign-up sheet. Draft 6 had server apps on their own ports; this is the part kept.
+
+```
+phone ──HTTP──> /apps/s3/ ──> request run handle(req) ──> its data set ──> widgets
+                              (no network, no private data)
+```
+
+- **Request runs:** `handle(req)` gets the method, path below `/apps/<source>/`,
+  query and form fields (or a JSON body), reads and writes its own data set
+  through `data/1` (keeping who booked in `_` values, which widgets never get),
+  and returns `{ status = 200, html = "..." }` or
+  `{ json = ... }`. A fresh Lua state per request, like every run; no network, no
+  other data set, no private values. Runs happen one at a time, so two bookings
+  cannot clash mid-write.
+- **The same valve:** it is a source like any other: it writes only its own data
+  set, and widgets draw it. A source may have both a fetch run and a request run,
+  for example bookings taken locally plus a room calendar fetched from a server.
+- **Mains power only:** the device must stay awake on Wi-Fi to answer. While a
+  page app is enabled the host keeps Wi-Fi on and does not deep sleep; on battery
+  the admin page says so and the pages are off.
+- **Who may use it:** open to anyone on the network, or with an access code for
+  that source, set on the admin page. Plain HTTP, as with every page here.
+- **Pages are contained:** served only under `/apps/<source>/`, never at `/admin`.
+  The host sends a policy that blocks scripts and anything loaded from elsewhere,
+  so a page cannot call out, track people or reach the admin page; HTML, forms
+  and inline styles only. Each page carries a host bar naming the app.
+- **Getting there:** the host puts the page address in the data set as
+  `page_url`, so a widget can draw it as a QR code (`qr/1`) for phones.
+- **Redraws:** a write from a request redraws the linked widgets at once (the
+  device is awake anyway).
+- **Buttons** stay with the host: a booking is made from a phone, not by
+  pressing a button on the display.
+- Data written by requests is not private unless you mark the source private.
 
 ## Runs and failures
 
 A draw run draws into a white box, shown only if it returns without error. A
 failed run, a limit or an error throws away what that run produced: the box, or
-its saves and results. After three failures in a row the host says so on the
+its changes to the data set. A rejected push changes nothing. After three failures in a row the host says so on the
 admin page. A failing draw run never changes when fetch runs happen. A newly
 approved package is tried once off screen, with made-up private data, before
 widgets move to it.
 
 ## Privacy
 
-- **No direct path:** a draw run has no network and writes nothing a fetch run
-  can read, so a package has no ordinary way to send away what it reads from
-  `cal`, another slot or a private value. This depends on a fresh Lua state per
-  run.
-- **Not covered:** fetch runs can send settings, public shared values and their
-  store to their allowed hosts. With `status/1`, a draw run could very slowly
+- **No direct path:** a widget has no network and writes nothing, and a source
+  reads only its own data set, so a package has no ordinary way to send away
+  what a widget reads from `cal`, another private data set or a private value.
+  This depends on a fresh Lua state per run.
+- **Not covered:** fetch runs can send their settings, public shared values and
+  their own data set to their allowed hosts. With `status/1`, a draw run could very slowly
   signal through battery use. Timing side effects are not ruled out. Flaws in the
   host or in Lua's C code could break any of this; Lua is not walled off from the
   firmware the way WebAssembly would be.
 - While the shown scene has any widget reading private data, the web screen and
-  slot data need the device code. `cal` is private.
+  its data need the device code. `cal` is private.
 - The calendar address is entered only over the device's own access point, and
   is never shown or returned afterwards.
 - The settings pages, device code, Wi-Fi details and calendar address belong to
@@ -413,21 +489,22 @@ widgets move to it.
 | Instructions per run | 5 million (weather layout: measure) | 5 million |
 | Draw run | 2 s per widget | 3 s per run |
 | Fetch run | 20 s, 4 requests, 512 KB each | |
-| Results per widget | 256 KB | |
-| Store per widget | 16 KB | |
-| Kept data, all widgets | 1 MB of flash | |
+| Data set per source | 256 KB | |
+| Push body | 64 KB | |
+| Request run | 1 s, 16 KB body, answer up to 64 KB, 30 requests a minute per address | |
+| Kept data, all sources | 1 MB of flash | |
 | Log per run | 4 KB | |
 | Package size | 256 KB | |
 
 ## Deferred
 
-Designed in draft 6, not part of this draft: **server apps** (pages on their own
-ports, raw connections, `present`), local discovery and TCP, needed for
-OpenDisplay. Also not covered: WebAssembly packages, Bluetooth, apps reacting to
+Designed in draft 6, not part of this draft: the rest of **server apps** (pages
+on their own ports, raw connections, `present`), local discovery and TCP, needed
+for OpenDisplay. Pages served by a source are back as [page apps](#page-apps). Also not covered: WebAssembly packages, Bluetooth, apps reacting to
 buttons, scene changes on a timer, requests that depend on private data.
 
 **Lua sensor drivers** (an `i2c/1` capability limited to approved addresses,
-and a "sense" run that, like a fetch run, publishes results for the draw run):
+and a "sense" run that, like a fetch run, fills a data set):
 only if sensors beyond the built-in ones are wanted. Until then a new sensor
 means a new driver in the firmware.
 
@@ -456,8 +533,11 @@ The emulator also offers `require(name)` for Lua libraries in `layouts/lib`
 (names `a-z`, `0-9`, `_`; each runs once per run, inside the same limits): a
 stand-in for library packages. The firmware does not offer it yet.
 
-Not yet: strict globals, chunked loading, fetch runs, packages and approval,
-modules, settings, shared values, results, storage.
+`slot(name)` exists, reading the built-in connectors' data (only `weather` so
+far); in the emulator `--slots` adds others.
+
+Not yet: strict globals, chunked loading, fetch runs, pushes, packages and
+approval, modules, settings, shared values, linking, kept data sets.
 
 The emulator's scene file is a simpler stand-in, a list of scripts placed on the
 grid (see [../layouts/README.md](../layouts/README.md)). It becomes the format
@@ -467,12 +547,16 @@ in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5)
 
 - Every capability called with wrong types and sizes.
 - Each run refused every capability not offered to it.
-- Nothing written in a draw run is readable in a fetch run.
+- Nothing written in a draw run is readable in a fetch run; a source never reads
+  another source's data set.
 - Drawing outside a box changes no other pixel.
-- No widget reads another's store or settings, nor its results unless that
-  widget is chosen in its `widget` setting; fetch runs never read other results.
+- A widget reads only the data sets linked to its inputs, never their `_` values,
+  and no other widget's or source's settings.
 - Kept data survives a reboot; a power cut while writing leaves the old copy; a
   fetch with unchanged data writes nothing.
+- A push with a wrong or old key, bad JSON or too large a body changes nothing.
+- A request run cannot reach the network, other data sets or private values; its
+  pages load no scripts or outside resources; page apps are off on battery.
 - A package whose bytes do not match its hash, or whose hash is not approved,
   never runs; bytecode is refused.
 - Endless loops, memory bombs and deep recursion end as errors, including inside
@@ -486,3 +570,5 @@ in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5)
 - Over-the-air firmware updates: from where, and signed by whom?
 - Which sensor chip, if any, does the `room` connector support first?
 - NVS or a small file system for kept data?
+- Should a push be able to wake a mains-powered device's screen at once, or wait
+  for the next draw?

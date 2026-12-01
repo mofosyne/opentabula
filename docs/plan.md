@@ -18,7 +18,9 @@ the board. Sizes and times are estimates.
 - **Widgets**: a scene is a layout of widgets on a grid; a widget is a package plus
   its settings.
 - **Privacy split** kept: networked runs never see what draw runs read.
-- **Not now**: WebAssembly, server apps, Bluetooth.
+- **Not now**: WebAssembly, server apps on their own ports, Bluetooth. Pages served
+  by a source on mains power (page apps, for a self-contained meeting room display)
+  are proposed in the app contract, draft 9.
 
 ## Where a protocol goes
 
@@ -61,8 +63,10 @@ Later candidates, none designed: MQTT, OpenDisplay, CalDAV, vCard.
 - **Drawing**: one frame, drawn widget by widget. A widget sees only its own
   width and height, cannot draw outside its box or read pixels.
 - **No overlap**, so a widget cannot cover or fake another.
-- **Data**: each widget has its own results, store and settings; fetching is once
-  per widget, even if it appears in several scenes.
+- **Data**: sources (built-in connectors, Lua fetches, pushes) fill data sets kept
+  in flash; widgets draw the data sets you link them to, and write nothing. One
+  source can feed several widgets and is fetched once. All of it can be inspected
+  on the admin page (app contract, draft 9).
 - **Failure**: a broken widget shows an error in its own box; the others draw.
 - **Privacy**: a scene counts as private if any widget on it reads private data
   (hides the web screen).
