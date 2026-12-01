@@ -13,7 +13,7 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 | File | Shows | Sizes |
 |---|---|---|
 | [widgets/clock.lua](widgets/clock.lua) | Day and date | any |
-| [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit | 2 × 1 and up |
+| [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit; icons when two rows high or more | 2 × 1 and up |
 | [widgets/hourly.lua](widgets/hourly.lua) | Temperature over the next 24 hours, midnight marked; today from 00:00 without a clock | any; 2 × 2 and up for the title |
 | [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures and chance of rain per day; a sparkline of highs when one row high | any; 2 × 2 and up for the full chart |
 
@@ -36,6 +36,7 @@ emulator offers `require` for now: the device gets it with the module system
 | File | Gives |
 |---|---|
 | [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point, x axis `ticks`), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
+| [lib/icons.lua](lib/icons.lua) | `weather(code, x, y, size)`: the weather screen's icons at any size; `kind(code)`, `describe(code)` |
 | [lib/dates.lua](lib/dates.lua) | `weekday("2026-11-28")` → `"Sat"` |
 
 ```lua
