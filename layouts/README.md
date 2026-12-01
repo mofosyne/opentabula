@@ -14,11 +14,11 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 
 | File | Shows | Sizes |
 |---|---|---|
-| [widgets/agenda.lua](widgets/agenda.lua) | Coming events from the calendar, grouped by day; "+N more" when they do not fit | any; 2 × 2 and up for more than a couple |
-| [widgets/clock.lua](widgets/clock.lua) | Day and date | any |
+| [widgets/agenda.lua](widgets/agenda.lua) | Coming events from the calendar, grouped by day; "+N more" when they do not fit. One row high: no headings, other days' events start with the weekday. 560 pixels wide or more: two columns | any |
+| [widgets/clock.lua](widgets/clock.lua) | Day and date; the day of the month large from 2 × 2 (beside the weekday from 3 columns wide) | any |
 | [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit; icons when two rows high or more | 2 × 1 and up |
 | [widgets/hourly.lua](widgets/hourly.lua) | Temperature over the next 24 hours, midnight marked; today from 00:00 without a clock | any; 2 × 2 and up for the title |
-| [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures and chance of rain per day; a sparkline of highs when one row high | any; 2 × 2 and up for the full chart |
+| [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | any |
 
 ## Weather data
 

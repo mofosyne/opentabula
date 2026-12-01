@@ -1,9 +1,13 @@
 -- Agenda widget: the coming events, grouped by day, as many as fit the box.
 -- Data: slot("cal"), the private calendar slot (see docs/api.md); module time/1
--- and text/1. Works at one cell (200 x 120) and up; larger boxes use larger text.
+-- and text/1. Works at one cell (200 x 120) and up. A box under 200 pixels high
+-- has no day headings: other days' events start with the weekday ("Tmrw 10:00").
+-- A box 560 pixels wide or more flows into two columns.
 
 local time = require("time/1")
 local text_ = require("text/1")
+
+local MARGIN = 8
 
 local function day_label(cal, date)
   if date == cal.today then return "Today" end
@@ -11,13 +15,30 @@ local function day_label(cal, date)
   return (time.weekday(date) or "") .. " " .. tonumber(date:sub(9, 10))
 end
 
--- What goes in the time column: the start, "all day", or "until 11:00" for an
--- event that began before this day.
-local function when(event)
-  if event.all_day then return "all day" end
-  if event.start then return event.start end
-  if event["end"] then return "to " .. event["end"] end
-  return "all day"
+local function short_day(cal, date)
+  if date == cal.tomorrow then return "Tmrw" end
+  return time.weekday(date) or ""
+end
+
+-- What goes in the time column: the start, "all day", or "to 11:00" for an
+-- event that began before this day. With `with_day`, events on other days than
+-- today start with the weekday; an all-day one is just the weekday.
+local function when(cal, event, with_day)
+  local t
+  if event.all_day then
+    t = "all day"
+  elseif event.start then
+    t = event.start
+  elseif event["end"] then
+    t = "to " .. event["end"]
+  else
+    t = "all day"
+  end
+  if with_day and event.date ~= cal.today then
+    local day = short_day(cal, event.date)
+    return t == "all day" and day or (day .. " " .. t)
+  end
+  return t
 end
 
 local function title(event)
@@ -25,6 +46,45 @@ local function title(event)
     return event.title .. " (to " .. (time.weekday(event["until"]) or event["until"]) .. ")"
   end
   return event.title
+end
+
+-- Draws events from index `first` in the column [x0, x0 + w); returns the index
+-- of the first event that did not fit. In the last column it also writes
+-- "+N more" and the out-of-date note.
+local function column(cal, events, first, x0, w, last, look)
+  local row_h, head_h = look.row_h, look.head_h
+  local y = MARGIN
+  local note_below = last and cal.stale and (w < 300 or not look.headers)
+  local note_w = 0
+  if last and cal.stale and not note_below then
+    note_w = text(x0 + w, y, "out of date", { font = "sans18", align = "right" }) + 8
+  end
+  local i, last_date = first, nil
+  while i <= #events do
+    local event = events[i]
+    local heading = look.headers and event.date ~= last_date
+    local need = row_h + (heading and head_h or 0)
+    -- Keep a line for "+N more" in the last column unless this is the last event.
+    local reserve = (last and (i < #events or note_below)) and row_h or 0
+    if y + need + reserve > HEIGHT - MARGIN then break end
+    if heading then
+      if last_date then y = y + 4 end
+      text(x0, y, day_label(cal, event.date), { font = "bold24", max_w = w - note_w })
+      note_w = 0
+      y = y + head_h
+      last_date = event.date
+    end
+    text(x0, y, when(cal, event, not look.headers), { font = look.row_font })
+    text(x0 + look.time_w, y, title(event), { font = look.row_font, max_w = w - look.time_w })
+    y = y + row_h
+    i = i + 1
+  end
+  if last then
+    local more = #events - (i - 1) + (cal.more or 0)
+    if more > 0 then text(x0, y, "+" .. more .. " more", { font = "sans18" }) end
+    if note_below then text(x0 + w, y, "out of date", { font = "sans18", align = "right" }) end
+  end
+  return i
 end
 
 function render(ctx)
@@ -42,43 +102,33 @@ function render(ctx)
     return
   end
 
+  local look = { headers = HEIGHT >= 200 }
   -- Larger text when the box is roomy.
-  local big = WIDTH >= 400 and HEIGHT >= 240
-  local head_font, row_font = "bold24", big and "sans24" or "sans18"
-  local head_h, row_h = text_.height(head_font) + 4, text_.height(row_font) + 2
-  local margin = 8
-  local time_w = text_width("to 00:00", row_font) + 10
-  local y = margin
-  -- The out-of-date note goes beside the first heading, or in a narrow box
-  -- on the bottom line, next to "+N more".
-  local note_w = 0
-  local note_below = cal.stale and WIDTH < 300
-  if cal.stale and not note_below then
-    note_w = text(WIDTH - margin, y, "out of date", { font = "sans18", align = "right" }) + 8
+  look.row_font = (WIDTH >= 400 and HEIGHT >= 240) and "sans24" or "sans18"
+  look.head_h, look.row_h = text_.height("bold24") + 4, text_.height(look.row_font) + 2
+  -- Size the time column by the events that can be on screen: one row per
+  -- column is kept for "+N more".
+  local widest = text_width("00:00", look.row_font)
+  local rows = math.max(1, (HEIGHT - 2 * MARGIN) // look.row_h - 1)
+  local columns = WIDTH < 560 and 1 or 2
+  for i = 1, math.min(#events, rows * columns) do
+    widest = math.max(widest, text_width(when(cal, events[i], not look.headers), look.row_font))
   end
-  local last_date, shown = nil, 0
-  for i, event in ipairs(events) do
-    local need = row_h + (event.date ~= last_date and head_h or 0)
-    -- Keep a line for "+N more" unless this is the last event.
-    local reserve = (i < #events or note_below) and row_h or 0
-    if y + need + reserve > HEIGHT - margin then break end
-    if event.date ~= last_date then
-      if last_date then y = y + 4 end
-      text(margin, y, day_label(cal, event.date), { font = head_font, max_w = WIDTH - 2 * margin - note_w })
-      note_w = 0
-      y = y + head_h
-      last_date = event.date
-    end
-    text(margin, y, when(event), { font = row_font })
-    text(margin + time_w, y, title(event), { font = row_font, max_w = WIDTH - 2 * margin - time_w })
-    y = y + row_h
-    shown = i
+  look.time_w = widest + 16
+
+  if WIDTH < 560 then
+    column(cal, events, 1, MARGIN, WIDTH - 2 * MARGIN, true, look)
+    return
   end
-  local more = #events - shown + (cal.more or 0)
-  if more > 0 then
-    text(margin, y, "+" .. more .. " more", { font = "sans18" })
-  end
-  if note_below then
-    text(WIDTH - margin, y, "out of date", { font = "sans18", align = "right" })
+  local gap = 24
+  local w = (WIDTH - 2 * MARGIN - gap) // 2
+  local next_event = column(cal, events, 1, MARGIN, w, false, look)
+  if next_event <= #events then
+    line(WIDTH // 2, MARGIN, WIDTH // 2, HEIGHT - MARGIN)
+    column(cal, events, next_event, MARGIN + w + gap, w, true, look)
+  else
+    -- Everything fit in the first column: no "+N more" is owed, but the
+    -- out-of-date note still is.
+    if cal.stale then text(WIDTH - MARGIN, MARGIN, "out of date", { font = "sans18", align = "right" }) end
   end
 end

@@ -1,21 +1,23 @@
 -- Outlook widget: the coming days' low to high temperatures, with the chance of
--- rain under them. In a box one row high, a sparkline of the highs instead.
+-- rain under them. In a box one row high, just the temperature bars.
 -- Data: slot("weather"). Libraries: layouts/lib; module time/1. Draw API: docs/api.md
 
 local chart = require("chart")
 local time = require("time/1")
 
+-- One row: low to high bars on one scale, with the weekday under each. As many
+-- days as fit with room for their names and numbers.
 local function compact(days)
-  local highs = {}
-  for i, day in ipairs(days) do highs[i] = day.max or false end
-  highs.n = #days
-  local first, last = days[1].max, days[#days].max
-  local title_font = WIDTH >= 400 and "bold24" or "sans18"
-  text(8, 6, "Highs", { font = title_font })
-  if first and last then
-    text(WIDTH - 8, 6, first .. "° to " .. last .. "°", { font = "sans18", align = "right" })
+  local shown = math.min(#days, math.max(1, (WIDTH - 16) // 44))
+  local lows, highs, names = {}, {}, {}
+  local slot_w = (WIDTH - 16) / shown
+  for i = 1, shown do
+    local day = days[i]
+    lows[i], highs[i] = day.min or false, day.max or false
+    names[i] = (i == 1 and slot_w >= 70) and "Today" or (time.weekday(day.date) or "")
   end
-  chart.spark(8, 40, WIDTH - 16, HEIGHT - 50, highs, { last = true })
+  lows.n, highs.n = shown, shown
+  chart.range(8, 0, WIDTH - 16, HEIGHT, lows, highs, { unit = "°", labels = names })
 end
 
 function render(ctx)
