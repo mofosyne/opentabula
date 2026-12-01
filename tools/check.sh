@@ -26,4 +26,7 @@ for layout in firmware/scripts/*.lua layouts/widgets/*.lua layouts/scenes/*.json
   "$emu" check "$layout"
 done
 
+echo "== docs/api.md matches the Rust host"
+"$emu" api | diff -u docs/api.md - || { echo "docs/api.md is out of date: run $emu api > docs/api.md"; exit 1; }
+
 echo "all checks passed"

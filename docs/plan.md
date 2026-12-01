@@ -102,6 +102,9 @@ features, and the PC tests and differential comparison still pass.
 ### 2. Module system and first modules
 
 `require` for built-in modules, versioned (`text/1`); `json`, `time`, `text`, `qr`.
+Started 2026-12-01: `require` and `time/1`, `text/1` in the Rust host (dates and
+text fitting in `rust/core`); widgets use them in the emulator. `weather.lua`
+waits: the frozen C++ firmware and CI's C++ drawing of it have no `require`.
 `weather.lua` uses `time` instead of its own weekday code, and its "Updated" footer
 is fixed.
 **Done when** the layout draws the same picture using the modules.

@@ -86,7 +86,7 @@ pub fn api_document(layout_api: &str) -> String {
         ROUTES.iter().filter(|r| r.post == post).map(|r| format!("| `{}` | {} |\n", r.path, r.doc)).collect()
     };
     let mut out = String::from(
-        "# HTTP API\n\nGenerated from the route table in `webapi.h`. Do not edit.\n\nReading is open to anyone on the same network, except what is marked private below.\n\n| GET | Returns |\n|---|---|\n",
+        "# HTTP API\n\nGenerated from the route table in `rust/core/src/webapi.rs` by `opentabula-emu api`. Do not edit.\n\nReading is open to anyone on the same network, except what is marked private below.\n\n| GET | Returns |\n|---|---|\n",
     );
     out.push_str(&table(false));
     out.push_str(

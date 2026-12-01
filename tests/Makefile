@@ -12,7 +12,7 @@ LUA_OBJ := $(patsubst $(LUA)/%.c,$(OUT)/lua/%.o,$(filter-out $(LUA_SKIP:%=$(LUA)
 CORE_OBJ := $(patsubst $(CORE)/%.cpp,$(OUT)/core/%.o,$(wildcard $(CORE)/*.cpp))
 HEADERS := $(wildcard $(CORE)/*.h) host.h
 
-all: test png api
+all: test png
 
 $(OUT)/lua/%.o: $(LUA)/%.c
 	@mkdir -p $(@D)
@@ -43,11 +43,10 @@ png: $(OUT)/render
 	convert $(OUT)/settings-offline.pbm $(OUT)/settings-offline.png
 	convert $(OUT)/no-data.pbm $(OUT)/no-data.png
 
-api: $(OUT)/render
-	$< --api > ../docs/api.md
+# docs/api.md now comes from the Rust host: rust/emulator, `opentabula-emu api`.
 
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all test png api clean
+.PHONY: all test png clean
 .SECONDARY:  # keep object files between runs

@@ -1,9 +1,9 @@
 -- Outlook widget: the coming days' low to high temperatures, with the chance of
 -- rain under them. In a box one row high, a sparkline of the highs instead.
--- Data: slot("weather"). Libraries: layouts/lib. Draw API: docs/api.md
+-- Data: slot("weather"). Libraries: layouts/lib; module time/1. Draw API: docs/api.md
 
 local chart = require("chart")
-local dates = require("dates")
+local time = require("time/1")
 
 local function compact(days)
   local highs = {}
@@ -30,7 +30,7 @@ function render(ctx)
   local lows, highs, rain, names = {}, {}, {}, {}
   for i, day in ipairs(days) do
     lows[i], highs[i], rain[i] = day.min or false, day.max or false, day.rain or false
-    names[i] = i == 1 and "Today" or dates.weekday(day.date)
+    names[i] = i == 1 and "Today" or (time.weekday(day.date) or "")
   end
   local n = #days
   lows.n, highs.n, rain.n = n, n, n

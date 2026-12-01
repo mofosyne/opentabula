@@ -1,8 +1,8 @@
 -- Forecast widget: one column per coming day, as many as fit the box, with an
 -- icon for each day when the box is two rows high or more.
--- Data: slot("weather"). Libraries: layouts/lib. Draw API: docs/api.md
+-- Data: slot("weather"). Libraries: layouts/lib; module time/1. Draw API: docs/api.md
 
-local dates = require("dates")
+local time = require("time/1")
 local icons = require("icons")
 
 function render(ctx)
@@ -28,7 +28,7 @@ function render(ctx)
     local cx = column * (i - 1) + column // 2
     if i > 1 then line(column * (i - 1), 8, column * (i - 1), HEIGHT - 8) end
     local y = top
-    text(cx, y, dates.weekday(day.date), { font = "bold24", align = "center" })
+    text(cx, y, (time.weekday(day.date) or ""), { font = "bold24", align = "center" })
     y = y + 36
     if tall then
       icons.weather(day.code, cx - size // 2, y, size)

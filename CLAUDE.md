@@ -37,7 +37,7 @@ $E check firmware/scripts/weather.lua              # with data, without, stale, 
 $E render layouts/scenes/example.json -o /tmp/scene.png
 $E render my.lua --slots my-slots.json --time 2026-12-24T18:00 --battery none
 $E serve layouts/scenes/example.json --port 8080   # the device's web API, redrawn per request
-$E api                                             # the draw API reference
+$E api > docs/api.md                               # regenerate the API reference
 ```
 
 Always render and look at the PNG after changing a layout or widget.
@@ -47,7 +47,7 @@ Always render and look at the PNG after changing a layout or widget.
 - Full-screen layouts: `firmware/scripts/` (`weather.lua` is the one the device runs).
 - Widgets: `layouts/widgets/`, one Lua file each, drawing into `WIDTH` × `HEIGHT`,
   which is the widget's box. Scenes: `layouts/scenes/*.json`, widgets on a 4 × 4
-  grid of 200 × 120 cells. Shared Lua (charts, dates): `layouts/lib/`, loaded
+  grid of 200 × 120 cells. Shared Lua (charts, icons): `layouts/lib/`, loaded
   with `require`, in the emulator only for now. See [layouts/README.md](layouts/README.md).
 - The draw API is in [docs/api.md](docs/api.md). Slots: only `weather` today
   (sample: `tests/fixtures/open-meteo.json` through the emulator; `--slots` adds

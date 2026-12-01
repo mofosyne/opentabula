@@ -4,6 +4,7 @@
 //!   opentabula-emu render LAYOUT.lua [-o OUT.png] [options]
 //!   opentabula-emu check LAYOUT.lua [options]
 //!   opentabula-emu serve LAYOUT.lua [--port 8080] [options]
+//!   opentabula-emu api               the API reference, as in docs/api.md
 //!
 //! Options:
 //!   --weather FILE   an Open-Meteo answer (default: tests/fixtures/open-meteo.json)
@@ -28,6 +29,7 @@ use opentabula_core::pages::{draw_settings, SettingsInfo};
 use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
+use opentabula_core::webapi::api_document;
 use opentabula_script::{api_markdown, run_with_libraries, Context, Limits, Outcome};
 
 const DEFAULT_WEATHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/open-meteo.json");
@@ -403,6 +405,10 @@ fn main() -> ExitCode {
     let Some((command, rest)) = args.split_first() else {
         return usage();
     };
+    if command == "api" {
+        print!("{}", api_document(&api_markdown()));
+        return ExitCode::SUCCESS;
+    }
     let options = match parse_args(rest) {
         Ok(o) => o,
         Err(e) => {
@@ -414,10 +420,6 @@ fn main() -> ExitCode {
         "render" => render(&options),
         "check" => check(&options),
         "serve" => serve(&options),
-        "api" => {
-            print!("{}", api_markdown());
-            Ok(true)
-        }
         _ => return usage(),
     };
     match result {

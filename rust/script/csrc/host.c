@@ -32,8 +32,27 @@ int ot_text_width(void *ctx, const char *s, size_t len, const char *font);
 int ot_slot(void *ctx, const char *name, const unsigned char **data, size_t *len);
 /* A library's Lua source for require(name); 0 if found. Valid until the next call. */
 int ot_library(void *ctx, const char *name, const char **source, size_t *len);
+/* For the time and text modules; each returns 0 on success and never raises. */
+int ot_date_parse(const char *s, size_t len, int64_t *days);          /* "YYYY-MM-DD" */
+int ot_date_time_parse(const char *s, size_t len, int64_t *seconds);  /* with "THH:MM[:SS]" */
+int ot_date_format(int64_t days, char out[11]);                        /* "YYYY-MM-DD" and NUL */
+/* Lines in the encoding read by push_value, or the shortened string as raw
+ * bytes; valid until the next call. Nonzero for an unknown font. */
+int ot_text_wrap(void *ctx, const char *s, size_t len, const char *font, int max_w, int max_lines,
+                 const unsigned char **data, size_t *data_len);
+int ot_text_shorten(void *ctx, const char *s, size_t len, const char *font, int max_w, const unsigned char **data,
+                    size_t *data_len);
+int ot_font_height(const char *font); /* -1 for an unknown font */
 
-enum { HOOK_STEP = 1000, COORD_LIMIT = 4000, TEXT_LIMIT = 1024, LIBRARY_NAME_LIMIT = 32, BLACK = 0, WHITE = 1 };
+enum {
+    HOOK_STEP = 1000,
+    COORD_LIMIT = 4000,
+    TEXT_LIMIT = 1024,
+    WRAP_LIMIT = 4096,
+    LIBRARY_NAME_LIMIT = 32,
+    BLACK = 0,
+    WHITE = 1
+};
 
 #define LIBRARIES_KEY "opentabula.libraries"
 
@@ -320,25 +339,30 @@ static int api_print(lua_State *L) {
     return 0;
 }
 
-/* strftime with a checked format: unknown conversions are not portable. */
-static int ctx_time(lua_State *L) {
-    const char *format = luaL_optstring(L, 1, "%H:%M");
+/* strftime of local seconds with a checked format: unknown conversions are not
+ * portable. Pushes the text. */
+static int push_time(lua_State *L, time_t t, const char *format) {
     for (const char *p = format; *p; p++) {
         if (*p != '%') continue;
         ++p;
         if (!*p || !strchr("aAbBdeHIjmMpSyY%", *p)) return luaL_error(L, "unsupported time format");
     }
+    struct tm parts;
+    if (!gmtime_r(&t, &parts)) return luaL_error(L, "time out of range"); /* already local time */
+    char out[96];
+    size_t len = strftime(out, sizeof out, format, &parts);
+    lua_pushlstring(L, out, len);
+    return 1;
+}
+
+static int ctx_time(lua_State *L) {
+    const char *format = luaL_optstring(L, 1, "%H:%M");
     time_t t = (time_t)run_of(L)->context->local_time;
     if (t == 0) {
         lua_pushnil(L);
         return 1;
     }
-    struct tm parts;
-    gmtime_r(&t, &parts); /* already shifted to local time */
-    char out[96];
-    size_t len = strftime(out, sizeof out, format, &parts);
-    lua_pushlstring(L, out, len);
-    return 1;
+    return push_time(L, t, format);
 }
 
 static int ctx_battery(lua_State *L) {
@@ -352,17 +376,222 @@ static int ctx_battery(lua_State *L) {
     return 2;
 }
 
-/* require(name): a library from the host, run once per run and cached. Names are
- * lower case letters, digits and _, so they cannot name a path. */
+/* ------------------------------------------------------------ modules */
+
+/* time/1: dates as "YYYY-MM-DD" text, times as seconds since 1970 in local
+ * time. Text that is not a date gives nil, so data with a bad date does not
+ * stop a widget; a wrong type is an error. */
+
+static const char *const WEEKDAYS[7][2] = {{"Sun", "Sunday"},   {"Mon", "Monday"}, {"Tue", "Tuesday"},
+                                           {"Wed", "Wednesday"}, {"Thu", "Thursday"}, {"Fri", "Friday"},
+                                           {"Sat", "Saturday"}};
+
+static int date_arg(lua_State *L, int arg, int64_t *days) {
+    size_t len;
+    const char *s = luaL_checklstring(L, arg, &len);
+    return ot_date_parse(s, len, days) == 0;
+}
+
+static int push_date(lua_State *L, int64_t days) {
+    char out[11];
+    if (ot_date_format(days, out) != 0) lua_pushnil(L);
+    else lua_pushstring(L, out);
+    return 1;
+}
+
+static int64_t floor_div(int64_t a, int64_t b) { return a / b - (a % b != 0 && (a < 0) != (b < 0)); }
+
+static int time_now(lua_State *L) {
+    int64_t t = run_of(L)->context->local_time;
+    if (t == 0) lua_pushnil(L);
+    else lua_pushinteger(L, t);
+    return 1;
+}
+
+static int time_today(lua_State *L) {
+    int64_t t = run_of(L)->context->local_time;
+    if (t == 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    return push_date(L, floor_div(t, 86400));
+}
+
+static int time_date(lua_State *L) { return push_date(L, floor_div(luaL_checkinteger(L, 1), 86400)); }
+
+static int time_parse(lua_State *L) {
+    size_t len;
+    const char *s = luaL_checklstring(L, 1, &len);
+    int64_t seconds;
+    if (ot_date_time_parse(s, len, &seconds) != 0) lua_pushnil(L);
+    else lua_pushinteger(L, seconds);
+    return 1;
+}
+
+static int time_weekday(lua_State *L) {
+    int64_t days;
+    int ok = date_arg(L, 1, &days);
+    const char *form = luaL_optstring(L, 2, "short");
+    int long_form = strcmp(form, "long") == 0;
+    if (!long_form && strcmp(form, "short") != 0) return luaL_argerror(L, 2, "use \"short\" or \"long\"");
+    if (!ok) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushstring(L, WEEKDAYS[(days % 7 + 11) % 7][long_form]); /* 1970-01-01 was a Thursday */
+    return 1;
+}
+
+static int time_add_days(lua_State *L) {
+    int64_t days;
+    int ok = date_arg(L, 1, &days);
+    lua_Integer n = luaL_checkinteger(L, 2);
+    if (!ok || n < -4000000 || n > 4000000) {
+        lua_pushnil(L);
+        return 1;
+    }
+    return push_date(L, days + n);
+}
+
+static int time_days_between(lua_State *L) {
+    int64_t a, b;
+    int ok = date_arg(L, 1, &a) & date_arg(L, 2, &b);
+    if (!ok) lua_pushnil(L);
+    else lua_pushinteger(L, b - a);
+    return 1;
+}
+
+static int time_format(lua_State *L) {
+    lua_Integer t = luaL_checkinteger(L, 1);
+    luaL_argcheck(L, t >= -62135596800LL && t <= 253402300799LL, 1, "outside years 1 to 9999");
+    return push_time(L, (time_t)t, luaL_checkstring(L, 2));
+}
+
+static const luaL_Reg TIME_API[] = {
+    {"now", time_now},       {"today", time_today},         {"date", time_date},
+    {"parse", time_parse},   {"weekday", time_weekday},     {"add_days", time_add_days},
+    {"days_between", time_days_between}, {"format", time_format}, {NULL, NULL},
+};
+
+/* text/1: fitting text, measured with the device's fonts. */
+
+static const char *font_arg(lua_State *L, int arg) {
+    const char *font = luaL_optstring(L, arg, "sans18");
+    if (ot_font_height(font) < 0) luaL_argerror(L, arg, "unknown font");
+    return font;
+}
+
+static int text_wrap(lua_State *L) {
+    size_t len;
+    const char *s = luaL_checklstring(L, 1, &len);
+    luaL_argcheck(L, len <= WRAP_LIMIT, 1, "text too long");
+    int max_w = coord(L, 2);
+    const char *font = option_string(L, 3, "font", "sans18");
+    int lines = option_int(L, 3, "lines", 0);
+    const unsigned char *data;
+    size_t data_len;
+    if (ot_text_wrap(ctx_of(L), s, len, font, max_w, lines < 0 ? 0 : lines, &data, &data_len) != 0)
+        return luaL_error(L, "unknown font");
+    reader_t r = {data, data + data_len};
+    push_value(L, &r);
+    return 1;
+}
+
+static int text_shorten(lua_State *L) {
+    size_t len;
+    const char *s = luaL_checklstring(L, 1, &len);
+    luaL_argcheck(L, len <= WRAP_LIMIT, 1, "text too long");
+    int max_w = coord(L, 2);
+    const char *font = font_arg(L, 3);
+    const unsigned char *data;
+    size_t data_len;
+    if (ot_text_shorten(ctx_of(L), s, len, font, max_w, &data, &data_len) != 0) return luaL_error(L, "unknown font");
+    lua_pushlstring(L, (const char *)data, data_len);
+    return 1;
+}
+
+/* The first font, largest first, in which the text fits; nil if none. */
+static int text_fit(lua_State *L) {
+    size_t len;
+    const char *s = luaL_checklstring(L, 1, &len);
+    luaL_argcheck(L, len <= TEXT_LIMIT, 1, "text too long");
+    int max_w = coord(L, 2);
+    static const char *const DEFAULT_FONTS[] = {"bold48", "bold32", "bold24", "sans24", "sans18", NULL};
+    if (lua_isnoneornil(L, 3)) {
+        for (const char *const *f = DEFAULT_FONTS; *f; f++) {
+            if (ot_text_width(ctx_of(L), s, len, *f) <= max_w) {
+                lua_pushstring(L, *f);
+                return 1;
+            }
+        }
+    } else {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        lua_Integer n = (lua_Integer)lua_rawlen(L, 3);
+        for (lua_Integer i = 1; i <= n && i <= 16; i++) {
+            lua_rawgeti(L, 3, i);
+            const char *font = lua_tostring(L, -1);
+            int width = font ? ot_text_width(ctx_of(L), s, len, font) : -1;
+            if (width < 0) return luaL_error(L, "unknown font in list");
+            if (width <= max_w) return 1; /* the font name is on the stack */
+            lua_pop(L, 1);
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static int text_height(lua_State *L) {
+    lua_pushinteger(L, ot_font_height(font_arg(L, 1)));
+    return 1;
+}
+
+static const luaL_Reg TEXT_API[] = {
+    {"wrap", text_wrap}, {"shorten", text_shorten}, {"fit", text_fit}, {"height", text_height}, {NULL, NULL},
+};
+
+/* Built-in modules, loaded with require("name/version"). */
+static const struct {
+    const char *name;
+    const luaL_Reg *functions;
+} MODULES[] = {{"time/1", TIME_API}, {"text/1", TEXT_API}};
+
+static int open_module(lua_State *L, const char *name) {
+    for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++) {
+        if (strcmp(MODULES[i].name, name) != 0) continue;
+        lua_newtable(L);
+        luaL_setfuncs(L, MODULES[i].functions, 0);
+        return 1;
+    }
+    return 0;
+}
+
+/* require(name): a built-in module such as "time/1", or a library from the
+ * host, run once per run and cached. Library names are lower case letters,
+ * digits and _, so they cannot name a path. */
 static int api_require(lua_State *L) {
     size_t len;
     const char *name = luaL_checklstring(L, 1, &len);
+    lua_getfield(L, LUA_REGISTRYINDEX, LIBRARIES_KEY);
+    int loaded = lua_gettop(L);
+    if (memchr(name, '/', len)) {
+        /* name/version: letters, one slash, digits. */
+        size_t i = 0;
+        while (i < len && name[i] >= 'a' && name[i] <= 'z') i++;
+        int valid = i > 0 && i < len && name[i] == '/' && len <= LIBRARY_NAME_LIMIT;
+        for (i++; valid && i < len; i++) valid = name[i] >= '0' && name[i] <= '9';
+        if (!valid || name[len - 1] == '/') return luaL_error(L, "bad module name (use name/version, as in time/1)");
+        if (lua_getfield(L, loaded, name) != LUA_TNIL) return 1;
+        lua_pop(L, 1);
+        if (!open_module(L, name)) return luaL_error(L, "no module '%s'", name);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, loaded, name);
+        return 1;
+    }
     int valid = len > 0 && len <= LIBRARY_NAME_LIMIT;
     for (size_t i = 0; valid && i < len; i++)
         valid = (name[i] >= 'a' && name[i] <= 'z') || (name[i] >= '0' && name[i] <= '9') || name[i] == '_';
     if (!valid) return luaL_error(L, "bad library name (use a-z, 0-9 and _)");
-    lua_getfield(L, LUA_REGISTRYINDEX, LIBRARIES_KEY);
-    int loaded = lua_gettop(L);
+    if (!run_of(L)->libraries) return luaL_error(L, "no library '%s'", name);
     int type = lua_getfield(L, loaded, name);
     if (type == LUA_TBOOLEAN && !lua_toboolean(L, -1)) return luaL_error(L, "library '%s' requires itself", name);
     if (type != LUA_TNIL) return 1;
@@ -432,11 +661,9 @@ static void open_sandbox(lua_State *L) {
     lua_setglobal(L, "setmetatable");
 
     for (const luaL_Reg *e = DRAW_API; e->name; e++) lua_register(L, e->name, e->func);
-    if (run_of(L)->libraries) {
-        lua_newtable(L);
-        lua_setfield(L, LUA_REGISTRYINDEX, LIBRARIES_KEY);
-        lua_register(L, "require", api_require);
-    }
+    lua_newtable(L);
+    lua_setfield(L, LUA_REGISTRYINDEX, LIBRARIES_KEY);
+    lua_register(L, "require", api_require);
     const struct {
         const char *name;
         int value;

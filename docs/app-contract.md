@@ -527,9 +527,10 @@ Built and tested (C++ firmware, `rust/script`, `rust/emulator`): a draw run as
 `pcall` cannot catch; `draw/1` without `blit` and `redraw_at`; `slot`;
 `ctx.time`; `ctx.battery`; the Lua library list above; widgets clipped to their
 boxes on the 4 × 4 grid, with a failing widget showing its error in its box
-(emulator only). Strict globals, in the Rust host only (`rust/script`, so the
-emulator and the Rust firmware); the C++ firmware is frozen and does not get
-them.
+(emulator only). Strict globals, and the built-in modules `time/1` and `text/1`
+through `require`, in the Rust host only (`rust/script`, so the emulator and
+the Rust firmware); the C++ firmware is frozen and does not get them. Every
+run may `require` every built-in module until manifests exist.
 
 The emulator also offers `require(name)` for Lua libraries in `layouts/lib`
 (names `a-z`, `0-9`, `_`; each runs once per run, inside the same limits): a
@@ -538,7 +539,7 @@ stand-in for library packages. The firmware does not offer it yet.
 `slot(name)` exists, reading the built-in connectors' data (only `weather` so
 far); in the emulator `--slots` adds others.
 
-Not yet: chunked loading, fetch runs, pushes, packages and
+Not yet: `json/1` and `qr/1`, chunked loading, fetch runs, pushes, packages and
 approval, modules, settings, shared values, linking, kept data sets.
 
 The emulator's scene file is a simpler stand-in, a list of scripts placed on the

@@ -395,11 +395,10 @@ fn json_reads_back_what_it_writes() {
         .set("none", Value::Nil)
         .set("list", vec![Value::Bool(true), Value::Int(1), Value::Str("x".into())]);
     assert_eq!(from_json(&to_json(&value)), Some(value));
-    assert_eq!(from_json(" [1, 2.0e1, \"\\u00e9\\ud83d\\ude00\"] "), Some(Value::List(vec![
-        Value::Int(1),
-        Value::Number(20.0),
-        Value::Str("é😀".into())
-    ])));
+    assert_eq!(
+        from_json(" [1, 2.0e1, \"\\u00e9\\ud83d\\ude00\"] "),
+        Some(Value::List(vec![Value::Int(1), Value::Number(20.0), Value::Str("é😀".into())]))
+    );
     for bad in ["", "{", "[1,]", "{\"a\" 1}", "tru", "1 2", "\"\u{1}\"", "[1e999]", "nan"] {
         assert_eq!(from_json(bad), None, "{bad:?}");
     }

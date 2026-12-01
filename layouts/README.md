@@ -28,6 +28,13 @@ whole degrees) and `temps`: 24 hourly temperatures to 0.1°, `temps[1]` at 00:00
 `nil` for an hour the forecast lacks. The emulator's sample is
 `tests/fixtures/open-meteo.json`.
 
+## Modules
+
+Built into the host, in Rust: `local time = require("time/1")` for dates and
+weekdays, `local text = require("text/1")` for wrapping, shortening and picking
+a font that fits. Calls: [../docs/api.md](../docs/api.md). Available in the
+emulator and the Rust firmware.
+
 ## Libraries
 
 Lua shared between widgets, in `lib/`, loaded with `require("name")`. A library
@@ -39,7 +46,6 @@ emulator offers `require` for now: the device gets it with the module system
 |---|---|
 | [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point, x axis `ticks`), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
 | [lib/icons.lua](lib/icons.lua) | `weather(code, x, y, size)`: the weather screen's icons at any size; `kind(code)`, `describe(code)` |
-| [lib/dates.lua](lib/dates.lua) | `weekday("2026-11-28")` → `"Sat"` |
 
 ```lua
 local chart = require("chart")
