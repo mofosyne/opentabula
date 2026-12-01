@@ -291,6 +291,8 @@ document.getElementById("save").addEventListener("click", async () => {
     dirty = false;
     savedLabel.textContent = "Saved";
     savedLabel.classList.remove("dirty");
+    // Replaces any earlier "Not saved"; the device says when the scene shows.
+    showStatus(text.trim() || "Saved.", true);
   } else {
     showStatus("Not saved: " + text, false);
   }
