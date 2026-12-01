@@ -62,6 +62,8 @@ Always render and look at the PNG after changing a layout or widget.
 - **Lua first:** protocols and service glue go in Lua; Rust (`rust/core`) only
   for very common standards too heavy for Lua, or what the host must own.
 - `rust/core`: no dependencies, `#![forbid(unsafe_code)]`, `rustfmt.toml` width 120.
+- The C++ firmware (`firmware/`) is frozen: fixes only. New host features go into
+  `rust/script` and `rust/firmware`.
 - Lua errors jump with `longjmp`: Lua-facing code stays in C (`rust/script/csrc`);
   Rust callbacks there must never raise or call Lua.
 - Downloads (crates, libraries, tools) need the owner's approval first.

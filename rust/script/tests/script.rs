@@ -51,7 +51,11 @@ fn errors_come_back() {
         ("x = 1", "no render"),
         ("function render() text(1, 1, 'x', {font='nope'}) end", "unknown font"),
         ("function render() setmetatable({}, {__gc = print}) end", "__gc"),
-        ("function render() local f = io end", ""),
+        ("function render() local f = io end", "unknown global 'io'"),
+        ("function render() local v = undefined_name end", "unknown global 'undefined_name'"),
+        ("function render() new_global = 1 end", "cannot create global 'new_global'"),
+        ("function render() setmetatable(_G, nil) end", "protected metatable"),
+        ("x = 1 local y = not_there function render() x = 2 assert(x == 2 and y == nil) end", ""),
     ] {
         let (outcome, _) = draw(script);
         if expected.is_empty() {
@@ -138,7 +142,7 @@ fn require_refuses_what_it_should() {
 
 #[test]
 fn plain_run_has_no_require() {
-    let (outcome, _) = draw("function render() print(require) end");
+    let (outcome, _) = draw("function render() print(rawget(_G, 'require')) end");
     assert!(outcome.ok, "{}", outcome.error);
     assert_eq!(outcome.log, "nil\n");
 }

@@ -7,7 +7,9 @@ emulator (`rust/emulator`); see [../CLAUDE.md](../CLAUDE.md) for the commands.
 
 A widget is a Lua file in `widgets/` defining `render(ctx)`. It draws into its
 own box: `WIDTH` and `HEIGHT` are the box's size, `(0, 0)` is its top left
-corner, and anything outside is cut off. Write it to fit any size it claims, from
+corner, and anything outside is cut off. Globals are strict: define them at the top level of the file (`render`,
+helpers); once it has run, reading or creating an unknown global is an error,
+so prefer `local`. Write it to fit any size it claims, from
 one cell (200 × 120) up, and to say something useful when its data is missing.
 
 | File | Shows | Sizes |

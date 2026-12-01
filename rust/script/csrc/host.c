@@ -450,6 +450,31 @@ static void open_sandbox(lua_State *L) {
     }
 }
 
+/* Strict globals: once the script's top level has run, reading or setting a
+   global that does not exist is an error, so a typo fails at once instead of
+   reading nil. The metatable is protected so scripts cannot swap it out. */
+static int strict_index(lua_State *L) {
+    return luaL_error(L, "unknown global '%s'", lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "?");
+}
+
+static int strict_newindex(lua_State *L) {
+    return luaL_error(L, "cannot create global '%s' after loading (use local)",
+                      lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "?");
+}
+
+static void lock_globals(lua_State *L) {
+    lua_pushglobaltable(L);
+    lua_createtable(L, 0, 3);
+    lua_pushcfunction(L, strict_index);
+    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, strict_newindex);
+    lua_setfield(L, -2, "__newindex");
+    lua_pushliteral(L, "locked");
+    lua_setfield(L, -2, "__metatable");
+    lua_setmetatable(L, -2);
+    lua_pop(L, 1);
+}
+
 /* Everything that can raise runs in here, under lua_pcall. */
 static int protected_run(lua_State *L) {
     run_t *run = run_of(L);
@@ -458,6 +483,7 @@ static int protected_run(lua_State *L) {
     if (luaL_loadbufferx(L, run->source, run->source_len, run->name, "t") != LUA_OK) return lua_error(L);
     lua_call(L, 0, 0);
     if (lua_getglobal(L, "render") != LUA_TFUNCTION) return luaL_error(L, "script has no render(ctx) function");
+    lock_globals(L);
     lua_createtable(L, 0, 2);
     lua_pushcfunction(L, ctx_time);
     lua_setfield(L, -2, "time");

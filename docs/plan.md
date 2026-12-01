@@ -7,7 +7,9 @@ the board. Sizes and times are estimates.
 ## Direction
 
 - **Firmware in Rust**, using `rust/core` (already ported and tested). The C++
-  firmware stays the working device until the Rust one matches it.
+  firmware stays the working device until the Rust one matches it, but is frozen
+  (2026-12-01): new host features go into `rust/script` and the Rust firmware
+  only; the C++ one gets fixes, not features.
 - **Lua 5.4 only on the device**: fresh state per run, memory and instruction
   limits (tested), strict globals, scripts loaded in chunks.
 - **Protocols in Lua by default**, as packages loaded by URL and hash and
