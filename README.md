@@ -86,9 +86,9 @@ The PC renderer runs the same C++ drawing code as the firmware.
 make -C tests all
 ```
 
-This runs the tests, writes `tests/build/weather.png` from sample data, and
-regenerates [docs/api.md](docs/api.md). It needs a C++17 compiler and
-ImageMagick.
+This runs the tests and writes `tests/build/weather.png` from sample data. It
+needs a C++17 compiler and ImageMagick. [docs/api.md](docs/api.md) comes from
+the Rust host: `opentabula-emu api > docs/api.md`.
 
 ## Layout
 

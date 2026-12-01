@@ -126,6 +126,27 @@ fn weather() {
     assert_eq!(days.len(), 5);
     assert_eq!((int(&days[0], "max"), int(&days[0], "min"), int(&days[0], "rain")), (Some(23), Some(12), Some(55)));
     assert!(["morning", "midday", "afternoon"].iter().all(|k| int(&days[0], k).is_some()));
+    for day in days {
+        let temps = day.get("temps").unwrap().items();
+        assert_eq!(temps.len(), 24);
+        assert!(temps.iter().all(|t| matches!(t, Value::Number(_))), "{temps:?}");
+    }
+    let tenth = |v: &Value| match v {
+        Value::Number(n) => (n * 10.0).round() == n * 10.0,
+        _ => false,
+    };
+    assert!(days[0].get("temps").unwrap().items().iter().all(tenth));
+    let morning = match days[0].get("temps").unwrap().items()[8] {
+        Value::Number(n) => n.round() as i64,
+        _ => 0,
+    };
+    assert_eq!(int(&days[0], "morning"), Some(morning));
+    // Placed by the hour in each time: a missing hour is nil, a repeated one keeps its first value.
+    let gappy = r#"{"hourly":{"time":["2026-04-05T01:00","2026-04-05T02:00","2026-04-05T02:00","2026-04-05T04:00"],
+        "temperature_2m":[1.04,2.0,9.0,4.0]},"daily":{"time":["2026-04-05"]}}"#;
+    let slot = parse_open_meteo(gappy, "x").unwrap().slot;
+    let temps = slot.get("days").unwrap().items()[0].get("temps").unwrap().items().to_vec();
+    assert_eq!(&temps[..5], &[Value::Nil, Value::Number(1.0), Value::Number(2.0), Value::Nil, Value::Number(4.0)]);
     assert_eq!(days[4].get("rain"), Some(&Value::Nil));
     assert!(parse_open_meteo("", "x").is_none());
     assert!(parse_open_meteo(r#"{"error":true}"#, "x").is_none());
@@ -374,11 +395,10 @@ fn json_reads_back_what_it_writes() {
         .set("none", Value::Nil)
         .set("list", vec![Value::Bool(true), Value::Int(1), Value::Str("x".into())]);
     assert_eq!(from_json(&to_json(&value)), Some(value));
-    assert_eq!(from_json(" [1, 2.0e1, \"\\u00e9\\ud83d\\ude00\"] "), Some(Value::List(vec![
-        Value::Int(1),
-        Value::Number(20.0),
-        Value::Str("é😀".into())
-    ])));
+    assert_eq!(
+        from_json(" [1, 2.0e1, \"\\u00e9\\ud83d\\ude00\"] "),
+        Some(Value::List(vec![Value::Int(1), Value::Number(20.0), Value::Str("é😀".into())]))
+    );
     for bad in ["", "{", "[1,]", "{\"a\" 1}", "tru", "1 2", "\"\u{1}\"", "[1e999]", "nan"] {
         assert_eq!(from_json(bad), None, "{bad:?}");
     }

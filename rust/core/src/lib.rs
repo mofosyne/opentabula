@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod canvas;
+pub mod dates;
 pub mod font;
 mod fonts_data;
 pub mod ical;
@@ -14,5 +15,6 @@ pub mod png;
 pub mod press;
 pub mod settings;
 pub mod slots;
+pub mod text;
 pub mod weather;
 pub mod webapi;

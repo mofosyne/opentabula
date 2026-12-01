@@ -35,45 +35,7 @@ const MAX_FOUND: usize = 400;
 
 // ---------------------------------------------------------------- dates
 
-// Days since 1970-01-01 and back (H. Hinnant, "chrono-Compatible Low-Level Date
-// Algorithms").
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = year - i64::from(month <= 2);
-    let era = year.div_euclid(400);
-    let yoe = year.rem_euclid(400);
-    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-#[derive(Clone, Copy)]
-struct Civil {
-    year: i64,
-    month: i64,
-    day: i64,
-}
-
-fn civil_from_days(days: i64) -> Civil {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    Civil { year: yoe + era * 400 + i64::from(month <= 2), month, day }
-}
-
-fn month_length(year: i64, month: i64) -> i64 {
-    let (next_year, next_month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
-    days_from_civil(next_year, next_month, 1) - days_from_civil(year, month, 1)
-}
-
-/// 0 = Sunday.
-fn weekday_of(day: i64) -> i64 {
-    (day + 4).rem_euclid(7)
-}
+use crate::dates::{civil_from_days, days_from_civil, month_length, weekday_of};
 
 fn day_of(seconds: i64) -> i64 {
     seconds.div_euclid(DAY)

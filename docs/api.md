@@ -1,6 +1,6 @@
 # HTTP API
 
-Generated from the route table in `webapi.h`. Do not edit.
+Generated from the route table in `rust/core/src/webapi.rs` by `opentabula-emu api`. Do not edit.
 
 Reading is open to anyone on the same network, except what is marked private below.
 
@@ -24,7 +24,7 @@ Only while the settings page is open on the device (middle button, or its access
 
 # Draw API
 
-Generated from the registration table in `script.cpp`.
+Generated from `rust/script/src/lib.rs`.
 
 A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are BLACK and WHITE, and (0, 0) is the top left.
 
@@ -41,6 +41,25 @@ A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colour
 | `print(...)` | Write to the device log. |
 | `ctx.time([format])` | Local time with strftime codes aAbBdeHIjmMpSyY%. Default "%H:%M". nil if the clock is not set. |
 | `ctx.battery()` | Returns percent, volts. nil if unknown. |
+
+## Modules
+
+Loaded with `local time = require("time/1")` or `require("text/1")`. Dates are "YYYY-MM-DD" text in local time. The font defaults to sans18.
+
+| Call | What it does |
+|---|---|
+| `time.now()` | Local time in seconds since 1970, or nil if the clock is not set. |
+| `time.today()` | Today as "YYYY-MM-DD", or nil if the clock is not set. |
+| `time.date(seconds)` | The date of a time, as "YYYY-MM-DD". |
+| `time.parse(text)` | "YYYY-MM-DD" with optional "THH:MM[:SS]" to seconds, or nil. |
+| `time.weekday(date [, "long"])` | "Sat" (or "Saturday"), or nil if it is not a date. |
+| `time.add_days(date, n)` | The date n days later (or earlier), or nil. |
+| `time.days_between(a, b)` | Days from date a to date b, or nil. |
+| `time.format(seconds, format)` | Like ctx.time, for any time. |
+| `text.wrap(str, max_w [, {font=, lines=}])` | Lines no wider than max_w; with lines, the last kept ends in an ellipsis if text is left over. |
+| `text.shorten(str, max_w [, font])` | The text cut to fit, ending in an ellipsis when cut. |
+| `text.fit(str, max_w [, fonts])` | The first font, largest first, in which the text fits on one line, or nil. Default: bold48, bold32, bold24, sans24, sans18. |
+| `text.height(font)` | The font's line height in pixels. |
 
 Fonts: `sans18`, `sans24`, `bold24`, `bold32`, `bold48`, `digits128` (`digits128` has only digits and `% - . : ? °`).
 

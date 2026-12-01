@@ -2,7 +2,7 @@ use opentabula_core::canvas::FRAME_BYTES;
 use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
-use opentabula_script::{run, Context, Limits};
+use opentabula_script::{run, run_with_libraries, Context, Limits};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
 const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
@@ -51,7 +51,11 @@ fn errors_come_back() {
         ("x = 1", "no render"),
         ("function render() text(1, 1, 'x', {font='nope'}) end", "unknown font"),
         ("function render() setmetatable({}, {__gc = print}) end", "__gc"),
-        ("function render() local f = io end", ""),
+        ("function render() local f = io end", "unknown global 'io'"),
+        ("function render() local v = undefined_name end", "unknown global 'undefined_name'"),
+        ("function render() new_global = 1 end", "cannot create global 'new_global'"),
+        ("function render() setmetatable(_G, nil) end", "protected metatable"),
+        ("x = 1 local y = not_there function render() x = 2 assert(x == 2 and y == nil) end", ""),
     ] {
         let (outcome, _) = draw(script);
         if expected.is_empty() {
@@ -87,4 +91,109 @@ fn slots_and_context_reach_the_script() {
         "{}",
         outcome.log
     );
+}
+
+fn draw_with_libraries(script: &str) -> opentabula_script::Outcome {
+    let find = |name: &str| -> Option<String> {
+        Some(
+            match name {
+                "shapes" => "print('loading shapes') return { size = function() return WIDTH end }",
+                "nothing" => "local x = 1",
+                "loop_a" => "return require('loop_b')",
+                "loop_b" => "return require('loop_a')",
+                "broken" => "error('broken library')",
+                "spin" => "while true do end",
+                _ => return None,
+            }
+            .to_string(),
+        )
+    };
+    let mut frame = vec![0u8; FRAME_BYTES];
+    run_with_libraries(script, "test", &mut frame, &slots(), context(), Limits::default(), Some(&find))
+}
+
+#[test]
+fn require_loads_each_library_once() {
+    let outcome = draw_with_libraries(
+        "local a = require('shapes') local b = require('shapes') \
+         function render() print(a == b, a.size(), require('nothing')) end",
+    );
+    assert!(outcome.ok, "{}", outcome.error);
+    assert_eq!(outcome.log, "loading shapes\ntrue 800 true\n");
+}
+
+#[test]
+fn require_refuses_what_it_should() {
+    for (script, expected) in [
+        ("require('../etc/passwd') function render() end", "bad module name"),
+        ("require('time/') function render() end", "bad module name"),
+        ("require('time/1/x') function render() end", "bad module name"),
+        ("require('Shapes') function render() end", "bad library name"),
+        ("require('') function render() end", "bad library name"),
+        ("require(string.rep('a', 33)) function render() end", "bad library name"),
+        ("require('missing') function render() end", "no library 'missing'"),
+        ("require('loop_a') function render() end", "requires itself"),
+        ("require('broken') function render() end", "broken library"),
+        ("pcall(require, 'broken') require('broken') function render() end", "broken library"),
+        ("pcall(require, 'spin') function render() end", "limit exceeded"),
+    ] {
+        let outcome = draw_with_libraries(script);
+        assert!(!outcome.ok && outcome.error.contains(expected), "{script}: {}", outcome.error);
+    }
+}
+
+#[test]
+fn plain_run_has_modules_but_no_libraries() {
+    let (outcome, _) = draw("local t = require('time/1') require('shapes') function render() end");
+    assert!(!outcome.ok && outcome.error.contains("no library 'shapes'"), "{}", outcome.error);
+    let (outcome, _) = draw("require('time/9') function render() end");
+    assert!(!outcome.ok && outcome.error.contains("no module 'time/9'"), "{}", outcome.error);
+}
+
+#[test]
+fn time_module() {
+    let (outcome, _) = draw(
+        "local time = require('time/1') \
+         function render() \
+           assert(require('time/1') == time) \
+           assert(time.today() == '2026-11-28' and time.now() == 1795856400) \
+           assert(time.weekday('2026-11-28') == 'Sat' and time.weekday('2026-11-29T10:00', 'long') == 'Sunday') \
+           assert(time.weekday('1969-12-31') == 'Wed' and time.weekday('not a date') == nil) \
+           assert(time.add_days('2026-12-31', 1) == '2027-01-01' and time.add_days('2024-03-01', -1) == '2024-02-29') \
+           assert(time.days_between('2026-11-28', '2027-01-01') == 34 and time.days_between('x', '2027-01-01') == nil) \
+           assert(time.parse('2026-11-28T09:00') == time.now() and time.parse('2026-02-30') == nil) \
+           assert(time.date(time.now()) == '2026-11-28' and time.date(-1) == '1969-12-31') \
+           assert(time.format(time.now(), '%a %d %b %H:%M') == 'Sat 28 Nov 09:00') \
+           assert(not pcall(time.format, 0, '%Z') and not pcall(time.weekday, {})) \
+         end",
+    );
+    assert!(outcome.ok, "{}", outcome.error);
+    let mut frame = vec![0u8; FRAME_BYTES];
+    let no_clock = Context { local_time: 0, ..context() };
+    let src = "local time = require('time/1') function render() assert(time.now() == nil and time.today() == nil) end";
+    let outcome = run(src, "test", &mut frame, &slots(), no_clock, Limits::default());
+    assert!(outcome.ok, "{}", outcome.error);
+}
+
+#[test]
+fn text_module() {
+    let (outcome, _) = draw(
+        "local text = require('text/1') \
+         function render() \
+           local lines = text.wrap('The quick brown fox jumps over the lazy dog', 120) \
+           assert(#lines > 1) \
+           for _, l in ipairs(lines) do assert(text_width(l, 'sans18') <= 120, l) end \
+           local two = text.wrap('The quick brown fox jumps over the lazy dog', 120, { lines = 2, font = 'sans24' }) \
+           assert(#two == 2 and two[2]:sub(-3) == '\\u{2026}' and text_width(two[2], 'sans24') <= 120) \
+           assert(text.shorten('fits', 400) == 'fits') \
+           local cut = text.shorten('this will not fit at all', 60) \
+           assert(cut:sub(-3) == '\\u{2026}' and text_width(cut, 'sans18') <= 60) \
+           assert(text.fit('Hi', 800) == 'bold48' and text.fit(string.rep('W', 200), 100) == nil) \
+           assert(text.fit('Hello', 800, { 'sans24', 'sans18' }) == 'sans24') \
+           assert(text.height('sans18') == 22 and text.height() == 22) \
+           assert(not pcall(text.height, 'nope') and not pcall(text.fit, 'x', 10, { 'nope' })) \
+           assert(not pcall(text.wrap, string.rep('x', 5000), 100)) \
+         end",
+    );
+    assert!(outcome.ok, "{}", outcome.error);
 }

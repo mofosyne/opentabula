@@ -1,16 +1,9 @@
--- Forecast widget: one column per coming day, as many as fit the box.
--- Data: slot("weather"). Draw API: docs/api.md
+-- Forecast widget: one column per coming day, as many as fit the box, with an
+-- icon for each day when the box is two rows high or more.
+-- Data: slot("weather"). Libraries: layouts/lib; module time/1. Draw API: docs/api.md
 
-local WEEKDAYS = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
-
-local function weekday(date) -- "YYYY-MM-DD", Sakamoto's method
-  local y, m, d = date:match("^(%d+)-(%d+)-(%d+)$")
-  if not y then return "" end
-  y, m, d = tonumber(y), tonumber(m), tonumber(d)
-  local offset = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 }
-  if m < 3 then y = y - 1 end
-  return WEEKDAYS[(y + y // 4 - y // 100 + y // 400 + offset[m] + d) % 7 + 1]
-end
+local time = require("time/1")
+local icons = require("icons")
 
 function render(ctx)
   local w = slot("weather")
@@ -20,12 +13,28 @@ function render(ctx)
   end
   local shown = math.min(#w.days - 1, WIDTH // 100)
   local column = WIDTH // shown
+  -- Room for an icon: the text takes about 104 pixels of height.
+  local size = math.min(column * 6 // 10, HEIGHT - 128)
+  local tall = size >= 40
+  local top = tall and (HEIGHT - size - 108) // 2 or HEIGHT // 2 - 44
+  local function temps(day) return (day.min or "-") .. "°-" .. (day.max or "-") .. "°" end
+  -- One font for every column: the smaller one if any column's text needs it.
+  local font = "sans24"
+  for i = 1, shown do
+    if text_width(temps(w.days[i + 1]), "sans24") > column - 8 then font = "sans18" end
+  end
   for i = 1, shown do
     local day = w.days[i + 1]
     local cx = column * (i - 1) + column // 2
     if i > 1 then line(column * (i - 1), 8, column * (i - 1), HEIGHT - 8) end
-    text(cx, HEIGHT // 2 - 44, weekday(day.date), { font = "bold24", align = "center" })
-    text(cx, HEIGHT // 2 - 8, day.min .. "°-" .. day.max .. "°", { font = "sans24", align = "center", max_w = column - 8 })
-    if day.rain then text(cx, HEIGHT // 2 + 24, day.rain .. "% rain", { font = "sans18", align = "center" }) end
+    local y = top
+    text(cx, y, (time.weekday(day.date) or ""), { font = "bold24", align = "center" })
+    y = y + 36
+    if tall then
+      icons.weather(day.code, cx - size // 2, y, size)
+      y = y + size + 8
+    end
+    text(cx, y, temps(day), { font = font, align = "center", max_w = column - 8 })
+    if day.rain then text(cx, y + 32, day.rain .. "% rain", { font = "sans18", align = "center" }) end
   end
 end

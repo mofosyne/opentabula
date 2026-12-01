@@ -63,6 +63,15 @@ Value rounded(const std::vector<std::string>& list, size_t i) {
     return Value(static_cast<int>(lround(v)));
 }
 
+// A numeric item to one decimal place; absent or "null" gives nil.
+Value tenths(const std::vector<std::string>& list, size_t i) {
+    if (i >= list.size()) return {};
+    char* end = nullptr;
+    const double v = strtod(list[i].c_str(), &end);
+    if (end == list[i].c_str() || !(fabs(v) < 1e6)) return {};
+    return Value(static_cast<double>(lround(v * 10)) / 10);
+}
+
 }  // namespace
 
 std::string openMeteoUrl(double latitude, double longitude, int days) {
@@ -121,14 +130,25 @@ bool parseOpenMeteo(const std::string& json, const std::string& place, Value& sl
         day.set("min", rounded(mins, i));
         day.set("rain", rounded(rain, i));
         day.set("uv", rounded(uv, i));
-        // Temperatures at 08:00, 12:00 and 16:00, from the hourly list.
+        // From the hourly list: `temps`, one per hour of the day by the hour in
+        // its time (temps[1] is 00:00; nil where missing; on a daylight saving
+        // day a repeated hour keeps its first value), and 08:00, 12:00, 16:00.
+        Value hours = Value::list();
+        for (int hour = 0; hour < 24; ++hour) hours.push(Value());
+        std::vector<bool> filled(24, false);
         for (size_t h = 0; h < times.size() && h < temps.size(); ++h) {
             if (times[h].size() < 13 || times[h].compare(0, 10, dates[i]) != 0) continue;
             const int hour = atoi(times[h].substr(11, 2).c_str());
+            if (hour < 0 || hour > 23) continue;
+            if (!filled[hour]) {
+                hours.items[hour] = tenths(temps, h);
+                filled[hour] = true;
+            }
             if (hour == 8) day.set("morning", rounded(temps, h));
             if (hour == 12) day.set("midday", rounded(temps, h));
             if (hour == 16) day.set("afternoon", rounded(temps, h));
         }
+        day.set("temps", std::move(hours));
         days.push(std::move(day));
     }
     slot.set("days", std::move(days));

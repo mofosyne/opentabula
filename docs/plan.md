@@ -7,7 +7,9 @@ the board. Sizes and times are estimates.
 ## Direction
 
 - **Firmware in Rust**, using `rust/core` (already ported and tested). The C++
-  firmware stays the working device until the Rust one matches it.
+  firmware stays the working device until the Rust one matches it, but is frozen
+  (2026-12-01): new host features go into `rust/script` and the Rust firmware
+  only; the C++ one gets fixes, not features.
 - **Lua 5.4 only on the device**: fresh state per run, memory and instruction
   limits (tested), strict globals, scripts loaded in chunks.
 - **Protocols in Lua by default**, as packages loaded by URL and hash and
@@ -18,7 +20,9 @@ the board. Sizes and times are estimates.
 - **Widgets**: a scene is a layout of widgets on a grid; a widget is a package plus
   its settings.
 - **Privacy split** kept: networked runs never see what draw runs read.
-- **Not now**: WebAssembly, server apps, Bluetooth.
+- **Not now**: WebAssembly, server apps on their own ports, Bluetooth. Pages served
+  by a source on mains power (page apps, for a self-contained meeting room display)
+  are proposed in the app contract, draft 9.
 
 ## Where a protocol goes
 
@@ -61,8 +65,10 @@ Later candidates, none designed: MQTT, OpenDisplay, CalDAV, vCard.
 - **Drawing**: one frame, drawn widget by widget. A widget sees only its own
   width and height, cannot draw outside its box or read pixels.
 - **No overlap**, so a widget cannot cover or fake another.
-- **Data**: each widget has its own results, store and settings; fetching is once
-  per widget, even if it appears in several scenes.
+- **Data**: sources (built-in connectors, Lua fetches, pushes) fill data sets kept
+  in flash; widgets draw the data sets you link them to, and write nothing. One
+  source can feed several widgets and is fetched once. All of it can be inspected
+  on the admin page (app contract, draft 9).
 - **Failure**: a broken widget shows an error in its own box; the others draw.
 - **Privacy**: a scene counts as private if any widget on it reads private data
   (hides the web screen).
@@ -76,7 +82,8 @@ Later candidates, none designed: MQTT, OpenDisplay, CalDAV, vCard.
 
 Revise [app-contract.md](app-contract.md): Lua only, widgets, built-in modules,
 capabilities as Lua tables (no pointer ABI), server apps marked deferred.
-**Done when** the contract matches this plan.
+**Done when** the contract matches this plan. Done 2026-11-30: draft 8 also lines the contract up with
+the Lua host and emulator that exist today.
 
 ### 1. Rust firmware at parity
 
@@ -95,6 +102,9 @@ features, and the PC tests and differential comparison still pass.
 ### 2. Module system and first modules
 
 `require` for built-in modules, versioned (`text/1`); `json`, `time`, `text`, `qr`.
+Started 2026-12-01: `require` and `time/1`, `text/1` in the Rust host (dates and
+text fitting in `rust/core`); widgets use them in the emulator. `weather.lua`
+waits: the frozen C++ firmware and CI's C++ drawing of it have no `require`.
 `weather.lua` uses `time` instead of its own weekday code, and its "Updated" footer
 is fixed.
 **Done when** the layout draws the same picture using the modules.

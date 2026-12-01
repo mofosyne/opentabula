@@ -7,8 +7,10 @@ use core::ffi::{c_char, c_int, c_void, CStr};
 use std::time::Instant;
 
 use opentabula_core::canvas::{text_width, Align, Canvas, Color, FRAME_BYTES};
+use opentabula_core::dates::{format_date, parse_date, parse_date_time};
 use opentabula_core::font::find_font;
 use opentabula_core::slots::Value;
+use opentabula_core::text::{shorten, wrap};
 
 /// What a script may read besides its slots.
 #[derive(Clone, Copy, Debug)]
@@ -85,14 +87,21 @@ extern "C" {
         ctx: *mut c_void,
         context: *const CContext,
         limits: *const CLimits,
+        libraries: c_int,
         result: *mut CResult,
     ) -> c_int;
 }
+
+/// Finds a library's Lua source by name for `require`; `None` if there is none.
+/// Names are already checked: 1 to 32 of `a-z`, `0-9` and `_`. Must not panic.
+pub type Libraries<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// One run's state, reached from the callbacks.
 struct Run<'a> {
     frame: &'a mut [u8],
     slots: &'a Value,
+    libraries: Option<Libraries<'a>>,
+    library_source: String,
     encoded: Vec<u8>,
     log: String,
     started: Instant,
@@ -101,8 +110,30 @@ struct Run<'a> {
 /// Draws `source` into `frame` (800x480, 1 bit). `slots` is a map of slot name
 /// to value. On failure the frame holds whatever was drawn; the caller decides.
 pub fn run(source: &str, name: &str, frame: &mut [u8], slots: &Value, context: Context, limits: Limits) -> Outcome {
+    run_with_libraries(source, name, frame, slots, context, limits, None)
+}
+
+/// As [`run`]; with `libraries` the script also gets `require(name)`, which runs
+/// the library once per run and returns what it returns.
+pub fn run_with_libraries(
+    source: &str,
+    name: &str,
+    frame: &mut [u8],
+    slots: &Value,
+    context: Context,
+    limits: Limits,
+    libraries: Option<Libraries>,
+) -> Outcome {
     assert_eq!(frame.len(), FRAME_BYTES);
-    let mut run = Run { frame, slots, encoded: Vec::new(), log: String::new(), started: Instant::now() };
+    let mut run = Run {
+        frame,
+        slots,
+        libraries,
+        library_source: String::new(),
+        encoded: Vec::new(),
+        log: String::new(),
+        started: Instant::now(),
+    };
     let c_name = std::ffi::CString::new(format!("={name}")).unwrap_or_default();
     let ccontext = CContext {
         local_time: context.local_time,
@@ -125,6 +156,7 @@ pub fn run(source: &str, name: &str, frame: &mut [u8], slots: &Value, context: C
             &mut run as *mut Run as *mut c_void,
             &ccontext,
             &climits,
+            run.libraries.is_some() as c_int,
             &mut result,
         );
     }
@@ -297,6 +329,110 @@ unsafe extern "C" fn ot_slot(ctx: *mut c_void, name: *const c_char, data: *mut *
     0
 }
 
+#[no_mangle]
+unsafe extern "C" fn ot_library(
+    ctx: *mut c_void,
+    name: *const c_char,
+    source: *mut *const u8,
+    len: *mut usize,
+) -> c_int {
+    let run = run_of(ctx);
+    let Ok(name) = CStr::from_ptr(name).to_str() else { return -1 };
+    let Some(found) = run.libraries.and_then(|find| find(name)) else { return -1 };
+    // Kept until the next call; the C side loads it into Lua straight away.
+    run.library_source = found;
+    *source = run.library_source.as_ptr();
+    *len = run.library_source.len();
+    0
+}
+
+// ---------------------------------------------------------------- time/1 and text/1
+
+unsafe fn text_of<'a>(s: *const c_char, len: usize) -> std::borrow::Cow<'a, str> {
+    String::from_utf8_lossy(bytes(s, len))
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_date_parse(s: *const c_char, len: usize, days: *mut i64) -> c_int {
+    match parse_date(&text_of(s, len)) {
+        Some(d) => {
+            *days = d;
+            0
+        }
+        None => -1,
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_date_time_parse(s: *const c_char, len: usize, seconds: *mut i64) -> c_int {
+    match parse_date_time(&text_of(s, len)) {
+        Some(t) => {
+            *seconds = t;
+            0
+        }
+        None => -1,
+    }
+}
+
+/// Writes "YYYY-MM-DD" and a NUL into `out`, which holds 11 bytes.
+#[no_mangle]
+unsafe extern "C" fn ot_date_format(days: i64, out: *mut c_char) -> c_int {
+    let Some(text) = format_date(days) else { return -1 };
+    let bytes = text.as_bytes();
+    if bytes.len() != 10 {
+        return -1;
+    }
+    core::ptr::copy_nonoverlapping(bytes.as_ptr(), out as *mut u8, 10);
+    *out.add(10) = 0;
+    0
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_text_wrap(
+    ctx: *mut c_void,
+    s: *const c_char,
+    len: usize,
+    font: *const c_char,
+    max_w: c_int,
+    max_lines: c_int,
+    data: *mut *const u8,
+    data_len: *mut usize,
+) -> c_int {
+    let run = run_of(ctx);
+    let Some(font) = find_font(&CStr::from_ptr(font).to_string_lossy()) else { return -1 };
+    let lines = wrap(font, &text_of(s, len), max_w, max_lines.max(0) as usize);
+    // Kept until the next call; the C side copies it into Lua straight away.
+    run.encoded.clear();
+    encode(&Value::List(lines.into_iter().map(Value::Str).collect()), &mut run.encoded);
+    *data = run.encoded.as_ptr();
+    *data_len = run.encoded.len();
+    0
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_text_shorten(
+    ctx: *mut c_void,
+    s: *const c_char,
+    len: usize,
+    font: *const c_char,
+    max_w: c_int,
+    data: *mut *const u8,
+    data_len: *mut usize,
+) -> c_int {
+    let run = run_of(ctx);
+    let Some(font) = find_font(&CStr::from_ptr(font).to_string_lossy()) else { return -1 };
+    run.encoded.clear();
+    run.encoded.extend_from_slice(shorten(font, &text_of(s, len), max_w).as_bytes());
+    *data = run.encoded.as_ptr();
+    *data_len = run.encoded.len();
+    0
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_font_height(font: *const c_char) -> c_int {
+    find_font(&CStr::from_ptr(font).to_string_lossy()).map_or(-1, |f| f.line_height)
+}
+
 // ---------------------------------------------------------------- memory
 
 #[cfg(target_os = "espidf")]
@@ -357,11 +493,39 @@ pub fn api_markdown() -> String {
         ),
         ("ctx.battery()", "Returns percent, volts. nil if unknown."),
     ];
+    let modules: [(&str, &str); 12] = [
+        ("time.now()", "Local time in seconds since 1970, or nil if the clock is not set."),
+        ("time.today()", "Today as \"YYYY-MM-DD\", or nil if the clock is not set."),
+        ("time.date(seconds)", "The date of a time, as \"YYYY-MM-DD\"."),
+        ("time.parse(text)", "\"YYYY-MM-DD\" with optional \"THH:MM[:SS]\" to seconds, or nil."),
+        ("time.weekday(date [, \"long\"])", "\"Sat\" (or \"Saturday\"), or nil if it is not a date."),
+        ("time.add_days(date, n)", "The date n days later (or earlier), or nil."),
+        ("time.days_between(a, b)", "Days from date a to date b, or nil."),
+        ("time.format(seconds, format)", "Like ctx.time, for any time."),
+        (
+            "text.wrap(str, max_w [, {font=, lines=}])",
+            "Lines no wider than max_w; with lines, the last kept ends in an ellipsis if text is left over.",
+        ),
+        ("text.shorten(str, max_w [, font])", "The text cut to fit, ending in an ellipsis when cut."),
+        (
+            "text.fit(str, max_w [, fonts])",
+            "The first font, largest first, in which the text fits on one line, or nil. Default: bold48, \
+             bold32, bold24, sans24, sans18.",
+        ),
+        ("text.height(font)", "The font's line height in pixels."),
+    ];
     let mut out = String::from(
-        "# Draw API\n\nA script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are \
+        "# Draw API\n\nGenerated from `rust/script/src/lib.rs`.\n\nA script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are \
          BLACK and WHITE, and (0, 0) is the top left.\n\n| Call | What it does |\n|---|---|\n",
     );
     for (signature, doc) in entries {
+        out.push_str(&format!("| `{signature}` | {doc} |\n"));
+    }
+    out.push_str(
+        "\n## Modules\n\nLoaded with `local time = require(\"time/1\")` or `require(\"text/1\")`. Dates are \
+         \"YYYY-MM-DD\" text in local time. The font defaults to sans18.\n\n| Call | What it does |\n|---|---|\n",
+    );
+    for (signature, doc) in modules {
         out.push_str(&format!("| `{signature}` | {doc} |\n"));
     }
     out.push_str(

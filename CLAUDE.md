@@ -37,7 +37,7 @@ $E check firmware/scripts/weather.lua              # with data, without, stale, 
 $E render layouts/scenes/example.json -o /tmp/scene.png
 $E render my.lua --slots my-slots.json --time 2026-12-24T18:00 --battery none
 $E serve layouts/scenes/example.json --port 8080   # the device's web API, redrawn per request
-$E api                                             # the draw API reference
+$E api > docs/api.md                               # regenerate the API reference
 ```
 
 Always render and look at the PNG after changing a layout or widget.
@@ -47,7 +47,8 @@ Always render and look at the PNG after changing a layout or widget.
 - Full-screen layouts: `firmware/scripts/` (`weather.lua` is the one the device runs).
 - Widgets: `layouts/widgets/`, one Lua file each, drawing into `WIDTH` × `HEIGHT`,
   which is the widget's box. Scenes: `layouts/scenes/*.json`, widgets on a 4 × 4
-  grid of 200 × 120 cells. See [layouts/README.md](layouts/README.md).
+  grid of 200 × 120 cells. Shared Lua (charts, icons): `layouts/lib/`, loaded
+  with `require`, in the emulator only for now. See [layouts/README.md](layouts/README.md).
 - The draw API is in [docs/api.md](docs/api.md). Slots: only `weather` today
   (sample: `tests/fixtures/open-meteo.json` through the emulator; `--slots` adds
   others). Widgets on the device itself are phase 5 of the plan; until then they
@@ -61,6 +62,8 @@ Always render and look at the PNG after changing a layout or widget.
 - **Lua first:** protocols and service glue go in Lua; Rust (`rust/core`) only
   for very common standards too heavy for Lua, or what the host must own.
 - `rust/core`: no dependencies, `#![forbid(unsafe_code)]`, `rustfmt.toml` width 120.
+- The C++ firmware (`firmware/`) is frozen: fixes only. New host features go into
+  `rust/script` and `rust/firmware`.
 - Lua errors jump with `longjmp`: Lua-facing code stays in C (`rust/script/csrc`);
   Rust callbacks there must never raise or call Lua.
 - Downloads (crates, libraries, tools) need the owner's approval first.

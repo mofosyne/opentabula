@@ -67,6 +67,11 @@ void testParser(const std::string& json) {
           assert(#w.days == 5)
           assert(w.days[1].max == 23 and w.days[1].min == 12 and w.days[1].rain == 55)
           assert(w.days[1].morning and w.days[1].midday and w.days[1].afternoon)
+          for _, day in ipairs(w.days) do
+            assert(#day.temps == 24)
+            for h = 1, 24 do assert(math.type(day.temps[h]) == "float") end
+          end
+          assert(math.floor(w.days[1].temps[9] + 0.5) == w.days[1].morning)
           assert(w.days[5].rain == nil)
           w.place = "changed"
           assert(slot("weather").place == "Here")
@@ -74,6 +79,13 @@ void testParser(const std::string& json) {
         end)", context);
     CHECK(r.ok);
     if (!r.ok) fprintf(stderr, "  %s\n", r.error.c_str());
+    // Placed by the hour in each time: a missing hour is nil, a repeated one keeps its first value.
+    CHECK(ot::parseOpenMeteo(R"({"hourly":{"time":["2026-04-05T01:00","2026-04-05T02:00","2026-04-05T02:00",)"
+                             R"("2026-04-05T04:00"],"temperature_2m":[1.04,2.0,9.0,4.0]},"daily":{"time":["2026-04-05"]}})",
+                             "x", slot, offset));
+    const auto& temps = slot.get("days")->items[0].get("temps")->items;
+    CHECK(temps.size() == 24 && temps[0].type == ot::Value::Type::Nil && temps[1].number == 1.0 &&
+          temps[2].number == 2.0 && temps[3].type == ot::Value::Type::Nil && temps[4].number == 4.0);
     CHECK(!ot::parseOpenMeteo("", "x", slot, offset));
     CHECK(!ot::parseOpenMeteo("{\"error\":true}", "x", slot, offset));
     for (size_t cut = 0; cut < json.size(); cut += 7) ot::parseOpenMeteo(json.substr(0, cut), "x", slot, offset);

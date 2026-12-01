@@ -4,6 +4,7 @@
 //!   opentabula-emu render LAYOUT.lua [-o OUT.png] [options]
 //!   opentabula-emu check LAYOUT.lua [options]
 //!   opentabula-emu serve LAYOUT.lua [--port 8080] [options]
+//!   opentabula-emu api               the API reference, as in docs/api.md
 //!
 //! Options:
 //!   --weather FILE   an Open-Meteo answer (default: tests/fixtures/open-meteo.json)
@@ -14,6 +15,7 @@
 //!   --battery P      battery percent, or "none" (default 87)
 //!   --stale          mark the weather as out of date
 //!   --settings       draw the firmware's settings page instead of the layout
+//!   --lib DIR        where require("name") finds name.lua (default: layouts/lib)
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -27,9 +29,11 @@ use opentabula_core::pages::{draw_settings, SettingsInfo};
 use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
-use opentabula_script::{api_markdown, run, Context, Limits, Outcome};
+use opentabula_core::webapi::api_document;
+use opentabula_script::{api_markdown, run_with_libraries, Context, Limits, Outcome};
 
 const DEFAULT_WEATHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/open-meteo.json");
+const DEFAULT_LIB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/lib");
 /// Saturday 28 November 2026, 09:00, the time the fixture tests use.
 const DEFAULT_TIME: i64 = 1_795_856_400;
 
@@ -45,6 +49,7 @@ struct Options {
     stale: bool,
     settings: bool,
     port: u16,
+    lib: PathBuf,
 }
 
 fn usage() -> ExitCode {
@@ -97,6 +102,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         stale: false,
         settings: false,
         port: 8080,
+        lib: PathBuf::from(DEFAULT_LIB),
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -114,6 +120,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             }
             "--stale" => options.stale = true,
             "--settings" => options.settings = true,
+            "--lib" => options.lib = value()?.into(),
             "--port" => options.port = value()?.parse().map_err(|_| "bad --port")?,
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             other => options.layout = other.into(),
@@ -187,7 +194,9 @@ fn run_file(
         width,
         height,
     };
-    Ok(run(&source, &name, frame, slots, context, Limits::default()))
+    // The host has already checked the name: it cannot leave the folder.
+    let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
+    Ok(run_with_libraries(&source, &name, frame, slots, context, Limits::default(), Some(&find)))
 }
 
 /// Grid of the proposed widget layout (docs/app-contract.md): 4 x 4 cells.
@@ -396,6 +405,10 @@ fn main() -> ExitCode {
     let Some((command, rest)) = args.split_first() else {
         return usage();
     };
+    if command == "api" {
+        print!("{}", api_document(&api_markdown()));
+        return ExitCode::SUCCESS;
+    }
     let options = match parse_args(rest) {
         Ok(o) => o,
         Err(e) => {
@@ -407,10 +420,6 @@ fn main() -> ExitCode {
         "render" => render(&options),
         "check" => check(&options),
         "serve" => serve(&options),
-        "api" => {
-            print!("{}", api_markdown());
-            Ok(true)
-        }
         _ => return usage(),
     };
     match result {

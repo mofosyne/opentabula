@@ -1,8 +1,8 @@
 {
   "widgets": [
-    { "script": "../widgets/clock.lua", "at": [0, 0], "size": [4, 1] },
-    { "script": "../widgets/days.lua", "at": [0, 1], "size": [4, 2] },
-    { "script": "../widgets/clock.lua", "at": [0, 3], "size": [1, 1] },
-    { "script": "../widgets/days.lua", "at": [1, 3], "size": [3, 1] }
+    { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+    { "script": "../widgets/outlook.lua", "at": [2, 0], "size": [2, 1] },
+    { "script": "../widgets/hourly.lua", "at": [0, 1], "size": [4, 2] },
+    { "script": "../widgets/days.lua", "at": [0, 3], "size": [4, 1] }
   ]
 }
