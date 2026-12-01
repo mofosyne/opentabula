@@ -9,4 +9,6 @@ export IDF_PYTHON_ENV_PATH="$here/.venv"
 # Package versions are chosen here, not by Espressif's constraints file (not downloaded).
 export IDF_PYTHON_CHECK_CONSTRAINTS=no
 export ESP_ROM_ELF_DIR="$packages/tool-esp-rom-elfs/"
-export PATH="$here/.venv/bin:$IDF_PATH/tools:$packages/toolchain-xtensa-esp-elf/bin:$packages/tool-ninja:$packages/tool-cmake/bin:$PATH"
+# The compiler package unpacks with or without an xtensa-esp-elf folder inside it,
+# depending on the PlatformIO version; either is on the path.
+export PATH="$here/.venv/bin:$IDF_PATH/tools:$packages/toolchain-xtensa-esp-elf/bin:$packages/toolchain-xtensa-esp-elf/xtensa-esp-elf/bin:$packages/tool-ninja:$packages/tool-cmake/bin:$PATH"

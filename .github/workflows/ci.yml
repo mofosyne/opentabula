@@ -113,6 +113,14 @@ jobs:
           restore-keys: |
             firmware-${{ env.ESP_TOOLCHAIN }}-
 
+      # Diagnostic: where the packages put the compiler, ROM files and tools.
+      - name: Show where the toolchain is
+        run: |
+          ls ~/.platformio/packages
+          ls ~/.platformio/packages/toolchain-xtensa-esp-elf || true
+          find ~/.platformio/packages -maxdepth 5 \( -name 'xtensa-esp32s3-elf-gcc' -o -name 'xtensa-esp-elf-gcc' \) || true
+          find ~/.platformio/packages -maxdepth 3 -iname '*rom*' || true
+
       - name: Build the firmware
         run: |
           . rust-trial/env.sh
