@@ -1,0 +1,9 @@
+{
+  "widgets": [
+    { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+    { "script": "../widgets/outlook.lua", "at": [2, 0], "size": [2, 1] },
+    { "script": "../widgets/agenda.lua", "at": [0, 1], "size": [2, 3] },
+    { "script": "../widgets/hourly.lua", "at": [2, 1], "size": [2, 2] },
+    { "script": "../widgets/days.lua", "at": [2, 3], "size": [2, 1] }
+  ]
+}

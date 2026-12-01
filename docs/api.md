@@ -46,7 +46,7 @@ A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colour
 
 ## Modules
 
-Loaded with `local time = require("time/1")`, `require("text/1")` or `require("json/1")`. Dates are "YYYY-MM-DD" text in local time. The font defaults to sans18.
+Loaded with `local time = require("time/1")`, `require("text/1")`, `require("json/1")` or `require("qr/1")`. Dates are "YYYY-MM-DD" text in local time. The font defaults to sans18.
 
 | Call | What it does |
 |---|---|
@@ -64,6 +64,8 @@ Loaded with `local time = require("time/1")`, `require("text/1")` or `require("j
 | `text.height(font)` | The font's line height in pixels. |
 | `json.decode(text)` | A Lua value, or nil and a message if it is not valid JSON. null becomes nil. |
 | `json.encode(value)` | JSON text. Tables with keys 1 to n become lists, others objects with sorted string keys; an empty table becomes {}. |
+| `qr.encode(text [, level])` | A QR code: its size in modules and a string of "1" (dark) and "0", row by row; nil if the text does not fit. Level "L", "M" (default), "Q" or "H" (more survives damage, less fits). |
+| `qr.draw(text, x, y [, {size, scale, border, level}])` | Draws a QR code with its top left at x, y: black on a white quiet zone of `border` modules (default 2). `scale` is pixels per module (default 2), or `size` picks the largest scale that fits that many pixels. The width drawn, or nil if it does not fit. |
 
 Fonts: `sans18`, `sans24`, `bold24`, `bold32`, `bold48`, `digits128` (`digits128` has only digits and `% - . : ? °`).
 

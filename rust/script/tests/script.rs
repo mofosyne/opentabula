@@ -236,3 +236,36 @@ fn json_stays_inside_the_limits() {
     let outcome = run(src, "test", &mut frame, &slots(), context(), small);
     assert!(!outcome.ok && outcome.error.contains("memory"), "{}", outcome.error);
 }
+
+#[test]
+fn qr_module() {
+    let (outcome, frame) = draw(
+        r#"local qr = require('qr/1')
+         function render()
+           clear()
+           local n, bits = qr.encode('http://192.168.1.50/')
+           assert(n == 25 and #bits == 625 and bits:match('^[01]+$'))
+           assert(bits:sub(1, 7) == '1111111', 'finder pattern in the corner')
+           assert(qr.encode('x', 'H') and qr.encode(string.rep('x', 2953), 'L'))
+           assert(qr.encode(string.rep('x', 2332), 'M') == nil, 'too long at M')
+           assert(not pcall(qr.encode, 'x', 'Z'))
+           assert(not pcall(qr.encode, string.rep('x', 2954)))
+           -- 25 modules + 2 * 2 border = 29; 4 px each.
+           assert(qr.draw('http://192.168.1.50/', 10, 10, { scale = 4 }) == 116)
+           assert(qr.draw('http://192.168.1.50/', 200, 10, { size = 100 }) == 87, 'largest scale that fits 100')
+           assert(qr.draw('http://192.168.1.50/', 300, 10, { size = 20 }) == nil, 'too small to draw')
+           assert(qr.draw(string.rep('x', 2000), 300, 10, { level = 'H' }) == nil, 'does not fit at H')
+         end"#,
+    );
+    assert!(outcome.ok, "{}", outcome.error);
+    // The code drawn at 10,10 with 4 px modules: its quiet zone is white and its
+    // top left finder dark, matching the encoder in rust/core.
+    let code = opentabula_core::qr::encode(b"http://192.168.1.50/", opentabula_core::qr::Ecc::Medium).unwrap();
+    let pixel = |x: usize, y: usize| frame[y * 100 + x / 8] & (0x80 >> (x % 8)) == 0; // true = black
+    for (i, &dark) in code.modules.iter().enumerate() {
+        let (mx, my) = (i % code.size, i / code.size);
+        let (x, y) = (10 + 8 + mx * 4 + 1, 10 + 8 + my * 4 + 1);
+        assert_eq!(pixel(x, y), dark, "module {mx},{my}");
+    }
+    assert!(!pixel(12, 12), "quiet zone is white");
+}

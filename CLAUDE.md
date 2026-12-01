@@ -50,9 +50,11 @@ Always render and look at the PNG after changing a layout or widget.
   which is the widget's box. Scenes: `layouts/scenes/*.json`, widgets on a 4 × 4
   grid of 200 × 120 cells. Shared Lua (charts, icons): `layouts/lib/`, loaded
   with `require`, in the emulator only for now. See [layouts/README.md](layouts/README.md).
-- The draw API is in [docs/api.md](docs/api.md). Slots: only `weather` today
-  (sample: `tests/fixtures/open-meteo.json` through the emulator; `--slots` adds
-  others). Widgets on the device itself are phase 5 of the plan; until then they
+- The draw API is in [docs/api.md](docs/api.md). Slots: `weather` (sample:
+  `tests/fixtures/open-meteo.json`) and the private `cal` (sample:
+  `tests/fixtures/calendar.ics`, all made up; `--calendar FILE` for another,
+  `--no-calendar` for none), both filled by the emulator; `--slots` adds
+  others. Never put a real calendar in the repo. Widgets on the device itself are phase 5 of the plan; until then they
   run in the emulator only.
 
 ## Rules

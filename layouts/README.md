@@ -14,6 +14,7 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 
 | File | Shows | Sizes |
 |---|---|---|
+| [widgets/agenda.lua](widgets/agenda.lua) | Coming events from the calendar, grouped by day; "+N more" when they do not fit | any; 2 × 2 and up for more than a couple |
 | [widgets/clock.lua](widgets/clock.lua) | Day and date | any |
 | [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit; icons when two rows high or more | 2 × 1 and up |
 | [widgets/hourly.lua](widgets/hourly.lua) | Temperature over the next 24 hours, midnight marked; today from 00:00 without a clock | any; 2 × 2 and up for the title |

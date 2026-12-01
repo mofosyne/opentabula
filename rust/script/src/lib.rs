@@ -448,6 +448,31 @@ unsafe extern "C" fn ot_json_decode(
 }
 
 #[no_mangle]
+unsafe extern "C" fn ot_qr_encode(
+    ctx: *mut c_void,
+    s: *const c_char,
+    len: usize,
+    level: c_char,
+    modules: *mut *const u8,
+    size: *mut c_int,
+) -> c_int {
+    use opentabula_core::qr::{encode, Ecc};
+    let run = run_of(ctx);
+    let ecc = match level as u8 {
+        b'L' => Ecc::Low,
+        b'Q' => Ecc::Quartile,
+        b'H' => Ecc::High,
+        _ => Ecc::Medium,
+    };
+    let Some(code) = encode(bytes(s, len), ecc) else { return -1 };
+    run.encoded.clear();
+    run.encoded.extend(code.modules.iter().map(|&dark| u8::from(dark)));
+    *modules = run.encoded.as_ptr();
+    *size = code.size as c_int;
+    0
+}
+
+#[no_mangle]
 unsafe extern "C" fn ot_font_height(font: *const c_char) -> c_int {
     find_font(&CStr::from_ptr(font).to_string_lossy()).map_or(-1, |f| f.line_height)
 }
@@ -512,7 +537,7 @@ pub fn api_markdown() -> String {
         ),
         ("ctx.battery()", "Returns percent, volts. nil if unknown."),
     ];
-    let modules: [(&str, &str); 14] = [
+    let modules: [(&str, &str); 16] = [
         ("time.now()", "Local time in seconds since 1970, or nil if the clock is not set."),
         ("time.today()", "Today as \"YYYY-MM-DD\", or nil if the clock is not set."),
         ("time.date(seconds)", "The date of a time, as \"YYYY-MM-DD\"."),
@@ -538,6 +563,17 @@ pub fn api_markdown() -> String {
             "JSON text. Tables with keys 1 to n become lists, others objects with sorted string keys; an empty \
              table becomes {}.",
         ),
+        (
+            "qr.encode(text [, level])",
+            "A QR code: its size in modules and a string of \"1\" (dark) and \"0\", row by row; nil if the text \
+             does not fit. Level \"L\", \"M\" (default), \"Q\" or \"H\" (more survives damage, less fits).",
+        ),
+        (
+            "qr.draw(text, x, y [, {size, scale, border, level}])",
+            "Draws a QR code with its top left at x, y: black on a white quiet zone of `border` modules (default \
+             2). `scale` is pixels per module (default 2), or `size` picks the largest scale that fits that many \
+             pixels. The width drawn, or nil if it does not fit.",
+        ),
     ];
     let mut out = String::from(
         "# Draw API\n\nGenerated from `rust/script/src/lib.rs`.\n\nA script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are \
@@ -547,7 +583,7 @@ pub fn api_markdown() -> String {
         out.push_str(&format!("| `{signature}` | {doc} |\n"));
     }
     out.push_str(
-        "\n## Modules\n\nLoaded with `local time = require(\"time/1\")`, `require(\"text/1\")` or `require(\"json/1\")`. Dates are \
+        "\n## Modules\n\nLoaded with `local time = require(\"time/1\")`, `require(\"text/1\")`, `require(\"json/1\")` or `require(\"qr/1\")`. Dates are \
          \"YYYY-MM-DD\" text in local time. The font defaults to sans18.\n\n| Call | What it does |\n|---|---|\n",
     );
     for (signature, doc) in modules {

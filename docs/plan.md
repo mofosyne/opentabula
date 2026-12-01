@@ -109,8 +109,8 @@ features, and the PC tests and differential comparison still pass.
 ### 2. Module system and first modules
 
 `require` for built-in modules, versioned (`text/1`); `json`, `time`, `text`, `qr`.
-Started 2026-12-01: `require` and `time/1`, `text/1`, `json/1` in the Rust host (dates and
-text fitting in `rust/core`); widgets use them in the emulator. `weather.lua`
+Started 2026-12-01: `require` and `time/1`, `text/1`, `json/1` and `qr/1` in the Rust host
+(dates, text fitting and QR codes in `rust/core`); widgets use them in the emulator. `weather.lua`
 waits: the frozen C++ firmware and CI's C++ drawing of it have no `require`.
 `weather.lua` uses `time` instead of its own weekday code, and its "Updated" footer
 is fixed.
@@ -121,6 +121,10 @@ is fixed.
 Web form over the access point, connector, a calendar widget, the privacy rules
 (address never shown; screen hidden without the device code).
 **Done when** your own calendar shows on the board (you enter the address).
+Started 2026-12-01: the Rust firmware fetches the calendar into the private slot
+(tried with a public holiday calendar), and `layouts/widgets/agenda.lua` draws it
+in the emulator from a made-up sample (`layouts/scenes/home.json` shows it with
+the weather). Left: widgets on the device (phase 5), then your own calendar.
 
 ### 4. Packages and fetch runs
 

@@ -10,7 +10,10 @@
 //! Options:
 //!   --weather FILE   an Open-Meteo answer (default: tests/fixtures/open-meteo.json)
 //!   --no-weather     no weather slot, as before the first update
-//!   --slots FILE     JSON object of extra slots, added to (or replacing) the weather one
+//!   --calendar FILE  an iCalendar file for the private "cal" slot, read for --time
+//!                    (default: tests/fixtures/calendar.ics, all made up)
+//!   --no-calendar    no "cal" slot
+//!   --slots FILE     JSON object of extra slots, added to (or replacing) the others
 //!   --place NAME     place name for the weather slot (default Melbourne)
 //!   --time T         local time: "2026-11-28T09:00", seconds since 1970, "now", or "none"
 //!   --battery P      battery percent, or "none" (default 87)
@@ -27,6 +30,7 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use opentabula_core::canvas::FRAME_BYTES;
+use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::json::{from_json, to_json};
 use opentabula_core::pages::{draw_settings, SettingsInfo};
 use opentabula_core::png::encode_png;
@@ -36,6 +40,7 @@ use opentabula_core::webapi::api_document;
 use opentabula_script::{api_markdown, run_with_libraries, Context, Limits, Outcome};
 
 const DEFAULT_WEATHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/open-meteo.json");
+const DEFAULT_CALENDAR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/calendar.ics");
 const DEFAULT_LIB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/lib");
 /// Saturday 28 November 2026, 09:00, the time the fixture tests use.
 const DEFAULT_TIME: i64 = 1_795_856_400;
@@ -45,6 +50,7 @@ struct Options {
     layout: PathBuf,
     out: Option<PathBuf>,
     weather: Option<PathBuf>,
+    calendar: Option<PathBuf>,
     slots: Option<PathBuf>,
     place: String,
     time: i64,
@@ -98,6 +104,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         layout: PathBuf::new(),
         out: None,
         weather: Some(PathBuf::from(DEFAULT_WEATHER)),
+        calendar: Some(PathBuf::from(DEFAULT_CALENDAR)),
         slots: None,
         place: "Melbourne".into(),
         time: DEFAULT_TIME,
@@ -114,6 +121,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "-o" | "--out" => options.out = Some(value()?.into()),
             "--weather" => options.weather = Some(value()?.into()),
             "--no-weather" => options.weather = None,
+            "--calendar" => options.calendar = Some(value()?.into()),
+            "--no-calendar" => options.calendar = None,
             "--slots" => options.slots = Some(value()?.into()),
             "--place" => options.place = value()?,
             "--time" => options.time = parse_time(&value()?).ok_or("bad --time")?,
@@ -138,12 +147,25 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
 /// The slots as the device would have them.
 fn slots(options: &Options) -> Result<Value, String> {
     let mut slots = Value::map();
+    // As on the device, the calendar follows the forecast's time zone.
+    let (mut utc_offset, mut zone) = (0, String::new());
     if let Some(path) = &options.weather {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let forecast = parse_open_meteo(&text, &options.place).ok_or(format!("{}: not a forecast", path.display()))?;
+        (utc_offset, zone) = (forecast.utc_offset, forecast.zone);
         let mut weather = forecast.slot;
         weather.set("updated", "09:00").set("updated_day", "Sat 28 Nov").set("stale", options.stale);
         slots.set("weather", weather);
+    }
+    // The device reads the calendar only with the clock set.
+    if let (Some(path), true) = (&options.calendar, options.time != 0) {
+        let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let window = CalendarWindow { now_utc: options.time - utc_offset, utc_offset, zone, days: 8 };
+        let mut reader = CalendarReader::new(window);
+        reader.feed(&text);
+        let mut calendar = reader.finish().ok_or(format!("{}: not a complete calendar", path.display()))?;
+        calendar.set("updated", "09:00").set("stale", options.stale);
+        slots.set("cal", calendar);
     }
     if let Some(path) = &options.slots {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -325,9 +347,13 @@ type Case = (&'static str, fn(&mut Options));
 
 /// Runs the layout in the situations a device meets, and says which fail.
 fn check(options: &Options) -> Result<bool, String> {
-    let cases: [Case; 5] = [
+    let cases: [Case; 6] = [
         ("with a forecast", |_| {}),
-        ("before the first update", |o| o.weather = None),
+        ("before the first update", |o| {
+            o.weather = None;
+            o.calendar = None;
+        }),
+        ("no calendar set", |o| o.calendar = None),
         ("out of date", |o| o.stale = true),
         ("clock not set", |o| o.time = 0),
         ("battery unknown", |o| o.battery = -1),

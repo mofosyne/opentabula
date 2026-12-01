@@ -44,6 +44,10 @@ int ot_text_wrap(void *ctx, const char *s, size_t len, const char *font, int max
 int ot_text_shorten(void *ctx, const char *s, size_t len, const char *font, int max_w, const unsigned char **data,
                     size_t *data_len);
 int ot_font_height(const char *font); /* -1 for an unknown font */
+/* A QR code of the bytes at level 'L', 'M', 'Q' or 'H': *size modules a side,
+ * row by row, one byte (0 or 1) each; valid until the next call. Nonzero if
+ * the text does not fit. */
+int ot_qr_encode(void *ctx, const char *s, size_t len, char level, const unsigned char **modules, int *size);
 /* JSON text to a value in the encoding read by push_value; nonzero if not JSON. */
 int ot_json_decode(void *ctx, const char *s, size_t len, const unsigned char **data, size_t *data_len);
 
@@ -721,11 +725,90 @@ static int json_encode(lua_State *L) {
 
 static const luaL_Reg JSON_API[] = {{"decode", json_decode}, {"encode", json_encode}, {NULL, NULL}};
 
+/* ------------------------------------------------------------ qr/1 */
+
+#define QR_TEXT_LIMIT 2953 /* the most bytes any QR code holds */
+
+static char qr_level(lua_State *L, const char *level) {
+    if (strlen(level) != 1 || !strchr("LMQH", level[0])) luaL_error(L, "level must be \"L\", \"M\", \"Q\" or \"H\"");
+    return level[0];
+}
+
+/* The bytes of the text as modules, or NULL if it does not fit. */
+static const unsigned char *qr_modules(lua_State *L, int text_arg, const char *level, int *size) {
+    size_t len;
+    const char *s = luaL_checklstring(L, text_arg, &len);
+    luaL_argcheck(L, len <= QR_TEXT_LIMIT, text_arg, "text too long for a QR code");
+    const unsigned char *modules;
+    if (ot_qr_encode(ctx_of(L), s, len, qr_level(L, level), &modules, size) != 0) return NULL;
+    return modules;
+}
+
+/* qr.encode(text [, level]): size and the modules as a string of "1" and
+ * "0", row by row; nil if the text does not fit at that level. */
+static int qr_encode(lua_State *L) {
+    const char *level = luaL_optstring(L, 2, "M");
+    int n;
+    const unsigned char *modules = qr_modules(L, 1, level, &n);
+    if (!modules) {
+        lua_pushnil(L);
+        return 1;
+    }
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    for (int i = 0; i < n * n; i++) luaL_addchar(&b, modules[i] ? '1' : '0');
+    luaL_pushresult(&b); /* nothing else may be pushed while the buffer is open */
+    lua_pushinteger(L, n);
+    lua_insert(L, -2);
+    return 2;
+}
+
+/* qr.draw(text, x, y [, {size =, scale =, border =, level =}]): draws the code
+ * with its top left corner at x, y, black modules on a white quiet zone of
+ * `border` modules (default 2). `scale` is pixels per module; `size` instead
+ * picks the largest scale that fits in that many pixels. Returns the width
+ * drawn, or nil if the text does not fit or the code would be too small. */
+static int qr_draw(lua_State *L) {
+    int x = coord(L, 2), y = coord(L, 3);
+    const char *level = option_string(L, 4, "level", "M");
+    int border = option_int(L, 4, "border", 2);
+    int size = option_int(L, 4, "size", 0);
+    int scale = option_int(L, 4, "scale", 0);
+    luaL_argcheck(L, border >= 0 && border <= 8, 4, "border must be 0 to 8");
+    int n;
+    const unsigned char *modules = qr_modules(L, 1, level, &n);
+    int side = n + 2 * border;
+    if (modules && scale <= 0) scale = size > 0 ? size / side : 2;
+    if (!modules || scale < 1) {
+        lua_pushnil(L);
+        return 1;
+    }
+    void *ctx = ctx_of(L);
+    ot_draw_rect(ctx, x, y, side * scale, side * scale, WHITE, 1);
+    int left = x + border * scale, top = y + border * scale;
+    for (int row = 0; row < n; row++) {
+        /* One rectangle per run of dark modules. */
+        for (int col = 0; col < n;) {
+            if (!modules[row * n + col]) {
+                col++;
+                continue;
+            }
+            int start = col;
+            while (col < n && modules[row * n + col]) col++;
+            ot_draw_rect(ctx, left + start * scale, top + row * scale, (col - start) * scale, scale, BLACK, 1);
+        }
+    }
+    lua_pushinteger(L, side * scale);
+    return 1;
+}
+
+static const luaL_Reg QR_API[] = {{"encode", qr_encode}, {"draw", qr_draw}, {NULL, NULL}};
+
 /* Built-in modules, loaded with require("name/version"). */
 static const struct {
     const char *name;
     const luaL_Reg *functions;
-} MODULES[] = {{"time/1", TIME_API}, {"text/1", TEXT_API}, {"json/1", JSON_API}};
+} MODULES[] = {{"time/1", TIME_API}, {"text/1", TEXT_API}, {"json/1", JSON_API}, {"qr/1", QR_API}};
 
 static int open_module(lua_State *L, const char *name) {
     for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++) {
