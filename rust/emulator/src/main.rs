@@ -168,7 +168,10 @@ fn draw(options: &Options, slots: &Value) -> Result<(Vec<u8>, Outcome), String> 
             place: options.place.clone(),
             last_update: "ok".into(),
             battery: (options.battery >= 0).then_some((options.battery as u8, 4.0)),
-            ..Default::default()
+            // As the device draws it: its page, with a sample access code.
+            qr: opentabula_core::qr::encode(b"http://192.168.1.50/#ABCDEFGH", opentabula_core::qr::Ecc::Medium)
+                .unwrap_or_default(),
+            code: "ABCD-EFGH".into(),
         };
         draw_settings(&mut opentabula_core::canvas::Canvas::new(&mut frame), &info);
         return Ok((frame, Outcome { ok: true, ..Default::default() }));

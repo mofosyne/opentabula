@@ -22,6 +22,7 @@ Only while the settings page is open on the device (middle button, or its access
 | `/settings/location` | Fields `latitude` and `longitude` (both, or neither to keep them) and `place` (a label up to 40 bytes; blank keeps it). Saves and fetches a new forecast. |
 | `/settings/wifi` | Fields `ssid`, `password` (empty for an open network). Tries the network and saves it only if it can join. |
 | `/settings/calendar` | Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned. |
+| `/settings/name` | Field `name`: the device's chosen name, so it also answers to `<name>.local` (1 to 63 letters, digits and hyphens; not `opentabula`). Empty removes it. Its own `opentabula-XXXX.local` always answers too. `status.json` says whether the name is in use: `name_state`. |
 
 # Draw API
 

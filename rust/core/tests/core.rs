@@ -404,3 +404,44 @@ fn json_reads_back_what_it_writes() {
     }
     assert_eq!(from_json(&"[".repeat(100_000)), None);
 }
+
+#[test]
+fn chosen_name() {
+    for (given, expected) in [
+        ("kitchen", Some("kitchen")),
+        (" Meeting-Room-2 ", Some("meeting-room-2")),
+        ("hall.local", Some("hall")),
+        ("a", Some("a")),
+        ("opentabulas", Some("opentabulas")),
+        ("", None),
+        ("-kitchen", None),
+        ("kitchen-", None),
+        ("kitchen room", None),
+        ("küche", None),
+        ("opentabula", None),
+        ("OpenTabula-1a2b", None),
+        ("x.y", None),
+    ] {
+        assert_eq!(normalize_name(given).as_deref(), expected, "{given:?}");
+    }
+    assert!(normalize_name(&"a".repeat(63)).is_some());
+    assert!(normalize_name(&"a".repeat(64)).is_none());
+
+    let mut access = AccessCode::default();
+    let mut counter = 0u32;
+    access.open(&mut || {
+        counter += 1;
+        counter
+    });
+    let code = access.text().unwrap().to_string();
+    let mut form = Form { name: "Kitchen".into(), ..Form::default() };
+    let (change, reply) = accept_change(Endpoint::Name, &mut access, &code, &form, false).unwrap();
+    assert_eq!(change, Change::Name(Some("kitchen".into())));
+    assert_eq!(reply.status, 202);
+    form.name = " ".into();
+    let (change, _) = accept_change(Endpoint::Name, &mut access, &code, &form, false).unwrap();
+    assert_eq!(change, Change::Name(None), "blank removes it");
+    form.name = "opentabula".into();
+    assert_eq!(accept_change(Endpoint::Name, &mut access, &code, &form, false).unwrap_err().status, 400);
+    assert_eq!(accept_change(Endpoint::Name, &mut access, "wrong", &form, false).unwrap_err().status, 401);
+}

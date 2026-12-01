@@ -70,6 +70,7 @@ fn parse_form(body: &str) -> Form {
             "password" => form.password = value,
             "url" => form.url = value,
             "remove" => form.remove = value,
+            "name" => form.name = value,
             _ => {}
         }
     }
@@ -205,7 +206,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let doc = api_document(&opentabula_script::api_markdown());
             reply(request, 200, route.content_type, doc.as_bytes())
         }
-        Endpoint::Location | Endpoint::Wifi | Endpoint::Calendar => {
+        Endpoint::Location | Endpoint::Wifi | Endpoint::Calendar | Endpoint::Name => {
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };

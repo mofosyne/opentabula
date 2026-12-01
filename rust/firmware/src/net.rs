@@ -160,31 +160,50 @@ impl Net {
     }
 }
 
-/// GETs an https:// address; fails above `limit` bytes. The address is never
-/// put in an error, so a private one cannot leak through the status page.
-pub fn https_get(url: &str, limit: usize) -> Result<String, Error> {
+/// GETs an https:// address, handing the body to `sink` piece by piece; fails
+/// above `limit` bytes or after 90 seconds. Redirects are followed. The address
+/// is never put in an error, so a private one cannot leak through the status
+/// page or the log.
+pub fn https_read(url: &str, limit: usize, mut sink: impl FnMut(&[u8])) -> Result<(), Error> {
+    if !url.starts_with("https://") {
+        return Err("not an https address".into());
+    }
     let mut http = EspHttpConnection::new(&HttpConfig {
         crt_bundle_attach: Some(sys::esp_crt_bundle_attach),
         timeout: Some(Duration::from_secs(15)),
+        buffer_size: Some(4096),    // some servers send long headers
+        buffer_size_tx: Some(2048), // and calendar addresses can be long
         ..Default::default()
     })?;
-    http.initiate_request(Method::Get, url, &[])?;
-    http.initiate_response()?;
+    // Error codes only: they never contain the address.
+    http.initiate_request(Method::Get, url, &[]).map_err(|e| format!("cannot connect ({})", e.code()))?;
+    http.initiate_response().map_err(|e| format!("no response ({})", e.code()))?;
     let status = http.status();
     if status != 200 {
         return Err(format!("HTTP {status}").into());
     }
-    let mut body = Vec::new();
+    let started = std::time::Instant::now();
+    let mut total = 0;
     let mut chunk = [0u8; 1024];
     loop {
-        let n = http.read(&mut chunk)?;
+        let n = http.read(&mut chunk).map_err(|_| "answer cut short")?;
         if n == 0 {
-            break;
+            return Ok(());
         }
-        if body.len() + n > limit {
+        total += n;
+        if total > limit {
             return Err("answer too large".into());
         }
-        body.extend_from_slice(&chunk[..n]);
+        if started.elapsed() > Duration::from_secs(90) {
+            return Err("answer too slow".into());
+        }
+        sink(&chunk[..n]);
     }
+}
+
+/// `https_read` into a string.
+pub fn https_get(url: &str, limit: usize) -> Result<String, Error> {
+    let mut body = Vec::new();
+    https_read(url, limit, |piece| body.extend_from_slice(piece))?;
     String::from_utf8(body).map_err(|_| "answer is not text".into())
 }

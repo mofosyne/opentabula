@@ -6,9 +6,11 @@
 //! device's own access point (hold the middle button) or the USB console.
 //! Answers to `opentabula-XXXX.local` and `opentabula.local` over mDNS, and
 //! lists the other OpenTabula devices it finds.
-//! Not yet: calendar, QR codes, battery, deep sleep.
+//! Not yet: deep sleep.
 
+mod battery;
 mod console;
+mod keep;
 mod mdns;
 mod net;
 mod panel;
@@ -28,6 +30,7 @@ use log::info;
 
 use opentabula_core::canvas::{Align, Black, Canvas, White, FRAME_BYTES};
 use opentabula_core::font::find_font;
+use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::pages::{draw_access_point, draw_settings, AccessPointInfo, SettingsInfo};
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change};
@@ -48,6 +51,7 @@ const AP_IDLE_MINUTES: u32 = 10;
 /// 50 bits.
 const AP_PASSWORD_LENGTH: usize = 10;
 const CLOCK_SET_AFTER: i64 = 1_700_000_000;
+const CALENDAR_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// What the web copy of the panel must hide.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -70,6 +74,7 @@ pub struct Shared {
     pub place: String,
     pub last_update: String,
     pub stale: bool,
+    pub calendar_stale: bool,
     pub script: String,
     pub page: &'static str,
     pub started: Instant,
@@ -87,6 +92,13 @@ pub struct Shared {
     pub utc_offset: Option<i64>,
     /// This device's own name, without ".local".
     pub hostname: String,
+    /// Volts at the battery, when read.
+    pub battery: Option<f32>,
+    /// The name chosen in the settings, without ".local".
+    pub chosen_name: Option<String>,
+    /// Whether the chosen name is answered: "not set", "checking", "ok", or
+    /// "in use by another device".
+    pub name_state: String,
     /// Other OpenTabula devices, and when each was last heard.
     pub peers: Vec<(opentabula_core::mdns::Peer, Instant)>,
 }
@@ -102,6 +114,9 @@ impl Shared {
         if let Some(weather) = slots.get_mut("weather") {
             weather.set("stale", self.stale);
         }
+        if let Some(calendar) = slots.get_mut("cal") {
+            calendar.set("stale", self.calendar_stale);
+        }
         slots
     }
 
@@ -111,7 +126,11 @@ impl Shared {
             Some(offset) if now > CLOCK_SET_AFTER => now + offset,
             _ => 0,
         };
-        Context { local_time, ..Default::default() }
+        let (battery_volts, battery_percent) = match self.battery {
+            Some(v) => (v, battery::percent(v)),
+            None => (0.0, -1),
+        };
+        Context { local_time, battery_volts, battery_percent, ..Default::default() }
     }
 
     pub fn status(&self) -> Value {
@@ -127,6 +146,8 @@ impl Shared {
             .set("page", self.page)
             .set("screen_version", self.screen_version as i64)
             .set("hostname", self.hostname.as_str())
+            .set("name", self.chosen_name.as_deref())
+            .set("name_state", self.name_state.as_str())
             .set("access_point", self.access_point)
             .set("ip", self.ip.as_str())
             .set("ssid", self.ssid.as_str())
@@ -137,8 +158,8 @@ impl Shared {
             .set("script", script)
             .set("calendar", self.last_calendar.as_str())
             .set("private", self.private_data())
-            .set("battery_percent", Value::Nil)
-            .set("battery_volts", Value::Nil)
+            .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
+            .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
             .set("uptime_s", self.started.elapsed().as_secs() as i64)
             .set("wifi_change", self.wifi_change.as_deref().map(Value::from).unwrap_or(Value::Nil));
         status
@@ -158,6 +179,11 @@ pub fn render_main(frame: &mut [u8], slots: &Value, context: Context) -> String 
     canvas.text(find_font("bold32").unwrap(), 24, 24, "Script error", Black, Align::Left, 0);
     canvas.text(find_font("sans18").unwrap(), 24, 90, &outcome.error, Black, Align::Left, 752);
     format!("error: {}", outcome.error)
+}
+
+/// A QR code for the firmware's own pages; none if the text is too long.
+fn qr(text: &str) -> opentabula_core::pages::QrCode {
+    opentabula_core::qr::encode(text.as_bytes(), opentabula_core::qr::Ecc::Medium).unwrap_or_default()
 }
 
 /// Days since 1970 to (year, month, day), and the weekday (0 = Sunday).
@@ -204,6 +230,14 @@ struct Device {
     panel: Panel,
     frame: Vec<u8>,
     fetched_at: Option<Instant>,
+    /// The slots hold data kept in flash, not fetched since the restart.
+    showing_kept: bool,
+    battery: Option<battery::Battery>,
+    /// The forecast place's time zone name, for the calendar.
+    zone: String,
+    calendar_fetched_at: Option<Instant>,
+    /// When the kept data was loaded, and how old it was then, if known.
+    kept_age: Option<(Instant, Duration)>,
     drawn_stale: bool,
     drawn_once: bool,
     show_settings: bool,
@@ -213,21 +247,37 @@ struct Device {
 
 impl Device {
     fn stale(&self) -> bool {
-        self.fetched_at.is_some_and(|at| at.elapsed() >= STALE_AFTER)
+        match (self.fetched_at, self.kept_age) {
+            (Some(at), _) => at.elapsed() >= STALE_AFTER,
+            (None, Some((loaded, age))) => loaded.elapsed() + age >= STALE_AFTER,
+            // Kept data of unknown age counts as out of date.
+            (None, None) => self.showing_kept,
+        }
+    }
+
+    fn calendar_stale(&self) -> bool {
+        self.calendar_fetched_at.is_some_and(|at| at.elapsed() >= STALE_AFTER)
     }
 
     fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
         self.shared.lock().unwrap()
     }
 
+    fn read_battery(&mut self) {
+        let volts = self.battery.as_mut().and_then(|b| b.volts());
+        self.shared().battery = volts;
+    }
+
     // ------------------------------------------------------------ drawing
 
     fn draw_main(&mut self) {
         let stale = self.stale();
-        self.drawn_stale = stale;
+        let calendar_stale = self.calendar_stale();
+        self.drawn_stale = stale || calendar_stale;
         let (slots, context) = {
             let mut s = self.shared();
             s.stale = stale;
+            s.calendar_stale = calendar_stale;
             (s.slots_for_drawing(), s.context())
         };
         let summary = render_main(&mut self.frame, &slots, context);
@@ -243,12 +293,20 @@ impl Device {
         let info = SettingsInfo {
             ssid: self.config.ssid.clone(),
             ip: s.ip.clone(),
-            hostname: s.hostname.clone(),
+            // The chosen name once it is answered, otherwise the device's own.
+            hostname: match (&s.chosen_name, s.name_state.as_str()) {
+                (Some(name), "ok") => name.clone(),
+                _ => s.hostname.clone(),
+            },
             rssi: s.rssi,
             place: self.config.place.clone(),
             last_update: s.last_update.clone(),
-            battery: None,
-            qr: Default::default(),
+            battery: s.battery.map(|v| (battery::percent(v) as u8, v)),
+            // The code goes after '#', which browsers do not send in requests.
+            qr: match (s.ip.is_empty(), s.access.text()) {
+                (false, Some(code)) => qr(&format!("http://{}/#{code}", s.ip)),
+                _ => Default::default(),
+            },
             // The code is of no use without an address to send it to.
             code: if s.ip.is_empty() { String::new() } else { s.access.display().unwrap_or_default() },
         };
@@ -262,14 +320,17 @@ impl Device {
     fn draw_access_point_page(&mut self) {
         let Some(ap) = &self.ap else { return };
         let s = self.shared();
+        let address = format!("http://{}/", s.ip);
         let info = AccessPointInfo {
+            // Neither value needs escaping: both use only letters and digits.
+            join: qr(&format!("WIFI:T:WPA;S:{};P:{};;", ap.ssid, ap.password)),
+            open: qr(&format!("{address}#{}", s.access.text().unwrap_or(""))),
             ssid: ap.ssid.clone(),
             password: ap.password.clone(),
-            address: format!("http://{}/", s.ip),
+            address,
             code: s.access.display().unwrap_or_default(),
             message: ap.message.clone(),
             closes_after_min: AP_IDLE_MINUTES,
-            ..Default::default()
         };
         drop(s);
         draw_access_point(&mut Canvas::new(&mut self.frame), &info);
@@ -280,6 +341,7 @@ impl Device {
 
     /// Draws the current page and refreshes the panel if the picture changed.
     fn show(&mut self) {
+        self.read_battery();
         if self.ap.is_some() {
             self.draw_access_point_page();
         } else if self.show_settings {
@@ -304,7 +366,7 @@ impl Device {
     }
 
     fn show_main_if_due(&mut self, changed: bool) {
-        let newly_stale = self.stale() && !self.drawn_stale;
+        let newly_stale = (self.stale() || self.calendar_stale()) && !self.drawn_stale;
         if !self.show_settings && (changed || !self.drawn_once || newly_stale) {
             self.show();
         }
@@ -328,16 +390,46 @@ impl Device {
         let mut weather = forecast.slot;
         weather.set("updated", updated).set("updated_day", updated_day).set("stale", false);
         let mut s = self.shared();
-        s.slots.set("weather", weather);
+        s.slots.set("weather", weather.clone());
         s.utc_offset = Some(forecast.utc_offset);
         drop(s);
         self.fetched_at = Some(Instant::now());
+        self.showing_kept = false;
+        self.kept_age = None;
+        self.zone = forecast.zone.clone();
+        let mut kept = Value::map();
+        kept.set("slot", weather).set("utc_offset", forecast.utc_offset);
+        match keep::save("weather", &kept, net::unix_time() as i64) {
+            Ok(true) => info!("keep: forecast saved"),
+            Ok(false) => {}
+            Err(e) => info!("keep: {e}"),
+        }
         Ok(())
+    }
+
+    /// After a failed update with nothing fetched since the restart: the
+    /// forecast kept in flash, marked out of date unless known to be recent.
+    fn use_kept_forecast(&mut self) {
+        if self.fetched_at.is_some() || self.showing_kept {
+            return;
+        }
+        let Some((kept, at)) = keep::load("weather") else { return };
+        let (Some(slot), Some(Value::Int(offset))) = (kept.get("slot"), kept.get("utc_offset")) else { return };
+        let now = net::unix_time() as i64;
+        let age = (at > 0 && now > CLOCK_SET_AFTER && now >= at).then(|| Duration::from_secs((now - at) as u64));
+        info!("keep: showing the kept forecast, {}", age.map_or("age unknown".into(), |a| format!("{} min old", a.as_secs() / 60)));
+        let mut s = self.shared();
+        s.slots.set("weather", slot.clone());
+        s.utc_offset = Some(*offset);
+        drop(s);
+        self.kept_age = age.map(|a| (Instant::now(), a));
+        self.showing_kept = true;
     }
 
     /// Joins the network, sets the clock and fetches the forecast; redraws the
     /// main page if that changed anything.
     fn update(&mut self) {
+        self.read_battery();
         if self.ap.is_some() {
             // Joining a network would end the access point.
             info!("update: waiting, the access point is on");
@@ -347,6 +439,11 @@ impl Device {
         let result = (|| -> Result<(), net::Error> {
             if self.config.ssid.is_empty() {
                 return Err("Wi-Fi not set".into());
+            }
+            // A build made with OT_TEST_OFFLINE set never goes online, to try
+            // what happens without a network.
+            if option_env!("OT_TEST_OFFLINE").is_some() {
+                return Err("offline (test build)".into());
             }
             let net = self.net.as_mut().ok_or("no Wi-Fi radio")?;
             if let Err(e) = net.join(&self.config.ssid, &self.config.password) {
@@ -358,17 +455,69 @@ impl Device {
             Ok(())
         })();
         self.note_network();
+        let connection_error = result.as_ref().err().map(|e| e.to_string());
         let result = result.and_then(|()| self.fetch_weather());
         let ok = result.is_ok();
+        if !ok {
+            self.use_kept_forecast();
+        }
         let text = match result {
             Ok(()) => "ok".to_string(),
             Err(e) => e.to_string(),
         };
         info!("update: {text}");
         self.shared().last_update = text;
+        let calendar_ok = self.update_calendar(connection_error);
         self.next_update = Instant::now() + if ok { UPDATE_EVERY } else { RETRY_EVERY };
         // The settings page is only redrawn when asked, not by the periodic update.
-        self.show_main_if_due(ok);
+        self.show_main_if_due(ok || calendar_ok);
+    }
+
+    /// Fetches the calendar into the private "cal" slot, or records why not.
+    /// Earlier events stay until they can be replaced; with none, the slot
+    /// carries the reason for the screen. The address is never logged or shown.
+    fn update_calendar(&mut self, connection_error: Option<String>) -> bool {
+        if self.config.calendar.is_empty() {
+            return false;
+        }
+        let result = (|| -> Result<Value, String> {
+            if let Some(error) = connection_error {
+                return Err(error);
+            }
+            // The forecast gives the time zone.
+            let utc_offset = self.shared().utc_offset.ok_or("waiting for the forecast, which gives the time zone")?;
+            let now_utc = net::unix_time() as i64;
+            let window = CalendarWindow { now_utc, utc_offset, zone: self.zone.clone(), days: 8 };
+            let mut reader = CalendarReader::new(window);
+            net::https_read(&self.config.calendar, CALENDAR_MAX_BYTES, |piece| reader.feed(piece))
+                .map_err(|e| e.to_string())?;
+            let mut calendar = reader.finish().ok_or("the answer is not a complete calendar file")?;
+            let (updated, _) = updated_strings(now_utc + utc_offset);
+            calendar.set("updated", updated).set("stale", false);
+            Ok(calendar)
+        })();
+        let ok = result.is_ok();
+        let fetched_before = self.calendar_fetched_at.is_some();
+        if ok {
+            self.calendar_fetched_at = Some(Instant::now());
+        }
+        let text = match &result {
+            Ok(_) => "ok".to_string(),
+            Err(error) => error.clone(),
+        };
+        info!("calendar: {text}");
+        let mut s = self.shared();
+        match result {
+            Ok(calendar) => s.slots.set("cal", calendar),
+            Err(error) if !fetched_before => {
+                let mut calendar = Value::map();
+                calendar.set("error", error);
+                s.slots.set("cal", calendar)
+            }
+            Err(_) => &mut s.slots,
+        };
+        s.last_calendar = text;
+        ok
     }
 
     // ------------------------------------------------------------ pages
@@ -448,6 +597,10 @@ impl Device {
     fn forget_data(&mut self) {
         self.shared().slots = Value::map();
         self.fetched_at = None;
+        self.calendar_fetched_at = None;
+        self.showing_kept = false;
+        self.kept_age = None;
+        keep::remove("weather"); // it was for the old settings
         self.drawn_once = false;
     }
 
@@ -478,12 +631,26 @@ impl Device {
         }
     }
 
+    /// `None` goes back to the device's own name only.
+    fn set_name(&mut self, name: Option<String>) {
+        self.config.name = name.clone().unwrap_or_default();
+        self.save();
+        println!("name: {}", name.as_deref().map_or("removed".into(), |n| format!("{n}.local, being checked")));
+        let mut s = self.shared();
+        s.name_state = if name.is_some() { "checking" } else { "not set" }.into();
+        s.chosen_name = name;
+        drop(s);
+        if self.show_settings {
+            self.show();
+        }
+    }
+
     /// `None` removes the calendar.
     fn set_calendar(&mut self, url: Option<String>) {
         let removed = url.is_none();
         self.config.calendar = url.unwrap_or_default();
         self.save();
-        self.shared().last_calendar = if removed { "not set" } else { "saved; the Rust firmware does not fetch it yet" }.into();
+        self.shared().last_calendar = if removed { "not set" } else { "not yet" }.into();
         println!("{}", if removed { "calendar: removed" } else { "calendar: saved" });
         self.forget_data(); // so nothing from an earlier calendar stays on the panel
         self.update();
@@ -540,6 +707,7 @@ impl Device {
             Change::Location { position, place } => self.set_location(position, &place),
             Change::Calendar(url) => self.set_calendar(url),
             Change::Wifi { ssid, password } => self.try_wifi(ssid, password),
+            Change::Name(name) => self.set_name(name),
         }
     }
 
@@ -564,7 +732,8 @@ impl Device {
         println!("calendar: {address}, {}", s.last_calendar);
         let heap = unsafe { esp_idf_svc::sys::esp_get_free_heap_size() };
         let psram = unsafe { esp_idf_svc::sys::heap_caps_get_free_size(esp_idf_svc::sys::MALLOC_CAP_SPIRAM) };
-        println!("free: {heap} heap, {psram} psram; battery not read yet");
+        let battery = s.battery.map_or("not read".into(), |v| format!("{v:.2} V, {} %", battery::percent(v)));
+        println!("free: {heap} heap, {psram} psram; battery {battery}");
     }
 
     fn run_command(&mut self, line: &str) {
@@ -616,6 +785,15 @@ impl Device {
                     println!("usage: calendar https://... (or webcal://...), or: calendar off");
                 }
             }
+            "name" => {
+                if rest.is_empty() || rest == "off" {
+                    self.set_name(None);
+                } else if let Some(name) = opentabula_core::settings::normalize_name(rest) {
+                    self.set_name(Some(name));
+                } else {
+                    println!("usage: name NAME (letters, digits, hyphens; not opentabula), or: name off");
+                }
+            }
             "fetch" => self.update(),
             "redraw" => self.show(),
             // Same as the middle button.
@@ -642,8 +820,8 @@ impl Device {
                 println!("wifi: forgotten");
             }
             _ => println!(
-                "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, fetch, redraw, \
-                 settings, ap, forget"
+                "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
+                 fetch, redraw, settings, ap, forget"
             ),
         }
     }
@@ -654,6 +832,9 @@ fn main() {
     esp_idf_svc::log::EspLogger::initialize_default();
     let mut console = console::Console::start();
     info!("opentabula: rust firmware starting");
+    if !keep::init() {
+        info!("keep: cannot open the kept data");
+    }
     if let Err(e) = store::init() {
         info!("store: {e}");
     }
@@ -673,6 +854,10 @@ fn main() {
         reset: PinDriver::output(pins.gpio38).expect("reset"),
         busy: PinDriver::input(pins.gpio4, Pull::Floating).expect("busy"),
     };
+    let battery = battery::Battery::new(peripherals.adc1, pins.gpio1, pins.gpio6);
+    if battery.is_none() {
+        info!("battery: cannot set up the reading");
+    }
     // Active low, with pull-ups on the board.
     let top = PinDriver::input(pins.gpio2, Pull::Floating).expect("button");
     let middle = PinDriver::input(pins.gpio3, Pull::Floating).expect("button");
@@ -696,6 +881,7 @@ fn main() {
         place: config.place.clone(),
         last_update: "not yet".into(),
         stale: false,
+        calendar_stale: false,
         script: "not run".into(),
         page: "weather",
         started: Instant::now(),
@@ -704,21 +890,22 @@ fn main() {
         access_point: false,
         ap_used_at: Instant::now(),
         calendar_set: !config.calendar.is_empty(),
-        last_calendar: if config.calendar.is_empty() { "not set" } else { "saved; the Rust firmware does not fetch it yet" }
+        last_calendar: if config.calendar.is_empty() { "not set" } else { "not yet" }
             .into(),
         wifi_change: None,
         utc_offset: None,
         hostname: hostname.clone(),
         peers: Vec::new(),
+        battery: None,
+        chosen_name: (!config.name.is_empty()).then(|| config.name.clone()),
+        name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
     // The server listens on whichever network is up: joined, or its own.
     let _server = if net.is_some() { web::start(shared.clone()).map_err(|e| info!("web: {e}")).ok() } else { None };
     if net.is_some() {
-        let names = mdns::Names {
-            hosts: vec![hostname.clone(), SHARED_NAME.into()],
-            instance: format!("OpenTabula {suffix}"),
-        };
+        let names =
+            mdns::Names { own: hostname.clone(), shared: SHARED_NAME.into(), instance: format!("OpenTabula {suffix}") };
         if let Err(e) = mdns::start(shared.clone(), names) {
             info!("mdns: cannot start: {e}");
         }
@@ -730,6 +917,11 @@ fn main() {
         panel,
         frame: vec![0xFF; FRAME_BYTES],
         fetched_at: None,
+        showing_kept: false,
+        kept_age: None,
+        battery,
+        zone: String::new(),
+        calendar_fetched_at: None,
         drawn_stale: false,
         drawn_once: false,
         show_settings: false,

@@ -36,6 +36,16 @@
       <p class="result" role="status"></p>
     </fieldset>
   </form>
+  <form data-path="/settings/name" id="name-form" hidden>
+    <fieldset><legend>Device name</legend>
+      <p>Lets you open this page as <code>http://NAME.local/</code>. Its own name keeps working too.
+        Leave blank to remove.</p>
+      <label>Name <input name="name" maxlength="63" autocomplete="off" autocapitalize="none" spellcheck="false"
+        placeholder="for example kitchen"></label>
+      <button>Save name</button>
+      <p class="result" role="status"></p>
+    </fieldset>
+  </form>
   <form data-path="/settings/wifi">
     <fieldset><legend>Wi-Fi</legend>
       <p>This page is not encrypted: others on your current network could read what you send.</p>
@@ -56,7 +66,11 @@
   <a href="/slots.json">slots.json</a> | <a href="/api.md">api.md</a></p>
 <script>
   const ROWS = [
-    ["Page", s => s.page], ["IP address", s => s.ip], ["Name", s => s.hostname + ".local"],
+    ["Page", s => s.page], ["IP address", s => s.ip], ["Name", s => {
+      const own = s.hostname + ".local";
+      if (!s.name) return own;
+      return s.name_state === "ok" ? `${s.name}.local, ${own}` : `${own} (${s.name}.local: ${s.name_state})`;
+    }],
     ["Wi-Fi", s => s.access_point ? "own access point" : `${s.ssid} (${s.rssi} dBm)`], ["Location", s => s.place],
     ["Last update", s => s.last_update], ["Script", s => s.script],
     ["Battery", s => s.battery_percent === null ? "unknown" : `${s.battery_percent}% (${s.battery_volts.toFixed(2)} V)`],
@@ -103,6 +117,8 @@
       const open = status.page === "settings";
       document.getElementById("settings").hidden = !open;
       document.getElementById("closed").hidden = open;
+      // Only firmware that has the setting reports name_state.
+      document.getElementById("name-form").hidden = !("name_state" in status);
       document.querySelector("[name=place]").placeholder = status.place;
       document.getElementById("status").replaceChildren(...ROWS.map(([label, value]) => {
         const row = document.createElement("tr");

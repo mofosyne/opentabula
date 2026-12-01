@@ -217,3 +217,15 @@ fn long_labels_are_cut_to_fit() {
     assert_eq!(peers.len(), 1);
     assert_eq!(peers[0].instance, "é".repeat(31), "63 bytes at most, on a character boundary");
 }
+
+#[test]
+fn probing_finds_who_answers_to_a_name() {
+    use opentabula_core::mdns::{probe, read_addresses};
+    let question = probe("OpenTabula.local");
+    let reply = answer(&question, PORT, &device()).expect("the device answers a probe for its name");
+    assert!(reply.unicast, "a probe asks for a direct answer");
+    assert_eq!(read_addresses(&reply.packet, "opentabula.local"), vec![[192, 168, 1, 50]]);
+    assert!(read_addresses(&reply.packet, "kitchen.local").is_empty());
+    assert_eq!(answer(&probe("kitchen.local"), PORT, &device()), None);
+    assert!(read_addresses(&question, "opentabula.local").is_empty(), "a query is not an answer");
+}

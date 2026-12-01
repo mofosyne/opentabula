@@ -513,3 +513,29 @@ fn peers_in(records: &[Record], service: &Name) -> Vec<Peer> {
     }
     peers
 }
+
+// ---------------------------------------------------------------- name checks
+
+/// Asks whether anything already answers to `host` ("kitchen.local"), asking
+/// for a direct reply (RFC 6762 section 8.1, simplified: no authority section).
+pub fn probe(host: &str) -> Vec<u8> {
+    let mut w = Writer(Vec::new());
+    w.header(0, 0, [1, 0, 0, 0]);
+    w.name(&name(host));
+    w.u16(TYPE_ANY);
+    w.u16(CLASS_IN | UNICAST_RESPONSE);
+    w.0
+}
+
+/// The IPv4 addresses a response gives for `host`.
+pub fn read_addresses(packet: &[u8], host: &str) -> Vec<[u8; 4]> {
+    let host = name(host);
+    read_records(packet)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|r| match r.data {
+            Data::A(ip) if same(&r.name, &host) && r.ttl > 0 => Some(ip),
+            _ => None,
+        })
+        .collect()
+}

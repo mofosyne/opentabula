@@ -92,8 +92,11 @@ the Lua host and emulator that exist today.
 On the board since 2026-12-01 ([../rust/firmware](../rust/firmware/README.md)):
 Wi-Fi, forecast, Lua layout through the new C host in `rust/script`, panel, web
 page and API, settings with the access code, access point, USB console, its
-own mDNS (names, service advertisement, a list of other devices). Left:
-calendar, battery, QR codes.
+own mDNS (names, service advertisement, a list of other devices), QR codes
+(`rust/core/src/qr.rs`), battery reading, calendar fetch into the private slot,
+a chosen device name, the forecast kept in flash. Left before it replaces the
+C++ firmware on the board: trying the buttons and a phone on the access point,
+and the website installing it.
 
 
 Port from the C++ firmware: panel, buttons, Wi-Fi, access point, `.local` name,
@@ -176,7 +179,10 @@ and preview (phase 7) can live there too.
 
 
 Deep sleep and battery life, over-the-air updates (needed for security fixes),
-request size limits, the 16 MB partition table.
+request size limits. The 16 MB partition table is set (2026-12-01,
+`rust/firmware/partitions.csv`): two 4 MB app slots for over-the-air updates,
+1 MB of NVS for kept data, about 6.9 MB of FAT for packages, the C++
+firmware's settings area unchanged.
 
 ## Risks
 

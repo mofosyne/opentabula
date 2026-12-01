@@ -14,6 +14,7 @@ pub mod mdns;
 pub mod pages;
 pub mod png;
 pub mod press;
+pub mod qr;
 pub mod settings;
 pub mod slots;
 pub mod text;

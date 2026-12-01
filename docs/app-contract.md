@@ -385,8 +385,13 @@ battery life when unused.
 Data sets survive deep sleep and reboots, so after a wake the host can redraw
 without Wi-Fi.
 
-- **Where:** in flash, in a wear-levelled store (NVS or a small file system, to be
-  chosen with the partition table).
+- **Where:** in flash, in NVS in its own 1 MB `keep` partition (chosen
+  2026-12-01; layout in `rust/firmware/partitions.csv`). NVS is part of ESP-IDF,
+  survives a power cut mid-write, spreads wear and writes each key in one step;
+  one data set is one key. Packages go in a separate FAT partition: they are
+  checked against their hash when loaded and fetched again if damaged, so a
+  file system's weaker power-cut safety is enough there. Built so far: the
+  weather data set is kept and drawn after a restart without Wi-Fi.
 - **When written:** at the end of a fetch run that succeeded, or a push that was
   accepted, and only for values whose contents changed. A fetch that brings the
   same data writes nothing. Nothing is written by widgets, and nothing on a timer.
@@ -725,6 +730,5 @@ in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5)
 - Should packages be signed as well as hashed?
 - Over-the-air firmware updates: from where, and signed by whom?
 - Which sensor chip, if any, does the `room` connector support first?
-- NVS or a small file system for kept data?
 - Should a push be able to wake a mains-powered device's screen at once, or wait
   for the next draw?

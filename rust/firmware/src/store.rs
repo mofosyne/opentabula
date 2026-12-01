@@ -15,6 +15,8 @@ pub struct Config {
     pub longitude: f64,
     /// A secret address: never printed or served. Empty when not set.
     pub calendar: String,
+    /// The device's chosen name, without ".local". Empty when not set.
+    pub name: String,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -68,6 +70,7 @@ pub fn load() -> Config {
         latitude: number(c"lat").unwrap_or(-37.81),
         longitude: number(c"lon").unwrap_or(144.96),
         calendar: get(c"cal").unwrap_or_default(),
+        name: get(c"name").unwrap_or_default(),
     }
 }
 
@@ -88,5 +91,6 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     number(c"lat", config.latitude)?;
     number(c"lon", config.longitude)?;
     text(c"cal", &config.calendar)?;
+    text(c"name", &config.name)?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

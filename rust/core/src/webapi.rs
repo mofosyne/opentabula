@@ -12,6 +12,7 @@ pub enum Endpoint {
     Location,
     Wifi,
     Calendar,
+    Name,
 }
 
 pub struct Route {
@@ -22,7 +23,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 9] = [
+pub const ROUTES: [Route; 10] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -85,6 +86,13 @@ pub const ROUTES: [Route; 9] = [
         path: "/settings/calendar",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned.",
+    },
+    Route {
+        endpoint: Endpoint::Name,
+        post: true,
+        path: "/settings/name",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Field `name`: the device's chosen name, so it also answers to `<name>.local` (1 to 63 letters, digits and hyphens; not `opentabula`). Empty removes it. Its own `opentabula-XXXX.local` always answers too. `status.json` says whether the name is in use: `name_state`.",
     },
 ];
 

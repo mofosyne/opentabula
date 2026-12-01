@@ -16,8 +16,23 @@ one until this one matches it.
 - Settings page with a one-time access code; changes from the web need it.
 - The device's own access point. It closes after 10 minutes unused, and the
   device then rejoins its network.
-- The USB console, with the C++ firmware's commands: `status`, `wifi`,
-  `location`, `calendar`, `fetch`, `redraw`, `settings`, `ap`, `forget`.
+- The USB console, with the C++ firmware's commands (`status`, `wifi`,
+  `location`, `calendar`, `fetch`, `redraw`, `settings`, `ap`, `forget`) and
+  `name`.
+- QR codes on the settings and access point pages, from the encoder in
+  `rust/core/src/qr.rs` (ESP-IDF 5.5 no longer ships its `qrcode` component).
+- Battery voltage and a rough percentage on the settings page, in
+  `status.json` and for layouts.
+- The calendar: fetched after the forecast (which gives the time zone) into
+  the private `cal` slot, read in pieces up to 8 MB. The address is never
+  logged or shown; with one set, the screen and slots need the access code.
+  No layout draws the calendar yet (phase 3).
+- A chosen name (settings page form, `name` on the console): the device also
+  answers to `NAME.local`, after checking that nothing else on the network
+  does; `status.json` gives `name_state`.
+- The forecast kept in flash ([Flash layout](#flash-layout)): after a restart
+  without Wi-Fi the screen shows it, marked out of date unless the clock says
+  it is under 2 hours old.
 - Its own mDNS, written in `rust/core/src/mdns.rs` because ESP-IDF 5.5 no
   longer ships the `mdns` component:
   - Answers to `opentabula-XXXX.local` (the end of its hardware address) and
@@ -27,8 +42,8 @@ one until this one matches it.
     place and firmware version as notes.
   - Looks for other OpenTabula devices every minute; `/devices.json` and the
     web page list them, and one drops off 3 minutes after it was last heard.
-  - Not done: checking a name is free first, goodbye packets, known-answer
-    suppression.
+  - Checks a chosen name is free first; the device's own names are not
+    checked. Not done: goodbye packets, known-answer suppression.
 
 **Buttons:**
 - Middle: open or close the settings page. Hold it: access point.
@@ -53,13 +68,22 @@ one until this one matches it.
 - Changing Wi-Fi from the web.
 - The buttons.
 
+**Also tried on the board (2026-12-01):**
+- The new partition table: settings carried over from the C++ firmware.
+- The forecast kept and drawn again offline (a build made with
+  `OT_TEST_OFFLINE=1`, which never goes online).
+- Battery: 4.15 V on USB power.
+- A chosen name resolved from Linux; a name another machine had claimed
+  (`avahi-publish -a`) refused as in use.
+- The calendar: a public holiday calendar fetched and parsed in about 7 s; an
+  unreachable address recorded as an error, with the screen still drawn; the
+  slots needed the code while a calendar was set.
+- QR codes: drawn in the emulator (`opentabula-emu render ... --settings`) and
+  decoded there with OpenCV. Not yet scanned from the panel with a phone.
+
 **Not yet:**
-- Fetching the calendar. The address can be set and is kept private, but
-  nothing fetches it yet.
-- QR codes. ESP-IDF 5.5 no longer ships the `qrcode` component, so the pages
-  leave them out.
-- Battery reading.
 - Deep sleep.
+- Turning server mode and page apps on (phase 6b).
 
 Settings use the C++ firmware's keys and formats, so switching between the two
 firmwares keeps them.
@@ -67,16 +91,30 @@ firmwares keeps them.
 ## Build and flash
 
 Needs the setup in [../../rust-trial](../../rust-trial/README.md) (Rust for
-Xtensa, PlatformIO's ESP-IDF). Only the application is written, so the
-bootloader, partition table and saved settings stay.
+Xtensa, PlatformIO's ESP-IDF).
 
 ```bash
-. ../../rust-trial/env.sh && cargo build --release
-esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB -o target/opentabula.bin target/xtensa-esp32s3-espidf/release/opentabula
-esptool.py --chip esp32s3 --port /dev/ttyACM0 write_flash 0x10000 target/opentabula.bin
+./flash.sh full   # once, coming from the C++ firmware: bootloader, partition table, app
+./flash.sh        # after that: the app only; settings and kept data stay
 ```
 
 Back to the C++ firmware: `pio run -d ../../firmware -e opentabula -t upload`.
+That writes its own partition table; the settings stay, kept data is lost.
+
+## Flash layout
+
+`partitions.csv`, 16 MB (the C++ firmware's table used only 8 MB):
+
+| Partition | Size | Holds |
+|---|---|---|
+| `nvs` | 20 KB | Settings, at the C++ firmware's place and format |
+| `otadata`, `app0`, `app1` | 4 MB each app | Two app slots, for over-the-air updates later |
+| `coredump` | 64 KB | Reserved for crash dumps |
+| `keep` | 1 MB | Kept data sets (NVS): survives power cuts mid-write, spreads wear, one key per data set, written only when it changes |
+| `packages` | about 6.9 MB | Packages later (FAT): checked against their hash when loaded and fetched again if damaged |
+
+The table is built by `flash.sh` with ESP-IDF's `gen_esp32part.py`, not by the
+Rust build: the firmware reads it from flash.
 
 The layout host is tested on the PC:
 

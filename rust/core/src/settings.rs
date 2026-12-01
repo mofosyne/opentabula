@@ -84,6 +84,8 @@ pub struct Form {
     pub password: String,
     pub url: String,
     pub remove: String,
+    /// The device's chosen name, without ".local".
+    pub name: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -100,6 +102,8 @@ pub enum Change {
     },
     /// The https address, or `None` to remove it.
     Calendar(Option<String>),
+    /// The device's chosen name, or `None` to go back to its own name only.
+    Name(Option<String>),
 }
 
 /// An HTTP status and a sentence for the person.
@@ -146,6 +150,21 @@ pub fn normalize_calendar_url(url: &str) -> Option<String> {
         return None;
     }
     Some(url)
+}
+
+/// A chosen device name, tidied (lower case, no ".local"): 1 to 63 letters,
+/// digits and hyphens, not starting or ending with a hyphen. `opentabula` and
+/// `opentabula-...` belong to the device's own names. `None` if unusable.
+pub fn normalize_name(name: &str) -> Option<String> {
+    let name = name.trim_matches(' ').to_ascii_lowercase();
+    let name = name.strip_suffix(".local").unwrap_or(&name);
+    let ok = (1..=63).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name != "opentabula"
+        && !name.starts_with("opentabula-");
+    ok.then(|| name.to_string())
 }
 
 fn check_code(access: &mut AccessCode, code: &str) -> Result<(), Reply> {
@@ -247,6 +266,23 @@ pub fn accept_change(
             let url = normalize_calendar_url(&form.url)
                 .ok_or(reply(400, "Paste the calendar's address. It starts with https:// or webcal://."))?;
             Ok((Change::Calendar(Some(url)), reply(202, "Saved. Loading the calendar.")))
+        }
+        Endpoint::Name => {
+            if form.name.trim_matches(' ').is_empty() {
+                return Ok((Change::Name(None), reply(202, "Name removed. The device answers to its own name.")));
+            }
+            let name = normalize_name(&form.name).ok_or(reply(
+                400,
+                "Use 1 to 63 letters, digits and hyphens, not starting or ending with a hyphen, and not \
+                 \"opentabula\".",
+            ))?;
+            Ok((
+                Change::Name(Some(name)),
+                reply(
+                    202,
+                    "Saved. The device first checks that nothing else on the network uses the name; see the status.",
+                ),
+            ))
         }
         _ => Err(reply(404, "No such setting.")),
     }
