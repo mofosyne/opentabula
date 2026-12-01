@@ -18,6 +18,17 @@ one until this one matches it.
   device then rejoins its network.
 - The USB console, with the C++ firmware's commands: `status`, `wifi`,
   `location`, `calendar`, `fetch`, `redraw`, `settings`, `ap`, `forget`.
+- Its own mDNS, written in `rust/core/src/mdns.rs` because ESP-IDF 5.5 no
+  longer ships the `mdns` component:
+  - Answers to `opentabula-XXXX.local` (the end of its hardware address) and
+    `opentabula.local`. With several devices, use the first: any of them may
+    answer the second.
+  - Advertises its web page as `_http._tcp` and `_opentabula._tcp`, with the
+    place and firmware version as notes.
+  - Looks for other OpenTabula devices every minute; `/devices.json` and the
+    web page list them, and one drops off 3 minutes after it was last heard.
+  - Not done: checking a name is free first, goodbye packets, known-answer
+    suppression.
 
 **Buttons:**
 - Middle: open or close the settings page. Hold it: access point.
@@ -30,6 +41,11 @@ one until this one matches it.
 - The web page, status and API.
 - Refusals: changes with the settings page closed (403) or a wrong code (401).
 - The web copy of the settings page, with the code hidden.
+- mDNS: both names resolve and answer `ping` from Linux (Avahi);
+  `avahi-browse` lists both services; a second device faked with
+  `avahi-publish` appears in `/devices.json` and on the web page. Opening and
+  closing the access point moves the responder there and back, without the
+  crash the C++ firmware's mDNS had.
 
 **Not yet tried:**
 - A change with the right code.
@@ -40,9 +56,8 @@ one until this one matches it.
 **Not yet:**
 - Fetching the calendar. The address can be set and is kept private, but
   nothing fetches it yet.
-- The `.local` name and QR codes. ESP-IDF 5.5 no longer ships the `mdns` and
-  `qrcode` components, so the pages leave the QR codes out. The settings page
-  still prints the `.local` address, which does not answer yet.
+- QR codes. ESP-IDF 5.5 no longer ships the `qrcode` component, so the pages
+  leave them out.
 - Battery reading.
 - Deep sleep.
 

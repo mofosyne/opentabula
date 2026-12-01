@@ -8,6 +8,7 @@ pub enum Endpoint {
     Status,
     SlotData,
     Api,
+    Devices,
     Location,
     Wifi,
     Calendar,
@@ -21,7 +22,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 8] = [
+pub const ROUTES: [Route; 9] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -56,6 +57,13 @@ pub const ROUTES: [Route; 8] = [
         path: "/api.md",
         content_type: "text/markdown; charset=utf-8",
         doc: "This document.",
+    },
+    Route {
+        endpoint: Endpoint::Devices,
+        post: false,
+        path: "/devices.json",
+        content_type: "application/json",
+        doc: "Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard.",
     },
     Route {
         endpoint: Endpoint::Location,

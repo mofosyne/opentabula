@@ -12,6 +12,7 @@ use opentabula_core::canvas::{Canvas, FRAME_BYTES};
 use opentabula_core::json::to_json;
 use opentabula_core::pages::{hide_access_point_secrets, hide_settings_secrets};
 use opentabula_core::png::encode_png;
+use opentabula_core::slots::Value;
 use opentabula_core::settings::{accept_change, allow_reading, Form, Reply};
 use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 
@@ -145,6 +146,30 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form) -
     reply
 }
 
+/// The other devices heard recently, nearest name first.
+fn devices(shared: &Shared) -> Value {
+    let mut peers: Vec<_> =
+        shared.peers.iter().filter(|(_, seen)| seen.elapsed() < crate::mdns::FORGET_AFTER).map(|(p, _)| p).collect();
+    peers.sort_by(|a, b| a.instance.cmp(&b.instance));
+    let list = peers
+        .into_iter()
+        .map(|peer| {
+            let ip = peer.ip.map(|[a, b, c, d]| format!("{a}.{b}.{c}.{d}"));
+            let at = ip.clone().unwrap_or_else(|| peer.host.clone());
+            let url = if peer.port == 80 { format!("http://{at}/") } else { format!("http://{at}:{}/", peer.port) };
+            let mut device = Value::map();
+            device
+                .set("name", peer.instance.as_str())
+                .set("host", peer.host.as_str())
+                .set("ip", ip)
+                .set("place", peer.note("place").unwrap_or(""))
+                .set("url", url);
+            device
+        })
+        .collect::<Vec<_>>();
+    Value::from(list)
+}
+
 fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
     let code = request.header(CODE_HEADER).unwrap_or("").to_string();
     match route.endpoint {
@@ -171,6 +196,10 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                     refuse(request, refusal)
                 }
             }
+        }
+        Endpoint::Devices => {
+            let json = to_json(&devices(&shared.lock().unwrap()));
+            reply(request, 200, route.content_type, json.as_bytes())
         }
         Endpoint::Api => {
             let doc = api_document(&opentabula_script::api_markdown());

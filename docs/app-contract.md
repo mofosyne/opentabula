@@ -1,4 +1,4 @@
-# App contract (draft 9)
+# App contract (draft 10)
 
 **Status: a proposal, mostly not built.** Matches [plan.md](plan.md): Lua
 only on the device, built-in Rust modules, widgets on a grid. Draft 8 (phase 0)
@@ -6,7 +6,9 @@ lined draft 7 up with what the Lua host and emulator already do; see
 [What exists today](#what-exists-today). Draft 9 (2026-12-01) replaces slots,
 results and stores with one idea, [sources and their data
 sets](#sources-widgets-and-data), adds pushing data, keeping it in flash, and
-page apps.
+page apps. Draft 10 (2026-12-01): [one page app per
+device](#one-page-app-per-device), named by the device's chosen `.local` name,
+backed up by export and import, readable by overview displays.
 Limits are starting guesses. Draft 6,
 with WebAssembly modules and server apps, is in the git history.
 
@@ -40,6 +42,9 @@ so nothing here depends on pointers or memory layout.
 | 10 | **Data sets are kept in flash**, written only when they change | The screen can be redrawn after deep sleep or a reboot without Wi-Fi; few writes spare the flash and the battery |
 | 11 | **Data can be pushed** to a source while the device is awake, with that source's key | Inventory lists, room status and other data a system of yours already has; nothing to poll |
 | 12 | **A source may serve pages** from the device (a page app), on mains power only | A meeting room display that takes its own bookings, with no other system; still writes only its own data set |
+| 13 | **One page app per device**; the device's chosen `.local` name opens it | A meeting room has one calendar and a shed one inventory; one device, one data set, one name keeps everything simple |
+| 14 | **Export and import are the only backup**; the data is also served as a read-only local feed (iCal, CSV, JSON) for overview displays and phones | Data sovereignty without a server: shared spaces rarely have room for one |
+| 15 | **Server mode is off until switched on and confirmed on the device**, stays on across restarts, adds a removable page widget with a QR code to the scene (a small mark stays if it is removed), and turns off on battery | Serving changes power use and who can write to the device; it should never start as a side effect |
 
 ## Words
 
@@ -224,7 +229,8 @@ not told why. Any button wakes the board.
 
 | Address | Shows | Needs the code |
 |---|---|---|
-| `http://opentabula.local/` | Device name, current screen unless private | No |
+| `http://opentabula-XXXX.local/` | Device name, current screen unless private. Also `opentabula.local`, which any device may answer when there are several | No |
+| `http://<name>.local/` | The device's chosen name: its page app, or its own page if it has none | That app's code, if set |
 | `/admin` | Status, settings, packages, sources, scene editor, and all stored data | **Yes** |
 | `/admin/data.json` | The same data for programs and LLMs | **Yes** |
 | `POST /data/<source>` | Replaces values in a push source's data set | That source's key |
@@ -241,8 +247,11 @@ form.
 - A setting may start from a shared value that is not private; that counts as
   reading it.
 - A `secret` is given to its source but never shown again on the page or in logs.
-- A `site` is an `https://` address you choose; its host is added to what that
-  source may contact, after you approve it on the device.
+- A `site` is an address you choose; its host is added to what that source may
+  contact, after you approve it on the device. It is `https://`, or, for an
+  address on your local network, `http://` too: for example your Home Assistant
+  at `http://homeassistant.local:8123`, or another OpenTabula device. The
+  settings form can offer the devices found over mDNS to pick from.
 
 ## Capabilities
 
@@ -261,11 +270,22 @@ asking for one the firmware lacks is refused, with its name.
 | `random/1` | Fetch | `random(bytes)` | |
 | `schedule/1` | Fetch | `fetch_after(seconds)` | The shortest interval |
 | `status/1` | Fetch, draw | `ctx.battery()`: percent, volts, or nil; `ctx.chip_temp()`: the chip's temperature in °C, or nil; `ctx.signal()` (fetch) | In a fetch run: sends battery level, chip temperature and signal |
-| `http/1` | Fetch | `http.get(url, headers)` → status, body | The hosts |
+| `http/1` | Fetch | `http.get(url, headers)` → status, body | The hosts; a warning when they include both a local address and an internet one |
 
-- **`http/1`:** HTTPS only, only the listed hosts and `site` settings, no
-  redirects to other hosts, no local network addresses, response size limited.
-  The host does the encryption and checks certificates.
+- **`http/1`:** only the listed hosts and `site` settings, no redirects to other
+  hosts, response size limited. The host does the encryption and checks
+  certificates.
+  - **Internet addresses:** HTTPS only. A manifest may list them.
+  - **Local network addresses** (private, link-local and loopback ranges, and
+    `.local` names): only as a `site` you typed or picked yourself, never from
+    the manifest, so a package cannot aim at your router on its own. Plain
+    HTTP is allowed for these, since home servers such as Home Assistant
+    usually have no certificate. The check is made on the address a name
+    resolves to, every time, so a public name that resolves to a local
+    address is refused unless you entered it.
+  - **Both at once:** a package that reaches a local address and an internet
+    one could carry data from one to the other, so approval warns about that
+    combination. A Home Assistant app normally needs only the local one.
 - **Errors:** a bad argument raises a Lua error with a message; an absent data
   set or value is `nil`.
 - **Data:** `slot`, `data.get` and `ctx.shared` return fresh Lua values each
@@ -419,13 +439,55 @@ Content-Type: application/json
 ## Page apps
 
 A source can serve its own pages from the device, so an app needs no other
-system: a meeting room display that takes bookings, a shared shopping list, a
-sign-up sheet. Draft 6 had server apps on their own ports; this is the part kept.
+system: a sticky note people leave from their phone, a meeting room display that
+takes bookings, a shared shopping list, a sign-up sheet. Draft 6 had server apps on their own ports; this is the part kept.
+
+Why not just use a calendar provider: that works, through the iCal connector,
+but puts the group's data with that provider. Page apps are for groups that want
+their data on their own premises and have no server, and no room for one.
+
+They are for everyday, non-critical things: a sticky note on the fridge, a room
+booking, what is left in the shed. Nothing here is built for data anyone
+depends on; the docs and the admin page say so.
 
 ```
 phone ──HTTP──> /apps/s3/ ──> request run handle(req) ──> its data set ──> widgets
                               (no network, no private data)
 ```
+
+A page app is a package like any other: a source that takes requests, and
+usually a widget that draws what they write. A sticky note:
+
+```json
+{
+  "kind": "widget",
+  "id": "sticky-note",
+  "name": "Sticky note",
+  "version": "1.0.0",
+  "source": {
+    "pages": "pages.lua",
+    "provides": "note/1",
+    "requires": ["core/1", "data/1"],
+    "settings": [{ "key": "code", "label": "Code to leave a note", "type": "secret" }]
+  },
+  "widget": {
+    "entry": "draw.lua",
+    "sizes": [[2, 1], [2, 2], [4, 4]],
+    "inputs": [{ "name": "note", "accepts": "note/1" }],
+    "requires": ["core/1", "draw/1", "slots/1"],
+    "modules": ["text/1"]
+  }
+}
+```
+
+- `pages` names the file defining `handle(req)`; a source may also have an
+  `entry` for a fetch run.
+- The widget goes into a scene like any other: full screen on a door, or a
+  corner of the fridge display next to the weather.
+- A widget accepts a kind of data, not a particular source, so the same widget
+  draws the device's own data set on that device, or another device's local
+  feed on an overview display (a fetch source with a local `site`, providing the
+  same kind).
 
 - **Request runs:** `handle(req)` gets the method, path below `/apps/<source>/`,
   query and form fields (or a JSON body), reads and writes its own data set
@@ -437,9 +499,9 @@ phone ──HTTP──> /apps/s3/ ──> request run handle(req) ──> its da
 - **The same valve:** it is a source like any other: it writes only its own data
   set, and widgets draw it. A source may have both a fetch run and a request run,
   for example bookings taken locally plus a room calendar fetched from a server.
-- **Mains power only:** the device must stay awake on Wi-Fi to answer. While a
-  page app is enabled the host keeps Wi-Fi on and does not deep sleep; on battery
-  the admin page says so and the pages are off.
+- **Server mode, switched on deliberately:** installing and approving a page
+  app does not start serving it. Until server mode is on, its widget draws the
+  data it has and nobody can add to it. See [Server mode](#server-mode).
 - **Who may use it:** open to anyone on the network, or with an access code for
   that source, set on the admin page. Plain HTTP, as with every page here.
 - **Pages are contained:** served only under `/apps/<source>/`, never at `/admin`.
@@ -453,6 +515,94 @@ phone ──HTTP──> /apps/s3/ ──> request run handle(req) ──> its da
 - **Buttons** stay with the host: a booking is made from a phone, not by
   pressing a button on the display.
 - Data written by requests is not private unless you mark the source private.
+
+### Server mode
+
+Serving a page app changes how the device behaves: it stays awake, needs mains
+power and takes input from anyone on the network. So it is a switch of its own.
+
+- **Off by default.** Turned on from the device's settings and confirmed on the
+  device by holding the top button, as for new code. A request from the
+  network alone cannot turn it on.
+- **Stays on** across restarts and power cuts, until turned off.
+- **Shown on the screen:** turning server mode on adds the host's built-in
+  **page widget** to the scene, in the smallest free cell: a QR code to the
+  app's page and its name and address in text, so people can scan it to leave
+  a note or book the room. It can be moved or removed like any widget. The QR
+  code uses the address, not the `.local` name, which many Android phones
+  cannot open. Until the `qr` module exists (phase 2) it shows the address
+  only.
+- **A mark that stays:** with the page widget removed, the host still draws a
+  small mark in a corner, so it is always visible that the device takes input.
+- **Mains power only:** while on, the host keeps Wi-Fi on and does not deep
+  sleep. If the device finds it is on battery, it turns server mode off and
+  the screen and admin page say why. How it detects unplugging (a USB power
+  signal, or the battery voltage falling below the 4.19 V seen on USB) is to
+  be checked on the board.
+- **Turning it off** needs no confirmation: the settings page, the admin page
+  with the code, or the USB console.
+
+### One page app per device
+
+A device runs at most one page app. A meeting room has one calendar and a shed
+one inventory, so the device on that door is the app, holds its data and draws
+it. Nothing is synced between devices.
+
+- **Simpler throughout:** requests are either the device's own pages or the one
+  app's; the app's name is the device's name; there is one data set to export.
+- **Power:** a device with a page app is on mains and stays awake. Any other
+  device may sleep on battery.
+- **More than one app** means more than one device.
+
+### Backup: export and import only
+
+The data lives in the device's flash ([Keeping data](#keeping-data)), and there
+is no other copy. The admin page exports it as one file: the standard format
+where the app has one (iCalendar for bookings, CSV for lists) and JSON always.
+Importing that file on another device lets it take over. Nothing exports
+automatically; the admin page shows when the last export was made.
+
+### Overview displays
+
+Other devices may read a page app's data, for example a lobby display showing
+every room.
+
+- **Local feeds:** the data is served read-only on the local network at
+  `/apps/<source>/feed.json`, and `feed.ics` or `feed.csv` where the app
+  provides one. Phones and laptops can subscribe to the iCal feed in their own
+  calendar app; the data never leaves the building. The app's access code, if
+  set, applies to the feeds too.
+- **Reading them:** an overview display reads each room's feed with `http/1`,
+  the rooms given as local `site` settings, picked from the devices found over
+  mDNS (`_opentabula._tcp`; `/devices.json` lists what was found). Overview
+  displays can run on battery: they wake, read, draw and sleep.
+- **Reaching it from outside** is a VPN to the local network, for example
+  WireGuard on the space's router. A tunnel or relay service would put a third
+  party back in the middle.
+
+### Its name
+
+The device's chosen name is the app's name, so people open
+`http://meetingroom.local/` for the room's page.
+
+- **Setting it:** on the settings page, the USB console, or from the
+  manifest's `name = "meetingroom"` as a suggestion shown at approval. The
+  device's own `opentabula-XXXX.local` always answers too, so a mistake cannot
+  make it unreachable.
+- **What a request by name gets:** with a page app, the app's pages, under its
+  policy; `/admin` and the device's settings answer only to
+  `opentabula-XXXX.local` and the address. Without a page app, the device's own
+  page.
+- **Allowed names:** 1 to 63 lowercase letters, digits and hyphens, not
+  starting or ending with a hyphen. `opentabula` and names starting with
+  `opentabula-` are refused.
+- **Clashes on the network:** before using a chosen name, the device asks
+  whether anything else answers to it (the probe in RFC 6762, section 8). If
+  something does, the name is not used and the settings page says so. Today's
+  mDNS skips this probe for `opentabula-XXXX`, where a clash is unlikely; chosen
+  names need it.
+- **Not everywhere:** many Android phones cannot open `.local` names, so
+  `page_url`, and any QR code drawn from it, uses the address.
 
 ## Runs and failures
 
@@ -566,6 +716,9 @@ in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5)
   `pcall`.
 
 ## Open questions
+
+- Should export also run on a schedule, and to where, without sending the data
+  to an outside service? Only on request for now.
 
 - Grid size: 4 × 4, or finer?
 - Which modules are in the default build?

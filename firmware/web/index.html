@@ -46,6 +46,10 @@
     </fieldset>
   </form>
 </div>
+<div id="others" hidden>
+  <h2>Other OpenTabula devices</h2>
+  <ul id="devices"></ul>
+</div>
 <h2>Status</h2>
 <table id="status"></table>
 <p><a href="/screen.png">screen.png</a> | <a href="/status.json">status.json</a> |
@@ -119,5 +123,24 @@
     setTimeout(refresh, 10000);
   }
   refresh();
+  // Found over mDNS by the device. Names come from the network: text only.
+  // Firmware without the list answers 404, and the section stays hidden.
+  async function findOthers() {
+    try {
+      const reply = await fetch("/devices.json", { signal: AbortSignal.timeout(8000) });
+      const devices = reply.ok ? await reply.json() : [];
+      document.getElementById("devices").replaceChildren(...devices.map(device => {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = /^http:\/\/[\w.:-]+\/$/.test(device.url) ? device.url : "#";
+        link.textContent = device.name;
+        item.append(link, device.place ? ` (${device.place}), ` : ", ", device.host);
+        return item;
+      }));
+      document.getElementById("others").hidden = devices.length === 0;
+    } catch (error) {}
+    setTimeout(findOthers, 30000);
+  }
+  findOthers();
 </script>
 </html>

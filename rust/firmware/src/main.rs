@@ -4,9 +4,12 @@
 //! through the Lua host, shows it on the panel and serves the screen, status and
 //! settings on the network. Set up over the settings page (middle button), the
 //! device's own access point (hold the middle button) or the USB console.
-//! Not yet: calendar, `.local` name, QR codes, battery, deep sleep.
+//! Answers to `opentabula-XXXX.local` and `opentabula.local` over mDNS, and
+//! lists the other OpenTabula devices it finds.
+//! Not yet: calendar, QR codes, battery, deep sleep.
 
 mod console;
+mod mdns;
 mod net;
 mod panel;
 mod store;
@@ -33,7 +36,8 @@ use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
 use opentabula_script::{run, Context, Limits};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
-const HOSTNAME: &str = "opentabula";
+/// The name every device answers to; each also has its own, `opentabula-XXXX`.
+const SHARED_NAME: &str = "opentabula";
 const FORECAST_DAYS: u32 = 5;
 const UPDATE_EVERY: Duration = Duration::from_secs(30 * 60);
 const RETRY_EVERY: Duration = Duration::from_secs(2 * 60);
@@ -81,6 +85,10 @@ pub struct Shared {
     pub wifi_change: Option<String>,
     /// The forecast place's offset from UTC, once there is a forecast.
     pub utc_offset: Option<i64>,
+    /// This device's own name, without ".local".
+    pub hostname: String,
+    /// Other OpenTabula devices, and when each was last heard.
+    pub peers: Vec<(opentabula_core::mdns::Peer, Instant)>,
 }
 
 impl Shared {
@@ -118,7 +126,7 @@ impl Shared {
             .set("firmware", "rust")
             .set("page", self.page)
             .set("screen_version", self.screen_version as i64)
-            .set("hostname", HOSTNAME)
+            .set("hostname", self.hostname.as_str())
             .set("access_point", self.access_point)
             .set("ip", self.ip.as_str())
             .set("ssid", self.ssid.as_str())
@@ -235,7 +243,7 @@ impl Device {
         let info = SettingsInfo {
             ssid: self.config.ssid.clone(),
             ip: s.ip.clone(),
-            hostname: HOSTNAME.into(),
+            hostname: s.hostname.clone(),
             rssi: s.rssi,
             place: self.config.place.clone(),
             last_update: s.last_update.clone(),
@@ -670,6 +678,12 @@ fn main() {
     let middle = PinDriver::input(pins.gpio3, Pull::Floating).expect("button");
     let bottom = PinDriver::input(pins.gpio5, Pull::Floating).expect("button");
 
+    // The end of the hardware address tells devices apart.
+    let mut mac = [0u8; 6];
+    unsafe { esp_idf_svc::sys::esp_read_mac(mac.as_mut_ptr(), esp_idf_svc::sys::esp_mac_type_t_ESP_MAC_WIFI_STA) };
+    let suffix = format!("{:02x}{:02x}", mac[4], mac[5]);
+    let hostname = format!("{SHARED_NAME}-{suffix}");
+
     let shared = Arc::new(Mutex::new(Shared {
         shown: vec![0xFF; FRAME_BYTES],
         secrets: Secrets::None,
@@ -694,10 +708,21 @@ fn main() {
             .into(),
         wifi_change: None,
         utc_offset: None,
+        hostname: hostname.clone(),
+        peers: Vec::new(),
     }));
-    let net = net::Net::new(peripherals.modem, HOSTNAME).map_err(|e| info!("wifi: {e}")).ok();
+    let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
     // The server listens on whichever network is up: joined, or its own.
     let _server = if net.is_some() { web::start(shared.clone()).map_err(|e| info!("web: {e}")).ok() } else { None };
+    if net.is_some() {
+        let names = mdns::Names {
+            hosts: vec![hostname.clone(), SHARED_NAME.into()],
+            instance: format!("OpenTabula {suffix}"),
+        };
+        if let Err(e) = mdns::start(shared.clone(), names) {
+            info!("mdns: cannot start: {e}");
+        }
+    }
     let mut device = Device {
         config,
         shared: shared.clone(),

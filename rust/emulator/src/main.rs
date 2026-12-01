@@ -405,6 +405,8 @@ fn serve(options: &Options) -> Result<bool, String> {
                 Err(e) => respond(&mut stream, "500 Internal Server Error", "text/plain", e.as_bytes()),
             },
             "/slots.json" => respond(&mut stream, "200 OK", "application/json", to_json(&slots).as_bytes()),
+            // The emulator is alone on its network.
+            "/devices.json" => respond(&mut stream, "200 OK", "application/json", b"[]"),
             "/api.md" => respond(&mut stream, "200 OK", "text/markdown; charset=utf-8", api_markdown().as_bytes()),
             _ => respond(&mut stream, "404 Not Found", "text/plain", b"not found"),
         }

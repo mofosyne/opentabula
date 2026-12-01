@@ -20,9 +20,11 @@ the board. Sizes and times are estimates.
 - **Widgets**: a scene is a layout of widgets on a grid; a widget is a package plus
   its settings.
 - **Privacy split** kept: networked runs never see what draw runs read.
-- **Not now**: WebAssembly, server apps on their own ports, Bluetooth. Pages served
-  by a source on mains power (page apps, for a self-contained meeting room display)
-  are proposed in the app contract, draft 9.
+- **Data sovereignty without a server**: a page app lets a plugged-in device hold
+  its own everyday data (a sticky note, a room's bookings) on the premises; one
+  page app per device, export and import as the only backup, a read-only local
+  feed for overview displays (app contract, draft 10, decisions 12 to 14).
+- **Not now**: WebAssembly, server apps on their own ports, Bluetooth.
 
 ## Where a protocol goes
 
@@ -68,7 +70,7 @@ Later candidates, none designed: MQTT, OpenDisplay, CalDAV, vCard.
 - **Data**: sources (built-in connectors, Lua fetches, pushes) fill data sets kept
   in flash; widgets draw the data sets you link them to, and write nothing. One
   source can feed several widgets and is fetched once. All of it can be inspected
-  on the admin page (app contract, draft 9).
+  on the admin page (app contract, draft 10).
 - **Failure**: a broken widget shows an error in its own box; the others draw.
 - **Privacy**: a scene counts as private if any widget on it reads private data
   (hides the web screen).
@@ -89,8 +91,9 @@ the Lua host and emulator that exist today.
 
 On the board since 2026-12-01 ([../rust/firmware](../rust/firmware/README.md)):
 Wi-Fi, forecast, Lua layout through the new C host in `rust/script`, panel, web
-page and API, settings with the access code, access point, USB console. Left:
-calendar, battery, `.local` name, QR codes.
+page and API, settings with the access code, access point, USB console, its
+own mDNS (names, service advertisement, a list of other devices). Left:
+calendar, battery, QR codes.
 
 
 Port from the C++ firmware: panel, buttons, Wi-Fi, access point, `.local` name,
@@ -140,6 +143,19 @@ editor.html`), a starting point for the device's page.
 `xml` module and a `feed` package; headlines widget. Measure the Lua feed parser on
 a large feed; move it to Rust if it is too slow.
 **Done when** a headlines widget updates hourly within the limits.
+
+### 6b. Page apps
+
+One page app per device: request runs (`handle(req)`), pages under
+`/apps/<source>/` with the content policy, the device's chosen `.local` name
+(with the name-clash probe), export and import on the admin page, read-only
+local feeds (`feed.json`, `feed.ics`) for overview displays, which reach the
+rooms as local `site` settings picked from the devices found over mDNS (done:
+discovery and `/devices.json`, 2026-12-01). First app: a sticky note left from
+a phone.
+**Done when** a note left from a phone shows on the device, a room booking app
+exports its bookings as iCal and imports them on a second device, and an
+overview display on battery shows two rooms.
 
 ### 7. Editor and preview
 

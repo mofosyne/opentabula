@@ -10,6 +10,7 @@ pub mod font;
 mod fonts_data;
 pub mod ical;
 pub mod json;
+pub mod mdns;
 pub mod pages;
 pub mod png;
 pub mod press;

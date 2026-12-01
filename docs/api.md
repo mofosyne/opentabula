@@ -11,6 +11,7 @@ Reading is open to anyone on the same network, except what is marked private bel
 | `/status.json` | Network, battery, last update and script result. `screen_version` changes when the screen does. |
 | `/slots.json` | Every slot with its current value, as `slot(name)` returns it. `{}` when there is no data. With a calendar set, needs the code in `X-Code`. |
 | `/api.md` | This document. |
+| `/devices.json` | Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard. |
 
 ## Changing settings
 

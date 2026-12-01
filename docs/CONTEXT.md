@@ -18,11 +18,56 @@ A self-contained, open-standards e-paper firmware for the Seeed TRMNL 7.5" (OG) 
 ### Principles (updated 2026-12-01)
 
 - **Standalone and private.** Works with no server, cloud or account. Nothing is sent to an outside service without the user agreeing; private data (calendar) never reaches code that can use the network.
+- **Data sovereignty without a server.** Data people enter (bookings, lists, notes) can live on the device itself, on their premises, instead of with a calendar or office provider. Shared spaces (a coworking space, a club room, a community hall) rarely have room or anyone to run a server, so the plugged-in device on the door holds its own data: one page app per device (a meeting room has one calendar, a shed one inventory). Export and import in open formats are the only backup, which is enough because this is for everyday, non-critical things (a sticky note, a room booking), not records anyone depends on.
 - **A lean core.** Firmware in Rust with one script language (Lua). Built-in modules are build-time switches; anything thin lives in packages outside the firmware.
 - **Lua first.** Protocols, service glue and layouts are Lua packages, which change without a firmware update. A protocol moves into Rust (`rust/core`, shared by firmware, preview and tests) only if it is a very common standard that costs too much in Lua, or if the host must own it (secrets, private data, the device).
 - **The host owns the device.** Waking, buttons, approvals, privacy and the settings pages belong to the firmware; scripts only fetch, publish and draw what they are granted.
 - **Open standards over platforms.** iCal, RSS/Atom, JSON, OpenDisplay; not TRMNL.
 - **Build only what a real layout needs.**
+
+### Who it's for (proposed 2026-12-01)
+
+People who want a useful display with **little IT to manage**, shared among
+**people who trust each other**: a household, a small office, a club.
+
+- **No infrastructure to run:** no server, Home Assistant, cloud account or
+  certificates. Someone already running a home server can render on it and
+  use a thin client instead; that is not the main case here.
+- **Trusted users on a local network:** everyone who can reach the device's
+  pages is assumed to be acting in good faith. The protections are against
+  mistakes and nosy neighbours on the same Wi-Fi, not a determined attacker:
+  the code shown on the screen for changes, private data kept off the network
+  page, and nothing exposed to the internet.
+- **One technical person sets it up, the others just use it:** flashing a DIY
+  kit takes some skill, so the realistic case is someone handy installing it
+  for a household or office. Everyday use and small changes (place, Wi-Fi,
+  scene) must never need the USB console or Lua.
+- **Tinkering is welcome but optional:** a browser installer and ready widgets
+  for most; small Lua files for those who want their own.
+
+What follows from this:
+
+- **Plain HTTP on the local network** stays the default. Without a domain,
+  HTTPS means a browser warning on every visit, and that cost falls on exactly
+  these users. A self-signed certificate, off by default with its fingerprint
+  shown on the settings page, stays an option for those who want the Wi-Fi
+  password and the code encrypted on the way. Reaching a device from outside
+  goes through a VPN to the home network, never an open port or a relay. The
+  VPN also keeps the device simple: encryption and who may connect are handled
+  once, by the router, so the firmware needs no accounts, HTTPS or rate limits
+  for remote users.
+- **Shared spaces with untrusted users** (a public room, a network open to
+  anyone) are outside this audience. Small offices are borderline: guest Wi-Fi
+  is often the same network as staff. Page apps for a meeting room should say
+  they assume a separate guest network, or protect bookings with their own
+  code; serving strangers would need HTTPS and separate roles first.
+- **Setup and recovery must not need an expert:** USB and the device's own
+  access point always work, and the device's own name always answers.
+- **Using a provider is a choice, not a requirement:** a meeting room can show a
+  Google or Outlook calendar through the iCal connector, but a group that does
+  not want its bookings there can keep them on the room's own display instead
+  (page apps, see the app contract). A home server (Nextcloud, Radicale) is the middle way
+  for those who have one.
 
 Project name: **OpenTabula** (repo `opentabula`). Say in the README that it is independent of the OpenDisplay project.
 
