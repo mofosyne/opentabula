@@ -1,16 +1,20 @@
-//! Settings saved by the C++ firmware (namespace "ot"), read the same way so
-//! both firmwares share them. Read only for now; nothing is ever erased.
+//! Saved settings, in namespace "ot" with the C++ firmware's keys and formats,
+//! so both firmwares share them. Nothing is ever erased.
 
 use core::ffi::CStr;
+use std::ffi::CString;
 
 use esp_idf_svc::sys;
 
+#[derive(Clone)]
 pub struct Config {
     pub ssid: String,
     pub password: String,
     pub place: String,
     pub latitude: f64,
     pub longitude: f64,
+    /// A secret address: never printed or served. Empty when not set.
+    pub calendar: String,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -26,20 +30,23 @@ impl Drop for Handle {
     }
 }
 
-fn open() -> Option<Handle> {
+fn open(write: bool) -> Option<Handle> {
+    let mode = if write { sys::nvs_open_mode_t_NVS_READWRITE } else { sys::nvs_open_mode_t_NVS_READONLY };
     let mut handle = 0;
-    let ok = unsafe { sys::nvs_open(c"ot".as_ptr(), sys::nvs_open_mode_t_NVS_READONLY, &mut handle) };
+    let ok = unsafe { sys::nvs_open(c"ot".as_ptr(), mode, &mut handle) };
     (ok == sys::ESP_OK).then_some(Handle(handle))
 }
 
 fn string(handle: &Handle, key: &CStr) -> Option<String> {
-    let mut buffer = [0u8; 256];
+    // Long enough for a calendar address (at most 1000 bytes).
+    let mut buffer = vec![0u8; 1100];
     let mut len = buffer.len();
     let ok = unsafe { sys::nvs_get_str(handle.0, key.as_ptr(), buffer.as_mut_ptr() as *mut _, &mut len) };
     if ok != sys::ESP_OK || len == 0 {
         return None;
     }
-    String::from_utf8(buffer[..len - 1].to_vec()).ok()
+    buffer.truncate(len - 1);
+    String::from_utf8(buffer).ok()
 }
 
 /// Arduino's Preferences saves a double as an 8-byte blob.
@@ -51,7 +58,7 @@ fn double(handle: &Handle, key: &CStr) -> Option<f64> {
 }
 
 pub fn load() -> Config {
-    let handle = open();
+    let handle = open(false);
     let get = |key: &CStr| handle.as_ref().and_then(|h| string(h, key));
     let number = |key: &CStr| handle.as_ref().and_then(|h| double(h, key));
     Config {
@@ -60,5 +67,26 @@ pub fn load() -> Config {
         place: get(c"place").unwrap_or_else(|| "Melbourne".into()),
         latitude: number(c"lat").unwrap_or(-37.81),
         longitude: number(c"lon").unwrap_or(144.96),
+        calendar: get(c"cal").unwrap_or_default(),
     }
+}
+
+pub fn save(config: &Config) -> Result<(), sys::EspError> {
+    let handle = open(true).ok_or_else(sys::EspError::from_infallible::<{ sys::ESP_FAIL }>)?;
+    let text = |key: &CStr, value: &str| -> Result<(), sys::EspError> {
+        // Values never hold a NUL: the checks on input refuse control characters.
+        let value = CString::new(value.replace('\0', "")).unwrap_or_default();
+        sys::esp!(unsafe { sys::nvs_set_str(handle.0, key.as_ptr(), value.as_ptr()) })
+    };
+    let number = |key: &CStr, value: f64| -> Result<(), sys::EspError> {
+        let bytes = value.to_le_bytes();
+        sys::esp!(unsafe { sys::nvs_set_blob(handle.0, key.as_ptr(), bytes.as_ptr() as *const _, bytes.len()) })
+    };
+    text(c"ssid", &config.ssid)?;
+    text(c"pass", &config.password)?;
+    text(c"place", &config.place)?;
+    number(c"lat", config.latitude)?;
+    number(c"lon", config.longitude)?;
+    text(c"cal", &config.calendar)?;
+    sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

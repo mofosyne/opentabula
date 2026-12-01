@@ -1,62 +1,199 @@
-//! The read-only web pages: current screen, status, slots and the API document.
+//! The web server: routes come from `opentabula_core::webapi::ROUTES`, so the
+//! server and the API document cannot drift apart.
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use esp_idf_svc::http::server::{Configuration, EspHttpServer};
+use esp_idf_svc::http::server::{Configuration, EspHttpConnection, EspHttpServer, Request};
 use esp_idf_svc::http::Method;
 use esp_idf_svc::io::Write;
 
+use opentabula_core::canvas::{Canvas, FRAME_BYTES};
 use opentabula_core::json::to_json;
+use opentabula_core::pages::{hide_access_point_secrets, hide_settings_secrets};
 use opentabula_core::png::encode_png;
+use opentabula_core::settings::{accept_change, allow_reading, Form, Reply};
+use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 
-use crate::Shared;
+use crate::{render_main, Secrets, Shared};
 
 type Error = Box<dyn std::error::Error>;
 
-const PAGE: &str = "<!doctype html><html><head><meta charset=utf-8>\
-<meta name=viewport content='width=device-width'><title>OpenTabula</title>\
-<style>body{font-family:sans-serif;margin:1em;max-width:820px}img{width:100%;border:1px solid #888}\
-pre{background:#eee;padding:.5em;overflow:auto}</style></head><body>\
-<h1>OpenTabula</h1><p>Rust firmware, proof of concept. Settings are changed with the C++ firmware for now.</p>\
-<img id=s src=/screen.png alt='The screen'><pre id=t></pre>\
-<p><a href=/status.json>status.json</a> · <a href=/slots.json>slots.json</a> · <a href=/api.md>api.md</a></p>\
-<script>let v;async function f(){try{const s=await(await fetch('/status.json')).json();\
-document.getElementById('t').textContent=JSON.stringify(s,null,1);\
-if(s.screen_version!==v){v=s.screen_version;document.getElementById('s').src='/screen.png?'+v}}catch(e){}}\
-f();setInterval(f,5000)</script></body></html>";
+const PAGE: &str = include_str!("../../../firmware/web/index.html");
+/// A custom header: another site's page cannot send it without a CORS preflight,
+/// which this server does not answer.
+const CODE_HEADER: &str = "X-Code";
+/// Fits the longest calendar address, encoded.
+const BODY_LIMIT: usize = 4096;
+
+fn reply(request: Request<&mut EspHttpConnection>, status: u16, content_type: &str, body: &[u8]) -> Result<(), Error> {
+    let headers = [("Content-Type", content_type), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")];
+    request.into_response(status, None, &headers)?.write_all(body)?;
+    Ok(())
+}
+
+fn refuse(request: Request<&mut EspHttpConnection>, refusal: Reply) -> Result<(), Error> {
+    reply(request, refusal.status, "text/plain; charset=utf-8", format!("{}\n", refusal.message).as_bytes())
+}
+
+/// Decodes `application/x-www-form-urlencoded` text.
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let hex = |b: u8| (b as char).to_digit(16);
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < bytes.len() && hex(bytes[i + 1]).is_some() && hex(bytes[i + 2]).is_some() => {
+                out.push((hex(bytes[i + 1]).unwrap_or(0) * 16 + hex(bytes[i + 2]).unwrap_or(0)) as u8);
+                i += 2;
+            }
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn parse_form(body: &str) -> Form {
+    let mut form = Form::default();
+    for pair in body.split('&') {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let value = decode(value);
+        match decode(key).as_str() {
+            "latitude" => form.latitude = value,
+            "longitude" => form.longitude = value,
+            "place" => form.place = value,
+            "ssid" => form.ssid = value,
+            "password" => form.password = value,
+            "url" => form.url = value,
+            "remove" => form.remove = value,
+            _ => {}
+        }
+    }
+    form
+}
+
+fn read_body(request: &mut Request<&mut EspHttpConnection>) -> Result<Option<String>, Error> {
+    let mut body = Vec::new();
+    let mut chunk = [0u8; 512];
+    loop {
+        let n = request.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        if body.len() + n > BODY_LIMIT {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    Ok(String::from_utf8(body).ok())
+}
+
+/// What the web may see of the panel: never the access code or its QR code, and
+/// the main screen only with the code once it holds private data.
+fn screen(shared: &Mutex<Shared>, code: &str) -> Result<Vec<u8>, Reply> {
+    let mut s = shared.lock().unwrap();
+    if s.private_data() && (!code.is_empty() || s.secrets == Secrets::None) {
+        let private = s.private_data();
+        allow_reading(private, &mut s.access, code)?;
+        // With the code, the main screen as it would be drawn now: the panel
+        // itself shows the settings page for as long as the code works.
+        let slots = s.slots_for_drawing();
+        let context = s.context();
+        drop(s);
+        let mut frame = vec![0xFF; FRAME_BYTES];
+        render_main(&mut frame, &slots, context);
+        return Ok(encode_png(&frame));
+    }
+    let mut copy = s.shown.clone();
+    let secrets = s.secrets;
+    drop(s);
+    match secrets {
+        Secrets::None => {}
+        Secrets::Settings => hide_settings_secrets(&mut Canvas::new(&mut copy)),
+        Secrets::AccessPoint => hide_access_point_secrets(&mut Canvas::new(&mut copy)),
+    }
+    Ok(encode_png(&copy))
+}
+
+fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form) -> Reply {
+    let mut s = shared.lock().unwrap();
+    let own_link = s.access_point;
+    let answer = accept_change(endpoint, &mut s.access, code, form, own_link);
+    let reply = match answer {
+        Ok((change, mut reply)) => {
+            s.pending = Some(change);
+            s.ap_used_at = Instant::now();
+            if own_link {
+                // There is no internet here to talk about.
+                reply.message = match endpoint {
+                    Endpoint::Wifi => {
+                        "Trying the network. This access point closes while it tries, and comes back if that fails."
+                    }
+                    Endpoint::Location => "Saved. The forecast updates after the access point is closed.",
+                    _ if form.remove.is_empty() => "Saved. The calendar loads after the access point is closed.",
+                    _ => reply.message,
+                };
+            }
+            reply
+        }
+        Err(refusal) => refusal,
+    };
+    log::info!("web: change request, {} {}", reply.status, reply.message);
+    reply
+}
+
+fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
+    let code = request.header(CODE_HEADER).unwrap_or("").to_string();
+    match route.endpoint {
+        Endpoint::Page => reply(request, 200, route.content_type, PAGE.as_bytes()),
+        Endpoint::Screen => match screen(shared, &code) {
+            Ok(png) => reply(request, 200, route.content_type, &png),
+            Err(refusal) => refuse(request, refusal),
+        },
+        Endpoint::Status => {
+            let json = to_json(&shared.lock().unwrap().status());
+            reply(request, 200, route.content_type, json.as_bytes())
+        }
+        Endpoint::SlotData => {
+            let mut s = shared.lock().unwrap();
+            let private = s.private_data();
+            match allow_reading(private, &mut s.access, &code) {
+                Ok(()) => {
+                    let json = to_json(&s.slots);
+                    drop(s);
+                    reply(request, 200, route.content_type, json.as_bytes())
+                }
+                Err(refusal) => {
+                    drop(s);
+                    refuse(request, refusal)
+                }
+            }
+        }
+        Endpoint::Api => {
+            let doc = api_document(&opentabula_script::api_markdown());
+            reply(request, 200, route.content_type, doc.as_bytes())
+        }
+        Endpoint::Location | Endpoint::Wifi | Endpoint::Calendar => {
+            let Some(body) = read_body(&mut request)? else {
+                return refuse(request, Reply { status: 413, message: "Request too large." });
+            };
+            let answer = change(shared, route.endpoint, &code, &parse_form(&body));
+            reply(request, answer.status, route.content_type, format!("{}\n", answer.message).as_bytes())
+        }
+    }
+}
 
 pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error> {
-    let mut server = EspHttpServer::new(&Configuration { stack_size: 16 * 1024, ..Default::default() })?;
-    server.fn_handler("/", Method::Get, |request| -> Result<(), Error> {
-        request.into_response(200, None, &[("Content-Type", "text/html; charset=utf-8")])?.write_all(PAGE.as_bytes())?;
-        Ok(())
-    })?;
-    let s = shared.clone();
-    server.fn_handler("/screen.png", Method::Get, move |request| -> Result<(), Error> {
-        // Copy out, so the drawing loop is not held up by the encoding.
-        let frame = s.lock().map_err(|_| "lock")?.shown.clone();
-        let png = encode_png(&frame);
-        request
-            .into_response(200, None, &[("Content-Type", "image/png"), ("Cache-Control", "no-store")])?
-            .write_all(&png)?;
-        Ok(())
-    })?;
-    let s = shared.clone();
-    server.fn_handler("/status.json", Method::Get, move |request| -> Result<(), Error> {
-        let json = to_json(&s.lock().map_err(|_| "lock")?.status());
-        request.into_response(200, None, &[("Content-Type", "application/json")])?.write_all(json.as_bytes())?;
-        Ok(())
-    })?;
-    let s = shared.clone();
-    server.fn_handler("/slots.json", Method::Get, move |request| -> Result<(), Error> {
-        let json = to_json(&s.lock().map_err(|_| "lock")?.slots);
-        request.into_response(200, None, &[("Content-Type", "application/json")])?.write_all(json.as_bytes())?;
-        Ok(())
-    })?;
-    server.fn_handler("/api.md", Method::Get, |request| -> Result<(), Error> {
-        let doc = opentabula_script::api_markdown();
-        request.into_response(200, None, &[("Content-Type", "text/markdown; charset=utf-8")])?.write_all(doc.as_bytes())?;
-        Ok(())
-    })?;
+    // The Lua parser recurses, and the private screen is drawn here.
+    let mut server = EspHttpServer::new(&Configuration { stack_size: 32 * 1024, ..Default::default() })?;
+    for route in ROUTES.iter() {
+        let s = shared.clone();
+        let method = if route.post { Method::Post } else { Method::Get };
+        server.fn_handler(route.path, method, move |request| serve(&s, route, request))?;
+    }
     Ok(server)
 }
+

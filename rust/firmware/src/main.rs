@@ -1,10 +1,12 @@
-//! OpenTabula firmware in Rust: proof of concept.
+//! OpenTabula firmware in Rust.
 //!
-//! Joins the Wi-Fi saved by the C++ firmware, fetches the Open-Meteo forecast,
-//! draws `weather.lua` through the Lua host, shows it on the panel and serves
-//! the screen and status on the network. Not yet: access point, changing
-//! settings, calendar, `.local` name, QR code, battery, deep sleep.
+//! Joins the saved Wi-Fi, fetches the Open-Meteo forecast, draws `weather.lua`
+//! through the Lua host, shows it on the panel and serves the screen, status and
+//! settings on the network. Set up over the settings page (middle button), the
+//! device's own access point (hold the middle button) or the USB console.
+//! Not yet: calendar, `.local` name, QR codes, battery, deep sleep.
 
+mod console;
 mod net;
 mod panel;
 mod store;
@@ -23,8 +25,9 @@ use log::info;
 
 use opentabula_core::canvas::{Align, Black, Canvas, White, FRAME_BYTES};
 use opentabula_core::font::find_font;
-use opentabula_core::pages::{draw_settings, SettingsInfo};
+use opentabula_core::pages::{draw_access_point, draw_settings, AccessPointInfo, SettingsInfo};
 use opentabula_core::press::{Press, PressEvent};
+use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change};
 use opentabula_core::slots::Value;
 use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
 use opentabula_script::{run, Context, Limits};
@@ -36,11 +39,25 @@ const UPDATE_EVERY: Duration = Duration::from_secs(30 * 60);
 const RETRY_EVERY: Duration = Duration::from_secs(2 * 60);
 const STALE_AFTER: Duration = Duration::from_secs(2 * 60 * 60);
 const REFRESH_AT_MOST: Duration = Duration::from_secs(60);
+/// Then the access point closes, and updates resume.
+const AP_IDLE_MINUTES: u32 = 10;
+/// 50 bits.
+const AP_PASSWORD_LENGTH: usize = 10;
+const CLOCK_SET_AFTER: i64 = 1_700_000_000;
 
-/// What the web pages read, shared with the drawing loop.
+/// What the web copy of the panel must hide.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Secrets {
+    None,
+    Settings,
+    AccessPoint,
+}
+
+/// Shared between the drawing loop and the web server.
 pub struct Shared {
     /// The frame on the panel.
     pub shown: Vec<u8>,
+    pub secrets: Secrets,
     pub slots: Value,
     pub screen_version: u32,
     pub ip: String,
@@ -52,26 +69,87 @@ pub struct Shared {
     pub script: String,
     pub page: &'static str,
     pub started: Instant,
+    /// Open while the settings page is.
+    pub access: AccessCode,
+    /// Accepted from the web, not yet applied.
+    pub pending: Option<Change>,
+    pub access_point: bool,
+    pub ap_used_at: Instant,
+    pub calendar_set: bool,
+    pub last_calendar: String,
+    /// Outcome of the last change of network from the web.
+    pub wifi_change: Option<String>,
+    /// The forecast place's offset from UTC, once there is a forecast.
+    pub utc_offset: Option<i64>,
 }
 
 impl Shared {
+    pub fn private_data(&self) -> bool {
+        self.calendar_set
+    }
+
+    /// The slots as the layout sees them, with their out-of-date flags.
+    pub fn slots_for_drawing(&self) -> Value {
+        let mut slots = self.slots.clone();
+        if let Some(weather) = slots.get_mut("weather") {
+            weather.set("stale", self.stale);
+        }
+        slots
+    }
+
+    pub fn context(&self) -> Context {
+        let now = net::unix_time() as i64;
+        let local_time = match self.utc_offset {
+            Some(offset) if now > CLOCK_SET_AFTER => now + offset,
+            _ => 0,
+        };
+        Context { local_time, ..Default::default() }
+    }
+
     pub fn status(&self) -> Value {
+        // A script's error message could quote the private data it was drawing.
+        let script = if self.private_data() && self.script.starts_with("error") {
+            "error (shown on the screen)"
+        } else {
+            self.script.as_str()
+        };
         let mut status = Value::map();
         status
-            .set("firmware", "rust proof of concept")
+            .set("firmware", "rust")
             .set("page", self.page)
             .set("screen_version", self.screen_version as i64)
             .set("hostname", HOSTNAME)
+            .set("access_point", self.access_point)
             .set("ip", self.ip.as_str())
             .set("ssid", self.ssid.as_str())
             .set("rssi", self.rssi as i64)
             .set("place", self.place.as_str())
             .set("last_update", self.last_update.as_str())
             .set("stale", self.stale)
-            .set("script", self.script.as_str())
-            .set("uptime_s", self.started.elapsed().as_secs() as i64);
+            .set("script", script)
+            .set("calendar", self.last_calendar.as_str())
+            .set("private", self.private_data())
+            .set("battery_percent", Value::Nil)
+            .set("battery_volts", Value::Nil)
+            .set("uptime_s", self.started.elapsed().as_secs() as i64)
+            .set("wifi_change", self.wifi_change.as_deref().map(Value::from).unwrap_or(Value::Nil));
         status
     }
+}
+
+/// Draws the layout script's picture of `slots`; on an error, a screen saying
+/// so. Returns the summary for the status page.
+pub fn render_main(frame: &mut [u8], slots: &Value, context: Context) -> String {
+    let outcome = run(LAYOUT, "weather.lua", frame, slots, context, Limits::default());
+    if outcome.ok {
+        return format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory);
+    }
+    // Never leave a blank or half-drawn screen.
+    let mut canvas = Canvas::new(frame);
+    canvas.clear(White);
+    canvas.text(find_font("bold32").unwrap(), 24, 24, "Script error", Black, Align::Left, 0);
+    canvas.text(find_font("sans18").unwrap(), 24, 90, &outcome.error, Black, Align::Left, 752);
+    format!("error: {}", outcome.error)
 }
 
 /// Days since 1970 to (year, month, day), and the weekday (0 = Sunday).
@@ -101,14 +179,28 @@ fn updated_strings(local: i64) -> (String, String) {
     )
 }
 
+/// The device's own network while it is up.
+struct AccessPoint {
+    ssid: String,
+    password: String,
+    /// For example why the last network was not joined.
+    message: String,
+}
+
+type Panel = panel::Panel<'static>;
+
 struct Device {
     config: store::Config,
     shared: Arc<Mutex<Shared>>,
+    net: Option<net::Net>,
+    panel: Panel,
     frame: Vec<u8>,
-    utc_offset: i64,
     fetched_at: Option<Instant>,
     drawn_stale: bool,
+    drawn_once: bool,
     show_settings: bool,
+    ap: Option<AccessPoint>,
+    next_update: Instant,
 }
 
 impl Device {
@@ -116,95 +208,443 @@ impl Device {
         self.fetched_at.is_some_and(|at| at.elapsed() >= STALE_AFTER)
     }
 
-    /// Draws the layout script's picture of the slots as they are now.
+    fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap()
+    }
+
+    // ------------------------------------------------------------ drawing
+
     fn draw_main(&mut self) {
         let stale = self.stale();
         self.drawn_stale = stale;
-        let mut slots = self.shared.lock().unwrap().slots.clone();
-        if let Some(weather) = slots.get_mut("weather") {
-            weather.set("stale", stale);
-        }
-        let now = net::unix_time() as i64;
-        let local_time = if self.fetched_at.is_some() && now > 1_700_000_000 { now + self.utc_offset } else { 0 };
-        let context = Context { local_time, ..Default::default() };
-        let outcome = run(LAYOUT, "weather.lua", &mut self.frame, &slots, context, Limits::default());
-        let summary = if outcome.ok {
-            format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory)
-        } else {
-            // Never leave a blank or half-drawn screen.
-            let mut canvas = Canvas::new(&mut self.frame);
-            canvas.clear(White);
-            canvas.text(find_font("bold32").unwrap(), 24, 24, "Script error", Black, Align::Left, 0);
-            canvas.text(find_font("sans18").unwrap(), 24, 90, &outcome.error, Black, Align::Left, 752);
-            format!("error: {}", outcome.error)
+        let (slots, context) = {
+            let mut s = self.shared();
+            s.stale = stale;
+            (s.slots_for_drawing(), s.context())
         };
+        let summary = render_main(&mut self.frame, &slots, context);
         info!("script: {summary}");
-        let mut shared = self.shared.lock().unwrap();
-        shared.script = summary;
-        shared.stale = stale;
-        shared.page = "weather";
+        let mut s = self.shared();
+        s.script = summary;
+        s.page = "weather";
+        s.secrets = Secrets::None;
     }
 
     fn draw_settings_page(&mut self) {
-        let shared = self.shared.lock().unwrap();
+        let s = self.shared();
         let info = SettingsInfo {
             ssid: self.config.ssid.clone(),
-            ip: shared.ip.clone(),
+            ip: s.ip.clone(),
             hostname: HOSTNAME.into(),
-            rssi: shared.rssi,
+            rssi: s.rssi,
             place: self.config.place.clone(),
-            last_update: shared.last_update.clone(),
+            last_update: s.last_update.clone(),
             battery: None,
             qr: Default::default(),
-            code: String::new(),
+            // The code is of no use without an address to send it to.
+            code: if s.ip.is_empty() { String::new() } else { s.access.display().unwrap_or_default() },
         };
-        drop(shared);
+        drop(s);
         draw_settings(&mut Canvas::new(&mut self.frame), &info);
-        self.shared.lock().unwrap().page = "settings";
+        let mut s = self.shared();
+        s.page = "settings";
+        s.secrets = Secrets::Settings;
     }
 
-    fn draw(&mut self) {
-        if self.show_settings {
+    fn draw_access_point_page(&mut self) {
+        let Some(ap) = &self.ap else { return };
+        let s = self.shared();
+        let info = AccessPointInfo {
+            ssid: ap.ssid.clone(),
+            password: ap.password.clone(),
+            address: format!("http://{}/", s.ip),
+            code: s.access.display().unwrap_or_default(),
+            message: ap.message.clone(),
+            closes_after_min: AP_IDLE_MINUTES,
+            ..Default::default()
+        };
+        drop(s);
+        draw_access_point(&mut Canvas::new(&mut self.frame), &info);
+        let mut s = self.shared();
+        s.page = "settings";
+        s.secrets = Secrets::AccessPoint;
+    }
+
+    /// Draws the current page and refreshes the panel if the picture changed.
+    fn show(&mut self) {
+        if self.ap.is_some() {
+            self.draw_access_point_page();
+        } else if self.show_settings {
             self.draw_settings_page();
         } else {
             self.draw_main();
         }
+        self.drawn_once = true;
+        if self.shared().shown == self.frame {
+            info!("panel: unchanged, not refreshed");
+            return;
+        }
+        let started = Instant::now();
+        match self.panel.show(&self.frame) {
+            Ok(Some(ms)) => info!("panel: refreshed, busy {ms} ms, {} ms in all", started.elapsed().as_millis()),
+            Ok(None) => info!("panel: no completion signal"),
+            Err(e) => info!("panel: {e}"),
+        }
+        let mut s = self.shared();
+        s.shown.copy_from_slice(&self.frame);
+        s.screen_version = s.screen_version.wrapping_add(1);
     }
 
-    fn update(&mut self, net: &mut Option<net::Net>) -> bool {
+    fn show_main_if_due(&mut self, changed: bool) {
+        let newly_stale = self.stale() && !self.drawn_stale;
+        if !self.show_settings && (changed || !self.drawn_once || newly_stale) {
+            self.show();
+        }
+    }
+
+    // ------------------------------------------------------------ network
+
+    fn note_network(&self) {
+        let (ip, rssi) = self.net.as_ref().map(|n| (n.ip(), n.rssi())).unwrap_or_default();
+        let mut s = self.shared();
+        s.ip = ip;
+        s.rssi = rssi;
+        s.ssid = self.config.ssid.clone();
+    }
+
+    fn fetch_weather(&mut self) -> Result<(), net::Error> {
+        let url = open_meteo_url(self.config.latitude, self.config.longitude, FORECAST_DAYS);
+        let body = net::https_get(&url, 32 * 1024)?;
+        let forecast = parse_open_meteo(&body, &self.config.place).ok_or("no forecast in the answer")?;
+        let (updated, updated_day) = updated_strings(net::unix_time() as i64 + forecast.utc_offset);
+        let mut weather = forecast.slot;
+        weather.set("updated", updated).set("updated_day", updated_day).set("stale", false);
+        let mut s = self.shared();
+        s.slots.set("weather", weather);
+        s.utc_offset = Some(forecast.utc_offset);
+        drop(s);
+        self.fetched_at = Some(Instant::now());
+        Ok(())
+    }
+
+    /// Joins the network, sets the clock and fetches the forecast; redraws the
+    /// main page if that changed anything.
+    fn update(&mut self) {
+        if self.ap.is_some() {
+            // Joining a network would end the access point.
+            info!("update: waiting, the access point is on");
+            self.next_update = Instant::now() + RETRY_EVERY;
+            return;
+        }
         let result = (|| -> Result<(), net::Error> {
-            let net = net.as_mut().ok_or("Wi-Fi not set")?;
-            net.connect().map_err(|_| "cannot join Wi-Fi")?;
-            {
-                let mut shared = self.shared.lock().unwrap();
-                shared.ip = net.ip();
-                shared.rssi = net.rssi();
+            if self.config.ssid.is_empty() {
+                return Err("Wi-Fi not set".into());
             }
+            let net = self.net.as_mut().ok_or("no Wi-Fi radio")?;
+            if let Err(e) = net.join(&self.config.ssid, &self.config.password) {
+                info!("wifi: {e}");
+                return Err("cannot join Wi-Fi".into());
+            }
+            net.power_save(!self.show_settings);
             net.sync_clock()?;
-            let url = open_meteo_url(self.config.latitude, self.config.longitude, FORECAST_DAYS);
-            let body = net::https_get(&url, 32 * 1024)?;
-            let forecast = parse_open_meteo(&body, &self.config.place).ok_or("no forecast in the answer")?;
-            self.utc_offset = forecast.utc_offset;
-            let (updated, updated_day) = updated_strings(net::unix_time() as i64 + forecast.utc_offset);
-            let mut weather = forecast.slot;
-            weather.set("updated", updated).set("updated_day", updated_day).set("stale", false);
-            self.shared.lock().unwrap().slots.set("weather", weather);
-            self.fetched_at = Some(Instant::now());
             Ok(())
         })();
-        let text = match &result {
+        self.note_network();
+        let result = result.and_then(|()| self.fetch_weather());
+        let ok = result.is_ok();
+        let text = match result {
             Ok(()) => "ok".to_string(),
             Err(e) => e.to_string(),
         };
         info!("update: {text}");
-        self.shared.lock().unwrap().last_update = text;
-        result.is_ok()
+        self.shared().last_update = text;
+        self.next_update = Instant::now() + if ok { UPDATE_EVERY } else { RETRY_EVERY };
+        // The settings page is only redrawn when asked, not by the periodic update.
+        self.show_main_if_due(ok);
+    }
+
+    // ------------------------------------------------------------ pages
+
+    fn open_settings(&mut self) {
+        self.show_settings = true;
+        if let Some(net) = &mut self.net {
+            net.power_save(false);
+            net.warm_up_radio(); // so the code is truly random
+        }
+        self.shared().access.open(&mut net::random);
+        self.show();
+    }
+
+    fn lower_access_point(&mut self) {
+        if self.ap.take().is_some() {
+            if let Some(net) = &mut self.net {
+                net.radio_off();
+            }
+            self.shared().access_point = false;
+            self.note_network();
+        }
+    }
+
+    fn close_settings(&mut self) {
+        let was_ap = self.ap.is_some();
+        self.lower_access_point();
+        self.show_settings = false;
+        self.shared().access.close();
+        if let Some(net) = &self.net {
+            net.power_save(true);
+        }
+        self.show();
+        if was_ap {
+            self.next_update = Instant::now(); // rejoin the network now
+        }
+    }
+
+    fn raise_access_point(&mut self) -> bool {
+        let (Some(net), Some(ap)) = (self.net.as_mut(), self.ap.as_ref()) else { return false };
+        if let Err(e) = net.start_access_point(&ap.ssid, &ap.password) {
+            info!("access point: cannot start: {e}");
+            return false;
+        }
+        self.note_network();
+        let mut s = self.shared();
+        s.access_point = true;
+        s.ap_used_at = Instant::now();
+        true
+    }
+
+    fn open_access_point(&mut self) {
+        if self.ap.is_some() {
+            return;
+        }
+        let Some(net) = &mut self.net else { return };
+        net.warm_up_radio(); // the radio must be on for the random values
+        self.ap = Some(AccessPoint {
+            ssid: format!("OpenTabula-{}", random_text(4, &mut net::random)),
+            password: random_text(AP_PASSWORD_LENGTH, &mut net::random),
+            message: String::new(),
+        });
+        self.shared().access.open(&mut net::random);
+        self.show_settings = true;
+        if !self.raise_access_point() {
+            self.ap = None;
+            self.next_update = Instant::now();
+        } else {
+            info!("access point: {}", self.ap.as_ref().map(|a| a.ssid.as_str()).unwrap_or(""));
+        }
+        self.show();
+    }
+
+    // ------------------------------------------------------------ changes
+
+    /// Drops what was fetched; the next update redraws even if it fails.
+    fn forget_data(&mut self) {
+        self.shared().slots = Value::map();
+        self.fetched_at = None;
+        self.drawn_once = false;
+    }
+
+    fn save(&mut self) {
+        if let Err(e) = store::save(&self.config) {
+            println!("store: cannot save: {e}");
+        }
+        let mut s = self.shared();
+        s.place = self.config.place.clone();
+        s.ssid = self.config.ssid.clone();
+        s.calendar_set = !self.config.calendar.is_empty();
+    }
+
+    fn set_location(&mut self, position: Option<(f64, f64)>, place: &str) {
+        if let Some((latitude, longitude)) = position {
+            self.config.latitude = latitude;
+            self.config.longitude = longitude;
+        }
+        if !place.is_empty() {
+            self.config.place = place.into();
+        }
+        self.save();
+        println!("location: saved");
+        self.forget_data();
+        self.update();
+        if self.show_settings {
+            self.show();
+        }
+    }
+
+    /// `None` removes the calendar.
+    fn set_calendar(&mut self, url: Option<String>) {
+        let removed = url.is_none();
+        self.config.calendar = url.unwrap_or_default();
+        self.save();
+        self.shared().last_calendar = if removed { "not set" } else { "saved; the Rust firmware does not fetch it yet" }.into();
+        println!("{}", if removed { "calendar: removed" } else { "calendar: saved" });
+        self.forget_data(); // so nothing from an earlier calendar stays on the panel
+        self.update();
+        if self.show_settings {
+            self.show();
+        }
+    }
+
+    /// Saves the new network only once it has been joined, so a mistake typed
+    /// into the web page cannot cut the device off.
+    fn try_wifi(&mut self, ssid: String, password: String) {
+        let from_ap = self.ap.take();
+        if from_ap.is_some() {
+            if let Some(net) = &mut self.net {
+                net.radio_off();
+            }
+            self.shared().access_point = false;
+        }
+        let joined = match &mut self.net {
+            Some(net) => net.join(&ssid, &password).map_err(|e| info!("wifi: {e}")).is_ok(),
+            None => false,
+        };
+        let outcome = if joined {
+            self.config.ssid = ssid.clone();
+            self.config.password = password;
+            self.save();
+            format!("joined {ssid}")
+        } else {
+            format!("could not join {ssid}")
+        };
+        println!("wifi: {outcome}");
+        self.shared().wifi_change = Some(outcome);
+        if !joined {
+            if let Some(mut ap) = from_ap {
+                // Back where the request came from, with the same name and password.
+                ap.message = format!("Could not join {ssid}. Check the name and password.");
+                self.ap = Some(ap);
+                if !self.raise_access_point() {
+                    self.ap = None;
+                }
+            }
+        }
+        self.note_network();
+        self.update(); // fetches, or rejoins the previous network; waits if the access point is on
+        if self.show_settings {
+            self.show();
+        }
+    }
+
+    fn apply_pending(&mut self) {
+        let Some(change) = self.shared().pending.take() else { return };
+        FreeRtos::delay_ms(500); // let the reply leave before the network goes away
+        match change {
+            Change::Location { position, place } => self.set_location(position, &place),
+            Change::Calendar(url) => self.set_calendar(url),
+            Change::Wifi { ssid, password } => self.try_wifi(ssid, password),
+        }
+    }
+
+    // ------------------------------------------------------------ console
+
+    fn print_status(&self) {
+        let net = self.net.as_ref();
+        let connected = net.is_some_and(|n| n.connected());
+        let s = self.shared();
+        if connected {
+            println!("wifi: \"{}\" connected {}, {} dBm", self.config.ssid, s.ip, s.rssi);
+        } else {
+            println!("wifi: \"{}\" not connected", self.config.ssid);
+        }
+        if let Some(ap) = &self.ap {
+            println!("access point: {} at {}", ap.ssid, s.ip);
+        }
+        println!("location: {:.2} {:.2} {}", self.config.latitude, self.config.longitude, self.config.place);
+        println!("last update: {}", s.last_update);
+        println!("script: {}", s.script);
+        let address = if self.config.calendar.is_empty() { "no address" } else { "address set" };
+        println!("calendar: {address}, {}", s.last_calendar);
+        let heap = unsafe { esp_idf_svc::sys::esp_get_free_heap_size() };
+        let psram = unsafe { esp_idf_svc::sys::heap_caps_get_free_size(esp_idf_svc::sys::MALLOC_CAP_SPIRAM) };
+        println!("free: {heap} heap, {psram} psram; battery not read yet");
+    }
+
+    fn run_command(&mut self, line: &str) {
+        // "wifi<TAB>ssid<TAB>password" allows spaces; typed by hand, spaces separate.
+        let separator = if line.contains('\t') { '\t' } else { ' ' };
+        let mut rest = line;
+        let command = console::take_word(&mut rest, separator);
+        match command {
+            "wifi" => {
+                let ssid = console::take_word(&mut rest, separator);
+                if ssid.is_empty() {
+                    println!("usage: wifi SSID PASSWORD");
+                    return;
+                }
+                self.config.ssid = ssid.into();
+                self.config.password = rest.into();
+                self.save();
+                println!("wifi: saved");
+                self.lower_access_point();
+                if let Some(net) = &mut self.net {
+                    net.radio_off();
+                }
+                self.update();
+                if self.show_settings {
+                    self.show();
+                }
+            }
+            "location" => {
+                let latitude = console::take_word(&mut rest, separator).parse::<f64>();
+                let longitude = console::take_word(&mut rest, separator).parse::<f64>();
+                match (latitude, longitude) {
+                    (Ok(a), Ok(o)) if a.abs() <= 90.0 && o.abs() <= 180.0 => {
+                        let place = rest.trim();
+                        if place.len() > 40 || place.chars().any(char::is_control) {
+                            println!("location: the name must be at most 40 bytes");
+                        } else {
+                            self.set_location(Some((a, o)), place);
+                        }
+                    }
+                    _ => println!("usage: location LATITUDE LONGITUDE [NAME]"),
+                }
+            }
+            "calendar" => {
+                if rest == "off" {
+                    self.set_calendar(None);
+                } else if let Some(url) = normalize_calendar_url(rest) {
+                    self.set_calendar(Some(url));
+                } else {
+                    println!("usage: calendar https://... (or webcal://...), or: calendar off");
+                }
+            }
+            "fetch" => self.update(),
+            "redraw" => self.show(),
+            // Same as the middle button.
+            "settings" => {
+                if self.show_settings {
+                    self.close_settings()
+                } else {
+                    self.open_settings()
+                }
+            }
+            // Same as holding the middle button.
+            "ap" => self.open_access_point(),
+            "status" => self.print_status(),
+            "forget" => {
+                self.config.ssid.clear();
+                self.config.password.clear();
+                self.save();
+                if self.ap.is_none() {
+                    if let Some(net) = &mut self.net {
+                        net.radio_off();
+                    }
+                    self.note_network();
+                }
+                println!("wifi: forgotten");
+            }
+            _ => println!(
+                "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, fetch, redraw, \
+                 settings, ap, forget"
+            ),
+        }
     }
 }
 
 fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    let mut console = console::Console::start();
     info!("opentabula: rust firmware starting");
     if let Err(e) = store::init() {
         info!("store: {e}");
@@ -218,21 +658,24 @@ fn main() {
     power.set_high().ok();
     let spi = SpiDriver::new(peripherals.spi2, pins.gpio7, pins.gpio9, None::<AnyIOPin>, &DriverConfig::new().dma(Dma::Auto(4096)))
         .expect("spi");
-    let mut panel = panel::Panel {
+    let panel = panel::Panel {
         spi: SpiDeviceDriver::new(spi, None::<AnyIOPin>, &SpiConfig::new().baudrate(4.MHz().into())).expect("spi device"),
         cs: PinDriver::output(pins.gpio44).expect("cs"),
         dc: PinDriver::output(pins.gpio10).expect("dc"),
         reset: PinDriver::output(pins.gpio38).expect("reset"),
         busy: PinDriver::input(pins.gpio4, Pull::Floating).expect("busy"),
     };
+    // Active low, with pull-ups on the board.
     let top = PinDriver::input(pins.gpio2, Pull::Floating).expect("button");
     let middle = PinDriver::input(pins.gpio3, Pull::Floating).expect("button");
     let bottom = PinDriver::input(pins.gpio5, Pull::Floating).expect("button");
 
     let shared = Arc::new(Mutex::new(Shared {
         shown: vec![0xFF; FRAME_BYTES],
+        secrets: Secrets::None,
         slots: Value::map(),
-        screen_version: 0,
+        // So a restart looks like a change to an open web page.
+        screen_version: unsafe { esp_idf_svc::sys::esp_random() } >> 1,
         ip: String::new(),
         ssid: config.ssid.clone(),
         rssi: 0,
@@ -242,83 +685,73 @@ fn main() {
         script: "not run".into(),
         page: "weather",
         started: Instant::now(),
+        access: AccessCode::default(),
+        pending: None,
+        access_point: false,
+        ap_used_at: Instant::now(),
+        calendar_set: !config.calendar.is_empty(),
+        last_calendar: if config.calendar.is_empty() { "not set" } else { "saved; the Rust firmware does not fetch it yet" }
+            .into(),
+        wifi_change: None,
+        utc_offset: None,
     }));
-    let mut net = if config.ssid.is_empty() {
-        None
-    } else {
-        match net::Net::new(peripherals.modem, &config.ssid, &config.password) {
-            Ok(net) => Some(net),
-            Err(e) => {
-                info!("wifi: {e}");
-                None
-            }
-        }
-    };
+    let net = net::Net::new(peripherals.modem, HOSTNAME).map_err(|e| info!("wifi: {e}")).ok();
+    // The server listens on whichever network is up: joined, or its own.
+    let _server = if net.is_some() { web::start(shared.clone()).map_err(|e| info!("web: {e}")).ok() } else { None };
     let mut device = Device {
         config,
         shared: shared.clone(),
+        net,
+        panel,
         frame: vec![0xFF; FRAME_BYTES],
-        utc_offset: 0,
         fetched_at: None,
         drawn_stale: false,
+        drawn_once: false,
         show_settings: false,
+        ap: None,
+        next_update: Instant::now(),
     };
 
-    let mut server = None;
-    let mut next_update = Instant::now();
     let mut last_refresh = Instant::now() - REFRESH_AT_MOST;
     let mut presses = [Press::default(); 3];
-    let mut drawn_once = false;
     let start = Instant::now();
     loop {
-        let mut redraw = false;
-        if Instant::now() >= next_update {
-            let ok = device.update(&mut net);
-            next_update = Instant::now() + if ok { UPDATE_EVERY } else { RETRY_EVERY };
-            if server.is_none() && net.is_some() && !shared.lock().unwrap().ip.is_empty() {
-                server = web::start(shared.clone()).map_err(|e| info!("web: {e}")).ok();
-            }
-            redraw = ok || !drawn_once;
+        if let Some(line) = console.poll() {
+            device.run_command(&line);
         }
-        if !device.show_settings && device.stale() && !device.drawn_stale {
-            redraw = true;
-        }
+        device.apply_pending();
+
         let now_ms = start.elapsed().as_millis() as u32;
-        let events = [top.is_low(), middle.is_low(), bottom.is_low()];
-        for (i, down) in events.into_iter().enumerate() {
-            match (i, presses[i].sample(down, now_ms)) {
-                (1, Some(PressEvent::Short)) => {
-                    device.show_settings = !device.show_settings;
-                    info!("button: {}", if device.show_settings { "settings" } else { "back" });
-                    redraw = true;
+        let down = [top.is_low(), middle.is_low(), bottom.is_low()];
+        let events: Vec<_> = (0..3).map(|i| presses[i].sample(down[i], now_ms)).collect();
+        match (events[0], events[1], events[2]) {
+            (_, Some(PressEvent::Hold), _) => device.open_access_point(),
+            (_, Some(PressEvent::Short), _) => {
+                if device.show_settings {
+                    device.close_settings()
+                } else {
+                    device.open_settings()
                 }
-                (0 | 2, Some(PressEvent::Short)) if !device.show_settings => {
-                    if last_refresh.elapsed() >= REFRESH_AT_MOST {
-                        info!("button: refresh");
-                        last_refresh = Instant::now();
-                        next_update = Instant::now();
-                    }
-                }
-                _ => {}
             }
+            (Some(PressEvent::Short), _, _) if device.show_settings => device.open_access_point(),
+            (Some(PressEvent::Short), _, _) | (_, _, Some(PressEvent::Short)) if !device.show_settings
+                && last_refresh.elapsed() >= REFRESH_AT_MOST => {
+                    info!("button: refresh");
+                    last_refresh = Instant::now();
+                    device.next_update = Instant::now();
+                }
+            _ => {}
         }
-        if redraw {
-            device.draw();
-            drawn_once = true;
-            let differs = shared.lock().unwrap().shown != device.frame;
-            if differs {
-                let started = Instant::now();
-                match panel.show(&device.frame) {
-                    Ok(Some(ms)) => info!("panel: refreshed, busy {ms} ms, {} ms in all", started.elapsed().as_millis()),
-                    Ok(None) => info!("panel: no completion signal"),
-                    Err(e) => info!("panel: {e}"),
-                }
-                let mut s = shared.lock().unwrap();
-                s.shown.copy_from_slice(&device.frame);
-                s.screen_version = s.screen_version.wrapping_add(1);
-            } else {
-                info!("panel: unchanged, not refreshed");
-            }
+
+        let ap_idle = device.ap.is_some() && shared.lock().unwrap().ap_used_at.elapsed().as_secs() >= AP_IDLE_MINUTES as u64 * 60;
+        if ap_idle {
+            info!("access point: closed after {AP_IDLE_MINUTES} minutes unused");
+            device.close_settings();
+        }
+        if Instant::now() >= device.next_update {
+            device.update();
+        } else {
+            device.show_main_if_due(false);
         }
         FreeRtos::delay_ms(20);
     }

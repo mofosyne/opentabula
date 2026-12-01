@@ -87,9 +87,10 @@ the Lua host and emulator that exist today.
 
 ### 1. Rust firmware at parity
 
-Proof of concept on the board since 2026-12-01 ([../rust/firmware](../rust/firmware/README.md)):
+On the board since 2026-12-01 ([../rust/firmware](../rust/firmware/README.md)):
 Wi-Fi, forecast, Lua layout through the new C host in `rust/script`, panel, web
-pages.
+page and API, settings with the access code, access point, USB console. Left:
+calendar, battery, `.local` name, QR codes.
 
 
 Port from the C++ firmware: panel, buttons, Wi-Fi, access point, `.local` name,

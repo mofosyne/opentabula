@@ -1,24 +1,53 @@
-# OpenTabula firmware (Rust, proof of concept)
+# OpenTabula firmware (Rust)
 
-Phase 1 of [../../docs/plan.md](../../docs/plan.md), started. The C++ firmware in
-[../../firmware](../../firmware) is still the complete one.
+Phase 1 of [../../docs/plan.md](../../docs/plan.md), in progress. The C++
+firmware in [../../firmware](../../firmware) is frozen, and stays the complete
+one until this one matches it.
 
-**Works on the board (2026-12-01):** joins the Wi-Fi saved by the C++ firmware,
-gets network time, fetches the Open-Meteo forecast for the saved location, draws
-`firmware/scripts/weather.lua` through the Lua host in
-[../script](../script) (64 ms, 52 KB), refreshes the panel only when the
-picture changes, retries after 2 minutes and updates every 30, and marks the
-screen out of date after 2 hours without an update. Middle button: settings page
-(IP address, network, last update); top or bottom: refresh, at most once a
-minute. Web: `/`, `/screen.png`, `/status.json`, `/slots.json`, `/api.md`.
+**Works on the board (2026-12-01):**
+- Joins the saved Wi-Fi, gets network time and fetches the Open-Meteo forecast.
+- Draws `firmware/scripts/weather.lua` through the Lua host in
+  [../script](../script) (about 66 ms, 56 KB).
+- Refreshes the panel only when the picture changes. It retries after 2
+  minutes, updates every 30, and marks the screen out of date after 2 hours
+  without an update.
+- Serves the same web page and API as the C++ firmware, from the route table
+  in `rust/core/src/webapi.rs`. The page is `firmware/web/index.html`.
+- Settings page with a one-time access code; changes from the web need it.
+- The device's own access point. It closes after 10 minutes unused, and the
+  device then rejoins its network.
+- The USB console, with the C++ firmware's commands: `status`, `wifi`,
+  `location`, `calendar`, `fetch`, `redraw`, `settings`, `ap`, `forget`.
 
-**Not yet:** access point, changing settings, calendar, the `.local` name and
-the QR code (ESP-IDF 5.5 no longer ships the `mdns` and `qrcode` components;
-adding them needs a download), battery reading, deep sleep, the
-`firmware/web/index.html` page.
+**Buttons:**
+- Middle: open or close the settings page. Hold it: access point.
+- Top, on the settings page: access point.
+- Top or bottom, otherwise: refresh, at most once a minute.
 
-The settings are read, never written, so switching back to the C++ firmware
-keeps them.
+**Tried on the board:**
+- Console `status`, `settings`, `ap`.
+- Closing the access point, and rejoining afterwards.
+- The web page, status and API.
+- Refusals: changes with the settings page closed (403) or a wrong code (401).
+- The web copy of the settings page, with the code hidden.
+
+**Not yet tried:**
+- A change with the right code.
+- Joining the access point from a phone.
+- Changing Wi-Fi from the web.
+- The buttons.
+
+**Not yet:**
+- Fetching the calendar. The address can be set and is kept private, but
+  nothing fetches it yet.
+- The `.local` name and QR codes. ESP-IDF 5.5 no longer ships the `mdns` and
+  `qrcode` components, so the pages leave the QR codes out. The settings page
+  still prints the `.local` address, which does not answer yet.
+- Battery reading.
+- Deep sleep.
+
+Settings use the C++ firmware's keys and formats, so switching between the two
+firmwares keeps them.
 
 ## Build and flash
 

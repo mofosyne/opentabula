@@ -1,4 +1,5 @@
-//! Wi-Fi, network time and HTTPS.
+//! Wi-Fi (joining a network, or the device's own access point), network time
+//! and HTTPS.
 
 use core::time::Duration;
 
@@ -8,7 +9,7 @@ use esp_idf_svc::http::client::{Configuration as HttpConfig, EspHttpConnection};
 use esp_idf_svc::http::Method;
 use esp_idf_svc::sntp::{EspSntp, SyncStatus};
 use esp_idf_svc::sys;
-use esp_idf_svc::wifi::{BlockingWifi, ClientConfiguration, Configuration, EspWifi};
+use esp_idf_svc::wifi::{AccessPointConfiguration, AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 
 pub type Error = Box<dyn std::error::Error>;
 
@@ -16,6 +17,9 @@ pub struct Net {
     wifi: BlockingWifi<EspWifi<'static>>,
     _clock: Option<EspSntp<'static>>,
     clock_set: bool,
+    /// The network last given to `join`, while joined.
+    joined: Option<(String, String)>,
+    ap: bool,
 }
 
 /// Certificates need the date; any time before this means the clock is not set.
@@ -25,39 +29,111 @@ pub fn unix_time() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+/// Unpredictable once the radio is on.
+pub fn random() -> u32 {
+    unsafe { sys::esp_random() }
+}
+
 impl Net {
-    pub fn new(modem: Modem<'static>, ssid: &str, password: &str) -> Result<Net, Error> {
+    /// Sets up the radio, off. The network interfaces exist from here on, so a
+    /// web server can be started.
+    pub fn new(modem: Modem<'static>, hostname: &str) -> Result<Net, Error> {
         let events = EspSystemEventLoop::take()?;
-        let mut wifi = BlockingWifi::wrap(EspWifi::new(modem, events.clone(), None)?, events)?;
-        wifi.set_configuration(&Configuration::Client(ClientConfiguration {
-            ssid: ssid.try_into().map_err(|_| "network name too long")?,
-            password: password.try_into().map_err(|_| "password too long")?,
-            ..Default::default()
-        }))?;
-        wifi.start()?;
-        Ok(Net { wifi, _clock: None, clock_set: false })
+        let wifi = EspWifi::new(modem, events.clone(), None)?;
+        let name = std::ffi::CString::new(hostname).unwrap_or_default();
+        let netif = unsafe { sys::esp_netif_get_handle_from_ifkey(c"WIFI_STA_DEF".as_ptr()) };
+        if netif.is_null() || unsafe { sys::esp_netif_set_hostname(netif, name.as_ptr()) } != sys::ESP_OK {
+            log::info!("wifi: cannot set the host name");
+        }
+        let wifi = BlockingWifi::wrap(wifi, events)?;
+        Ok(Net { wifi, _clock: None, clock_set: false, joined: None, ap: false })
     }
 
-    /// Joins the network if not already on it.
-    pub fn connect(&mut self) -> Result<(), Error> {
-        if self.wifi.is_connected()? {
+    pub fn connected(&self) -> bool {
+        !self.ap && self.joined.is_some() && self.wifi.is_connected().unwrap_or(false)
+    }
+
+    /// Joins the network, unless already on it.
+    pub fn join(&mut self, ssid: &str, password: &str) -> Result<(), Error> {
+        if self.connected() && self.joined.as_ref().is_some_and(|(s, p)| s == ssid && p == password) {
             return Ok(());
         }
-        self.wifi.connect()?;
-        self.wifi.wait_netif_up()?;
+        self.radio_off();
+        self.wifi.set_configuration(&Configuration::Client(ClientConfiguration {
+            ssid: ssid.try_into().map_err(|_| "network name too long")?,
+            password: password.try_into().map_err(|_| "password too long")?,
+            auth_method: if password.is_empty() { AuthMethod::None } else { AuthMethod::WPA2Personal },
+            ..Default::default()
+        }))?;
+        self.wifi.start()?;
+        let joined = self.wifi.connect().and_then(|_| self.wifi.wait_netif_up());
+        if let Err(e) = joined {
+            self.radio_off();
+            return Err(e.into());
+        }
+        self.joined = Some((ssid.into(), password.into()));
         Ok(())
     }
 
+    /// Off the network and the access point; the radio stops.
+    pub fn radio_off(&mut self) {
+        if self.wifi.is_started().unwrap_or(false) {
+            let _ = self.wifi.disconnect();
+            let _ = self.wifi.stop();
+        }
+        self.joined = None;
+        self.ap = false;
+    }
+
+    /// The device's own network, WPA2 with `password`. Leaves any other network.
+    pub fn start_access_point(&mut self, ssid: &str, password: &str) -> Result<(), Error> {
+        self.radio_off();
+        self.wifi.set_configuration(&Configuration::AccessPoint(AccessPointConfiguration {
+            ssid: ssid.try_into().map_err(|_| "network name too long")?,
+            password: password.try_into().map_err(|_| "password too long")?,
+            auth_method: AuthMethod::WPA2Personal,
+            channel: 6,
+            max_connections: 2,
+            ..Default::default()
+        }))?;
+        self.wifi.start()?;
+        self.ap = true;
+        Ok(())
+    }
+
+    /// Starts the radio so `random` is unpredictable, without joining anything.
+    pub fn warm_up_radio(&mut self) {
+        if !self.wifi.is_started().unwrap_or(false) {
+            let _ = self.wifi.set_configuration(&Configuration::Client(Default::default()));
+            let _ = self.wifi.start();
+        }
+    }
+
     pub fn ip(&self) -> String {
-        self.wifi.wifi().sta_netif().get_ip_info().map(|i| i.ip.to_string()).unwrap_or_default()
+        let netif = if self.ap { self.wifi.wifi().ap_netif() } else { self.wifi.wifi().sta_netif() };
+        if !self.ap && !self.connected() {
+            return String::new();
+        }
+        netif.get_ip_info().map(|i| i.ip.to_string()).unwrap_or_default()
     }
 
     pub fn rssi(&self) -> i32 {
+        if !self.connected() {
+            return 0;
+        }
         let mut info: sys::wifi_ap_record_t = Default::default();
         if unsafe { sys::esp_wifi_sta_get_ap_info(&mut info) } == sys::ESP_OK {
             info.rssi as i32
         } else {
             0
+        }
+    }
+
+    /// Power saving makes the web page slow; it is off while settings show.
+    pub fn power_save(&self, on: bool) {
+        if self.connected() {
+            let mode = if on { sys::wifi_ps_type_t_WIFI_PS_MIN_MODEM } else { sys::wifi_ps_type_t_WIFI_PS_NONE };
+            unsafe { sys::esp_wifi_set_ps(mode) };
         }
     }
 
