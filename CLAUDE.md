@@ -17,6 +17,10 @@ white e-paper). Lua layouts draw what built-in connectors fetch. Read
 
 ## Commands (no board needed)
 
+CI (`.github/workflows/ci.yml`) also builds the Rust firmware for the board, with
+Clippy and a size check, so a change to `rust/core` or `rust/script` that breaks
+the device build fails there; a session without the board cannot build it.
+
 Needs a C/C++ compiler, `make` and stable Rust.
 
 ```bash
