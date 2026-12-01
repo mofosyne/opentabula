@@ -31,6 +31,7 @@ so nothing here depends on pointers or memory layout.
 | 5 | Each kind of network access is **its own capability** | You can see what a package may reach |
 | 6 | **Shared values** are set only by you | Packages cannot use them to pass data to each other |
 | 7 | **Buttons belong to the host**; packages never receive them (agreed 2026-11-29) | Predictable; the same inputs draw the same picture |
+| 8 | **Sensors are built-in connectors**, not Lua drivers: an optional `room` connector fills a slot | The host owns the pins and the power budget; no new run type or bus capability. Sensing is a side feature of a display |
 
 ## Words
 
@@ -42,7 +43,7 @@ so nothing here depends on pointers or memory layout.
 | **Library package** | Lua code other packages `require` | `feed` |
 | **Widget** | A widget package plus your settings, with its own data | "Headlines: ABC News" |
 | **Scene** | A grid of widgets shown together | "Morning" |
-| **Slot** | Read-only data from a built-in connector; some are private | `weather`, `cal` |
+| **Slot** | Read-only data from a built-in connector; some are private | `weather`, `cal`, `room` |
 | **Shared value** | A setting any widget may ask for | location, units, language |
 
 ## Runs
@@ -70,6 +71,7 @@ fetch run (Lua) --------> results -----------------------> draw run (Lua) --> it
 ```
 
 The built-in weather and calendar connectors fill the `weather` and `cal` slots.
+An optional sensor connector fills `room` (see [Sensors](#sensors)).
 A layout is a widget package with a draw run only.
 
 ## Packages
@@ -227,7 +229,7 @@ asking for one the firmware lacks is refused, with its name.
 | `storage/1` | Fetch | `store.load`, `store.save`, `store.keys` | |
 | `random/1` | Fetch | `random(bytes)` | |
 | `schedule/1` | Fetch | `fetch_after(seconds)` | The shortest interval |
-| `status/1` | Fetch, draw | `ctx.battery()`: percent, volts, or nil; `ctx.signal()` (fetch) | In a fetch run: sends battery level and signal |
+| `status/1` | Fetch, draw | `ctx.battery()`: percent, volts, or nil; `ctx.chip_temp()`: the chip's temperature in °C, or nil; `ctx.signal()` (fetch) | In a fetch run: sends battery level, chip temperature and signal |
 | `http/1` | Fetch | `http.get(url, headers)` → status, body | The hosts |
 
 - **`http/1`:** HTTPS only, only the listed hosts and `site` settings, no
@@ -288,8 +290,37 @@ again is not a change; becoming out of date is.
 Frames are drawn when needed, not cached; across sleep the host keeps only a hash
 of the one on the panel.
 
+**Sensors.** Read only on wakes that happen anyway (a fetch, a button, the daily
+refresh), never on a schedule of their own. A new reading is an input like any
+other, so it redraws only if the frame comes out different: a widget showing whole
+degrees causes no refresh for a 0.1° change. A widget whose picture changes with
+every reading (a sparkline) is redrawn at most every 30 minutes for sensor data
+alone (a starting guess).
+
 **Cost.** The settings page shows how often each widget wakes the board and for
-how long.
+how long. What costs most: Wi-Fi sessions, then panel refreshes (a full refresh
+takes about 4 s), then waking at all; the reading itself and a Lua run are small.
+Measured figures come with deep sleep.
+
+## Sensors
+
+Proposed, not built. A display first; sensing is optional and must not cost
+battery life when unused.
+
+- **`room` slot,** from a built-in connector, a build-time switch: an I²C
+  temperature and humidity sensor on a header fitted at J4 (GPIO41 and GPIO42).
+  Fields such as `temp`, `humidity` and `read_at`; nil fields when the sensor
+  lacks them, no slot when none answers. One small Rust driver per supported
+  chip, chosen when the hardware is (SHT4x, AHT20 or BME280 are candidates).
+  Not private: indoor readings may show on the public web screen like the
+  weather does.
+- **Chip temperature** through `status/1` (`ctx.chip_temp()`) and
+  `/status.json`: device health, and a rough room reading on wakes that only
+  redraw, before Wi-Fi has warmed the chip. Espressif warns it is not accurate
+  for ambient temperature ([CONTEXT.md](CONTEXT.md), section 2).
+- **No reading during deep sleep:** the low-power coprocessor reaches only
+  GPIO0 to GPIO21, and the J4 pins are not among them.
+- Lua drivers for other sensors are [deferred](#deferred).
 
 ## Runs and failures
 
@@ -337,6 +368,11 @@ Designed in draft 6, not part of this draft: **server apps** (pages on their own
 ports, raw connections, `present`), local discovery and TCP, needed for
 OpenDisplay. Also not covered: WebAssembly packages, Bluetooth, apps reacting to
 buttons, scene changes on a timer, requests that depend on private data.
+
+**Lua sensor drivers** (an `i2c/1` capability limited to approved addresses,
+and a "sense" run that, like a fetch run, publishes results for the draw run):
+only if sensors beyond the built-in ones are wanted. Until then a new sensor
+means a new driver in the firmware.
 
 ## Preview
 
@@ -388,3 +424,4 @@ in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5)
 - Which modules are in the default build?
 - Should packages be signed as well as hashed?
 - Over-the-air firmware updates: from where, and signed by whom?
+- Which sensor chip, if any, does the `room` connector support first?

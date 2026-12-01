@@ -106,8 +106,10 @@ From the v1.0 driver board schematic (sheets 3 to 6); nothing here tried on the 
   How close it gets to room temperature then is to be measured.
 - **Idea (user, 2026-12-01): an external I²C sensor read from Lua** as a showcase
   app, for example indoor against outdoor temperature with the chart library.
-  Needs a capability for it (e.g. `i2c/1`: approved bus and addresses only), which
-  the app contract does not have yet, and a header on J4.
+  Proposed instead (2026-12-01): a built-in `room` connector, since power and pins
+  belong to the host and sensing is a side feature; Lua drivers deferred. See
+  [app-contract.md](app-contract.md), "Sensors" and "Waking and power". Deep sleep
+  is to be implemented (user).
 
 ### Entering the bootloader
 - Hold BOOT, tap RESET, release BOOT. Or unplug, hold BOOT, plug in USB, release.
