@@ -32,7 +32,8 @@ whole degrees) and `temps`: 24 hourly temperatures to 0.1°, `temps[1]` at 00:00
 
 Built into the host, in Rust: `local time = require("time/1")` for dates and
 weekdays, `local text = require("text/1")` for wrapping, shortening and picking
-a font that fits. Calls: [../docs/api.md](../docs/api.md). Available in the
+a font that fits, `local json = require("json/1")` for decoding and encoding
+JSON. Calls: [../docs/api.md](../docs/api.md). Available in the
 emulator and the Rust firmware.
 
 ## Libraries
@@ -65,6 +66,19 @@ A scene places widgets on a 4 × 4 grid of 200 × 120 cells, without overlap:
 ```
 
 `at` is `[column, row]` and `size` is `[columns, rows]`, both counted in cells.
+
+To arrange a scene by dragging instead, run the editor and open the address it
+prints:
+
+```bash
+rust/emulator/target/release/opentabula-emu edit layouts/scenes/example.json
+```
+
+Drag widgets from the list onto the grid, drag a box to move it and its corner
+to resize it (or arrow keys, Shift+arrows, Delete); the preview is drawn by the
+emulator after each change, and Save writes the scene file. It lists the
+widgets in `../widgets` next to the scene and writes only that one file. A new
+file name starts an empty scene.
 A widget that fails shows its error in its own box; the others still draw.
 
 ## Status

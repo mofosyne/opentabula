@@ -4,6 +4,7 @@
 //!   opentabula-emu render LAYOUT.lua [-o OUT.png] [options]
 //!   opentabula-emu check LAYOUT.lua [options]
 //!   opentabula-emu serve LAYOUT.lua [--port 8080] [options]
+//!   opentabula-emu edit SCENE.json [--port 8080] [options]   scene editor in the browser
 //!   opentabula-emu api               the API reference, as in docs/api.md
 //!
 //! Options:
@@ -16,6 +17,8 @@
 //!   --stale          mark the weather as out of date
 //!   --settings       draw the firmware's settings page instead of the layout
 //!   --lib DIR        where require("name") finds name.lua (default: layouts/lib)
+
+mod editor;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -211,7 +214,16 @@ fn draw_scene(options: &Options, slots: &Value) -> Result<(Vec<u8>, Outcome), St
     let path = &options.layout;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let scene = from_json(&text).ok_or(format!("{}: not JSON", path.display()))?;
-    let base = path.parent().unwrap_or(Path::new("."));
+    draw_scene_value(&scene, path.parent().unwrap_or(Path::new(".")), options, slots)
+}
+
+/// Draws a scene already parsed; script paths are relative to `base`.
+fn draw_scene_value(
+    scene: &Value,
+    base: &Path,
+    options: &Options,
+    slots: &Value,
+) -> Result<(Vec<u8>, Outcome), String> {
     let mut frame = vec![0xFF; FRAME_BYTES];
     let mut taken = [[false; GRID]; GRID];
     let mut total = Outcome { ok: true, ..Default::default() };
@@ -420,6 +432,7 @@ fn main() -> ExitCode {
         "render" => render(&options),
         "check" => check(&options),
         "serve" => serve(&options),
+        "edit" => editor::edit(&options),
         _ => return usage(),
     };
     match result {

@@ -102,7 +102,7 @@ features, and the PC tests and differential comparison still pass.
 ### 2. Module system and first modules
 
 `require` for built-in modules, versioned (`text/1`); `json`, `time`, `text`, `qr`.
-Started 2026-12-01: `require` and `time/1`, `text/1` in the Rust host (dates and
+Started 2026-12-01: `require` and `time/1`, `text/1`, `json/1` in the Rust host (dates and
 text fitting in `rust/core`); widgets use them in the emulator. `weather.lua`
 waits: the frozen C++ firmware and CI's C++ drawing of it have no `require`.
 `weather.lua` uses `time` instead of its own weekday code, and its "Updated" footer
@@ -130,7 +130,9 @@ cell, click one for its settings; the preview shows the scene as drawn. Saving
 goes through the same check as other settings, so a layout change needs no button
 press unless it adds a new site.
 **Done when** one scene shows weather, calendar and one package side by side,
-arranged by dragging.
+arranged by dragging. Started 2026-12-01 on the PC: `opentabula-emu edit` serves
+a drag-and-drop scene editor with the emulator's preview (`rust/emulator/src/
+editor.html`), a starting point for the device's page.
 
 ### 6. XML and feeds
 

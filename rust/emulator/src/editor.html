@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scene editor</title>
+<style>
+:root {
+  --bg: #f4f4f1; --panel: #ffffff; --fg: #1d1d1b; --muted: #66665f; --line: #d0d0ca;
+  --accent: #2a64a8; --accent-soft: rgba(42, 100, 168, 0.08); --bad: #b42318; --ok: #2f7a3e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a1a19; --panel: #242423; --fg: #ecece8; --muted: #a2a29b; --line: #42423e;
+    --accent: #7db0ea; --accent-soft: rgba(125, 176, 234, 0.12); --bad: #f97066; --ok: #6fcf86;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { font-size: 17px; margin: 0; }
+#file { color: var(--muted); font-size: 13px; }
+.spacer { flex: 1; }
+button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: 0.5; cursor: default; }
+label.toggle { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 14px; }
+main { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; padding: 16px; max-width: 1120px; }
+@media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } #palette { order: 2; } }
+aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 8px; }
+#widgets { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#widgets li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: grab; touch-action: none; user-select: none; }
+#widgets li b { display: block; }
+#widgets li span { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.hint { color: var(--muted); font-size: 13px; margin-top: 12px; }
+#stage { position: relative; width: 100%; max-width: 800px; aspect-ratio: 800 / 480; background: #fff; outline: 1px solid var(--line); user-select: none; touch-action: none; }
+#stage img { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+#stage.grid::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(to right, rgba(42,100,168,0.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(42,100,168,0.18) 1px, transparent 1px);
+  background-size: 25% 25%; }
+.box { position: absolute; border: 2px solid var(--accent); background: var(--accent-soft); cursor: move; touch-action: none; }
+.box.selected { box-shadow: 0 0 0 3px rgba(42, 100, 168, 0.35); }
+.box .name { position: absolute; left: 0; top: 0; background: var(--accent); color: #fff; font-size: 12px; padding: 1px 6px; border-bottom-right-radius: 4px; pointer-events: none; }
+.box .size { position: absolute; right: 0; top: 0; background: var(--accent); color: #fff; font-size: 12px; padding: 1px 6px; border-bottom-left-radius: 4px; pointer-events: none; }
+.box .remove { position: absolute; left: 0; bottom: 0; border: 0; border-radius: 0 4px 0 0; padding: 1px 7px; background: var(--accent); color: #fff; font-size: 13px; line-height: 1.3; }
+.box .grip { position: absolute; right: -7px; bottom: -7px; width: 16px; height: 16px; border-radius: 3px; background: var(--accent); cursor: nwse-resize; touch-action: none; }
+.box .size, .box .remove, .box .grip { visibility: hidden; }
+.box:hover .size, .box:hover .remove, .box:hover .grip,
+.box.selected .size, .box.selected .remove, .box.selected .grip { visibility: visible; }
+.box .name { opacity: 0.85; }
+#stage.clean .box { border-color: transparent; background: transparent; box-shadow: none; }
+#stage.clean .box > * { display: none; }
+.ghost { position: absolute; border: 2px dashed var(--accent); background: var(--accent-soft); pointer-events: none; }
+.ghost.bad { border-color: var(--bad); background: rgba(180, 35, 24, 0.08); }
+#status { margin-top: 10px; font-size: 14px; min-height: 1.4em; white-space: pre-wrap; }
+#status.bad { color: var(--bad); }
+#status.ok { color: var(--muted); }
+#saved { font-size: 13px; color: var(--muted); }
+#saved.dirty { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scene editor</h1>
+  <span id="file"></span>
+  <span class="spacer"></span>
+  <label class="toggle"><input type="checkbox" id="outlines" checked> Outlines</label>
+  <span id="saved">Saved</span>
+  <button id="revert">Revert</button>
+  <button id="save" class="primary">Save</button>
+</header>
+<main>
+  <aside id="palette">
+    <h2>Widgets</h2>
+    <ul id="widgets"></ul>
+    <p class="hint">Drag a widget onto the grid. Drag a box to move it, its corner to resize it.
+      Keys: arrows move the selected box, Shift+arrows resize it, Delete removes it.</p>
+  </aside>
+  <section>
+    <h2>Screen (4 × 4 cells of 200 × 120)</h2>
+    <div id="stage" class="grid" tabindex="0" aria-label="Scene grid"><img id="preview" alt="Preview of the scene"></div>
+    <div id="status" role="status"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const GRID = 4;
+const stage = document.getElementById("stage");
+const preview = document.getElementById("preview");
+const statusLine = document.getElementById("status");
+const savedLabel = document.getElementById("saved");
+let placed = [];        // { name, at: [col, row], size: [cols, rows] }
+let selected = -1;
+let dirty = false;
+let previewTimer = null;
+let previewSeq = 0;
+
+const script = name => `../widgets/${name}.lua`;
+const nameOf = s => s.replace(/^\.\.\/widgets\//, "").replace(/\.lua$/, "");
+
+function cellSize() {
+  const r = stage.getBoundingClientRect();
+  return { w: r.width / GRID, h: r.height / GRID, left: r.left, top: r.top };
+}
+
+function cellAt(clientX, clientY) {
+  const c = cellSize();
+  return [Math.floor((clientX - c.left) / c.w), Math.floor((clientY - c.top) / c.h)];
+}
+
+function fits(at, size, ignore) {
+  if (size[0] < 1 || size[1] < 1 || at[0] < 0 || at[1] < 0 || at[0] + size[0] > GRID || at[1] + size[1] > GRID) return false;
+  return placed.every((p, i) => i === ignore ||
+    at[0] >= p.at[0] + p.size[0] || p.at[0] >= at[0] + size[0] ||
+    at[1] >= p.at[1] + p.size[1] || p.at[1] >= at[1] + size[1]);
+}
+
+function place(el, at, size) {
+  el.style.left = (at[0] * 25) + "%";
+  el.style.top = (at[1] * 25) + "%";
+  el.style.width = (size[0] * 25) + "%";
+  el.style.height = (size[1] * 25) + "%";
+}
+
+function ghost(at, size, ok) {
+  let g = stage.querySelector(".ghost");
+  if (!g) { g = document.createElement("div"); g.className = "ghost"; stage.appendChild(g); }
+  g.classList.toggle("bad", !ok);
+  place(g, at, size);
+}
+
+function clearGhost() { stage.querySelector(".ghost")?.remove(); }
+
+function draw() {
+  stage.querySelectorAll(".box").forEach(b => b.remove());
+  placed.forEach((p, i) => {
+    const box = document.createElement("div");
+    box.className = "box" + (i === selected ? " selected" : "");
+    box.innerHTML = `<span class="name"></span><span class="size">${p.size[0]} × ${p.size[1]}</span>` +
+      `<button class="remove" title="Remove" aria-label="Remove ${p.name}">×</button><div class="grip" title="Resize"></div>`;
+    box.querySelector(".name").textContent = p.name;
+    place(box, p.at, p.size);
+    box.querySelector(".remove").addEventListener("click", e => { e.stopPropagation(); remove(i); });
+    box.addEventListener("pointerdown", e => startMove(e, i));
+    box.querySelector(".grip").addEventListener("pointerdown", e => startResize(e, i));
+    stage.appendChild(box);
+  });
+}
+
+function changed() {
+  dirty = true;
+  savedLabel.textContent = "Not saved";
+  savedLabel.classList.add("dirty");
+  draw();
+  schedulePreview();
+}
+
+function remove(i) {
+  placed.splice(i, 1);
+  selected = -1;
+  changed();
+}
+
+function sceneJson() {
+  return JSON.stringify({ widgets: placed.map(p => ({ script: script(p.name), at: p.at, size: p.size })) });
+}
+
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(refreshPreview, 120);
+}
+
+async function refreshPreview() {
+  const seq = ++previewSeq;
+  try {
+    const res = await fetch("/preview", { method: "POST", body: sceneJson() });
+    if (seq !== previewSeq) return;
+    if (!res.ok) { showStatus(await res.text(), false); return; }
+    const out = await res.json();
+    preview.src = out.image;
+    showStatus(out.ok ? `Drawn: ${out.status}` : out.status, out.ok);
+  } catch (e) {
+    showStatus("The emulator is not answering: " + e.message, false);
+  }
+}
+
+function showStatus(text, ok) {
+  statusLine.textContent = text;
+  statusLine.className = ok ? "ok" : "bad";
+}
+
+// Dragging, with pointer events so mouse, pen and touch all work.
+function track(e, onMove, onEnd) {
+  e.preventDefault();
+  const move = ev => onMove(ev);
+  const up = ev => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    clearGhost();
+    onEnd(ev);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+}
+
+function startMove(e, i) {
+  if (e.target.closest(".grip, .remove")) return;
+  selected = i;
+  draw();
+  stage.focus();
+  const p = placed[i];
+  const start = cellAt(e.clientX, e.clientY);
+  const offset = [start[0] - p.at[0], start[1] - p.at[1]];
+  let target = p.at;
+  track(e, ev => {
+    const c = cellAt(ev.clientX, ev.clientY);
+    target = [c[0] - offset[0], c[1] - offset[1]];
+    ghost(target, p.size, fits(target, p.size, i));
+  }, () => {
+    if ((target[0] !== p.at[0] || target[1] !== p.at[1]) && fits(target, p.size, i)) { p.at = target; changed(); }
+  });
+}
+
+function startResize(e, i) {
+  e.stopPropagation();
+  selected = i;
+  const p = placed[i];
+  let size = p.size;
+  track(e, ev => {
+    const c = cellAt(ev.clientX, ev.clientY);
+    size = [Math.max(1, c[0] - p.at[0] + 1), Math.max(1, c[1] - p.at[1] + 1)];
+    ghost(p.at, size, fits(p.at, size, i));
+  }, () => {
+    if ((size[0] !== p.size[0] || size[1] !== p.size[1]) && fits(p.at, size, i)) { p.size = size; changed(); }
+    else draw();
+  });
+}
+
+function startAdd(e, name) {
+  // Start at 2 x 1 cells, or 1 x 1 where that does not fit.
+  let target = null;
+  track(e, ev => {
+    const c = cellAt(ev.clientX, ev.clientY);
+    const inside = c[0] >= 0 && c[1] >= 0 && c[0] < GRID && c[1] < GRID;
+    if (!inside) { clearGhost(); target = null; return; }
+    const size = fits(c, [2, 1], -1) ? [2, 1] : [1, 1];
+    target = { at: c, size };
+    ghost(c, size, fits(c, size, -1));
+  }, () => {
+    if (target && fits(target.at, target.size, -1)) {
+      placed.push({ name, at: target.at, size: target.size });
+      selected = placed.length - 1;
+      changed();
+    }
+  });
+}
+
+stage.addEventListener("pointerdown", e => {
+  if (e.target === stage || e.target === preview) { selected = -1; draw(); }
+});
+
+stage.addEventListener("keydown", e => {
+  if (selected < 0) return;
+  const p = placed[selected];
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(selected); return; }
+  if (!step) return;
+  e.preventDefault();
+  if (e.shiftKey) {
+    const size = [p.size[0] + step[0], p.size[1] + step[1]];
+    if (fits(p.at, size, selected)) { p.size = size; changed(); }
+  } else {
+    const at = [p.at[0] + step[0], p.at[1] + step[1]];
+    if (fits(at, p.size, selected)) { p.at = at; changed(); }
+  }
+});
+
+document.getElementById("outlines").addEventListener("change", e => {
+  stage.classList.toggle("clean", !e.target.checked);
+  stage.classList.toggle("grid", e.target.checked);
+});
+
+document.getElementById("save").addEventListener("click", async () => {
+  const res = await fetch("/save", { method: "POST", body: sceneJson() });
+  const text = await res.text();
+  if (res.ok) {
+    dirty = false;
+    savedLabel.textContent = "Saved";
+    savedLabel.classList.remove("dirty");
+  } else {
+    showStatus("Not saved: " + text, false);
+  }
+});
+
+document.getElementById("revert").addEventListener("click", () => {
+  if (!dirty || confirm("Throw away the changes since the last save?")) loadScene();
+});
+
+window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
+
+async function loadScene() {
+  const scene = await (await fetch("/scene.json")).json();
+  placed = (scene.widgets || []).map(w => ({ name: nameOf(w.script), at: w.at, size: w.size }));
+  selected = -1;
+  dirty = false;
+  savedLabel.textContent = "Saved";
+  savedLabel.classList.remove("dirty");
+  draw();
+  refreshPreview();
+}
+
+async function start() {
+  const info = await (await fetch("/widgets.json")).json();
+  document.getElementById("file").textContent = info.scene;
+  const list = document.getElementById("widgets");
+  for (const w of info.widgets) {
+    const li = document.createElement("li");
+    li.innerHTML = "<b></b><span></span>";
+    li.querySelector("b").textContent = w.name;
+    li.querySelector("span").textContent = w.about;
+    li.addEventListener("pointerdown", e => startAdd(e, w.name));
+    list.appendChild(li);
+  }
+  await loadScene();
+}
+
+start();
+</script>
+</body>
+</html>

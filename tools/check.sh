@@ -19,7 +19,7 @@ echo "== Rust Lua host (compared pixel for pixel with the C++ drawing)"
 (cd rust/script && OT_EXPECTED_PBM="$PWD/../../tests/build/weather.pbm" cargo test -q && cargo clippy -q --all-targets -- -D warnings)
 
 echo "== Emulator"
-(cd rust/emulator && cargo build -q --release && cargo clippy -q -- -D warnings)
+(cd rust/emulator && cargo build -q --release && cargo test -q && cargo clippy -q --all-targets -- -D warnings)
 emu=rust/emulator/target/release/opentabula-emu
 for layout in firmware/scripts/*.lua layouts/widgets/*.lua layouts/scenes/*.json; do
   echo "-- $layout"
