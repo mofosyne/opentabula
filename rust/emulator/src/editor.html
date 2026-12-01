@@ -64,6 +64,8 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
   <h1>Scene editor</h1>
   <span id="file"></span>
   <span class="spacer"></span>
+  <label id="code-box" hidden>Code <input id="code" size="10" maxlength="12" autocomplete="off"
+    autocapitalize="characters" spellcheck="false" placeholder="on the screen"></label>
   <label class="toggle"><input type="checkbox" id="outlines" checked> Outlines</label>
   <span id="saved">Saved</span>
   <button id="revert">Revert</button>
@@ -173,7 +175,7 @@ function schedulePreview() {
 async function refreshPreview() {
   const seq = ++previewSeq;
   try {
-    const res = await fetch("/preview", { method: "POST", body: sceneJson() });
+    const res = await fetch("/preview", { method: "POST", body: sceneJson(), headers: codeHeader() });
     if (seq !== previewSeq) return;
     if (!res.ok) { showStatus(await res.text(), false); return; }
     const out = await res.json();
@@ -283,7 +285,7 @@ document.getElementById("outlines").addEventListener("change", e => {
 });
 
 document.getElementById("save").addEventListener("click", async () => {
-  const res = await fetch("/save", { method: "POST", body: sceneJson() });
+  const res = await fetch("/settings/scene", { method: "POST", body: sceneJson(), headers: codeHeader() });
   const text = await res.text();
   if (res.ok) {
     dirty = false;
@@ -311,9 +313,22 @@ async function loadScene() {
   refreshPreview();
 }
 
+// On the device, saving needs the code shown on its screen (settings page), and
+// so does the preview once it holds private data. The emulator needs none.
+function codeHeader() {
+  return { "X-Code": document.getElementById("code").value.replace(/[^A-Za-z0-9]/g, "") };
+}
+
 async function start() {
   const info = await (await fetch("/widgets.json")).json();
   document.getElementById("file").textContent = info.scene;
+  if (info.needs_code) {
+    document.getElementById("code-box").hidden = false;
+    if (location.hash) {
+      document.getElementById("code").value = location.hash.slice(1);
+      history.replaceState(null, "", location.pathname);
+    }
+  }
   const list = document.getElementById("widgets");
   for (const w of info.widgets) {
     const li = document.createElement("li");

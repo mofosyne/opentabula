@@ -9,6 +9,11 @@ pub enum Endpoint {
     SlotData,
     Api,
     Devices,
+    Editor,
+    Widgets,
+    SceneData,
+    Preview,
+    Scene,
     Location,
     Wifi,
     Calendar,
@@ -23,7 +28,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 10] = [
+pub const ROUTES: [Route; 15] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -67,6 +72,27 @@ pub const ROUTES: [Route; 10] = [
         doc: "Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard.",
     },
     Route {
+        endpoint: Endpoint::Editor,
+        post: false,
+        path: "/editor",
+        content_type: "text/html; charset=utf-8",
+        doc: "Scene editor: drag the device's widgets onto the 4 x 4 grid, resize them, preview, save (with the code).",
+    },
+    Route {
+        endpoint: Endpoint::Widgets,
+        post: false,
+        path: "/widgets.json",
+        content_type: "application/json",
+        doc: "The widgets built into the firmware: `{widgets: [{name, about}], scene, needs_code}`.",
+    },
+    Route {
+        endpoint: Endpoint::SceneData,
+        post: false,
+        path: "/scene.json",
+        content_type: "application/json",
+        doc: "The scene on the screen: `{widgets: [{script, at, size}]}`, scripts as `../widgets/NAME.lua`. No widgets means the full-screen layout.",
+    },
+    Route {
         endpoint: Endpoint::Location,
         post: true,
         path: "/settings/location",
@@ -93,6 +119,20 @@ pub const ROUTES: [Route; 10] = [
         path: "/settings/name",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `name`: the device's chosen name, so it also answers to `<name>.local` (1 to 63 letters, digits and hyphens; not `opentabula`). Empty removes it. Its own `opentabula-XXXX.local` always answers too. `status.json` says whether the name is in use: `name_state`.",
+    },
+    Route {
+        endpoint: Endpoint::Preview,
+        post: true,
+        path: "/preview",
+        content_type: "application/json",
+        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status}`. Needs the code only while a calendar is set. Changes nothing.",
+    },
+    Route {
+        endpoint: Endpoint::Scene,
+        post: true,
+        path: "/settings/scene",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Body: a scene as JSON, widgets from `/widgets.json` only. Saves it and shows it. `{\"widgets\": []}` goes back to the full-screen layout.",
     },
 ];
 

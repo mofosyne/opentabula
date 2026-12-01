@@ -49,13 +49,13 @@ Always render and look at the PNG after changing a layout or widget.
 - Widgets: `layouts/widgets/`, one Lua file each, drawing into `WIDTH` × `HEIGHT`,
   which is the widget's box. Scenes: `layouts/scenes/*.json`, widgets on a 4 × 4
   grid of 200 × 120 cells. Shared Lua (charts, icons): `layouts/lib/`, loaded
-  with `require`, in the emulator only for now. See [layouts/README.md](layouts/README.md).
+  with `require`. See [layouts/README.md](layouts/README.md).
 - The draw API is in [docs/api.md](docs/api.md). Slots: `weather` (sample:
   `tests/fixtures/open-meteo.json`) and the private `cal` (sample:
   `tests/fixtures/calendar.ics`, all made up; `--calendar FILE` for another,
   `--no-calendar` for none), both filled by the emulator; `--slots` adds
-  others. Never put a real calendar in the repo. Widgets on the device itself are phase 5 of the plan; until then they
-  run in the emulator only.
+  others. Never put a real calendar in the repo. The Rust firmware builds in every widget,
+  library and scene, so what draws in the emulator draws on the device.
 
 ## Rules
 

@@ -12,6 +12,9 @@ Reading is open to anyone on the same network, except what is marked private bel
 | `/slots.json` | Every slot with its current value, as `slot(name)` returns it. `{}` when there is no data. With a calendar set, needs the code in `X-Code`. |
 | `/api.md` | This document. |
 | `/devices.json` | Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard. |
+| `/editor` | Scene editor: drag the device's widgets onto the 4 x 4 grid, resize them, preview, save (with the code). |
+| `/widgets.json` | The widgets built into the firmware: `{widgets: [{name, about}], scene, needs_code}`. |
+| `/scene.json` | The scene on the screen: `{widgets: [{script, at, size}]}`, scripts as `../widgets/NAME.lua`. No widgets means the full-screen layout. |
 
 ## Changing settings
 
@@ -23,6 +26,8 @@ Only while the settings page is open on the device (middle button, or its access
 | `/settings/wifi` | Fields `ssid`, `password` (empty for an open network). Tries the network and saves it only if it can join. |
 | `/settings/calendar` | Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned. |
 | `/settings/name` | Field `name`: the device's chosen name, so it also answers to `<name>.local` (1 to 63 letters, digits and hyphens; not `opentabula`). Empty removes it. Its own `opentabula-XXXX.local` always answers too. `status.json` says whether the name is in use: `name_state`. |
+| `/preview` | Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status}`. Needs the code only while a calendar is set. Changes nothing. |
+| `/settings/scene` | Body: a scene as JSON, widgets from `/widgets.json` only. Saves it and shows it. `{"widgets": []}` goes back to the full-screen layout. |
 
 # Draw API
 

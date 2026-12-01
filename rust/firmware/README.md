@@ -30,6 +30,12 @@ one until this one matches it.
 - A chosen name (settings page form, `name` on the console): the device also
   answers to `NAME.local`, after checking that nothing else on the network
   does; `status.json` gives `name_state`.
+- Scenes: every widget, library and scene in `layouts/` is built in
+  (build.rs). The editor at `/editor` (the emulator's page) places widgets on
+  the grid, previews them drawn on the device, and saves with the code; or
+  `scene home` on the USB console. With no scene, the full-screen
+  `weather.lua`. Tried: the home scene drawn in about 320 ms, kept across a
+  restart; saving refused without the code.
 - The forecast kept in flash ([Flash layout](#flash-layout)): after a restart
   without Wi-Fi the screen shows it, marked out of date unless the clock says
   it is under 2 hours old.

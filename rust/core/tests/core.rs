@@ -445,3 +445,14 @@ fn chosen_name() {
     assert_eq!(accept_change(Endpoint::Name, &mut access, &code, &form, false).unwrap_err().status, 400);
     assert_eq!(accept_change(Endpoint::Name, &mut access, "wrong", &form, false).unwrap_err().status, 401);
 }
+
+#[test]
+fn base64_encoding() {
+    use opentabula_core::encoding::base64;
+    assert_eq!(base64(b""), "");
+    assert_eq!(base64(b"f"), "Zg==");
+    assert_eq!(base64(b"fo"), "Zm8=");
+    assert_eq!(base64(b"foo"), "Zm9v");
+    assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    assert_eq!(base64(&[0xff, 0xfe]), "//4=");
+}

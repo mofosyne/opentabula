@@ -3,6 +3,8 @@
 //! The Lua side is C (`csrc/host.c`), so Lua's error jumps never cross a Rust
 //! frame. It calls back into the `ot_*` functions here, which never raise.
 
+pub mod scene;
+
 use core::ffi::{c_char, c_int, c_void, CStr};
 use std::time::Instant;
 

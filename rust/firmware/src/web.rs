@@ -13,7 +13,9 @@ use opentabula_core::json::to_json;
 use opentabula_core::pages::{hide_access_point_secrets, hide_settings_secrets};
 use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
-use opentabula_core::settings::{accept_change, allow_reading, Form, Reply};
+use opentabula_core::encoding::base64;
+use opentabula_core::json::from_json;
+use opentabula_core::settings::{accept_change, allow_reading, check_code, Change, Form, Reply};
 use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 
 use crate::{render_main, Secrets, Shared};
@@ -21,10 +23,12 @@ use crate::{render_main, Secrets, Shared};
 type Error = Box<dyn std::error::Error>;
 
 const PAGE: &str = include_str!("../../../firmware/web/index.html");
+/// The same scene editor the emulator serves.
+const EDITOR: &str = include_str!("../../emulator/src/editor.html");
 /// A custom header: another site's page cannot send it without a CORS preflight,
 /// which this server does not answer.
 const CODE_HEADER: &str = "X-Code";
-/// Fits the longest calendar address, encoded.
+/// Fits the longest calendar address, encoded, or a full scene.
 const BODY_LIMIT: usize = 4096;
 
 fn reply(request: Request<&mut EspHttpConnection>, status: u16, content_type: &str, body: &[u8]) -> Result<(), Error> {
@@ -104,9 +108,10 @@ fn screen(shared: &Mutex<Shared>, code: &str) -> Result<Vec<u8>, Reply> {
         // itself shows the settings page for as long as the code works.
         let slots = s.slots_for_drawing();
         let context = s.context();
+        let placed = s.scene.clone();
         drop(s);
         let mut frame = vec![0xFF; FRAME_BYTES];
-        render_main(&mut frame, &slots, context);
+        render_main(&mut frame, &slots, context, &placed);
         return Ok(encode_png(&frame));
     }
     let mut copy = s.shown.clone();
@@ -200,6 +205,74 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 Err(refusal) => {
                     drop(s);
                     refuse(request, refusal)
+                }
+            }
+        }
+        Endpoint::Editor => reply(request, 200, route.content_type, EDITOR.as_bytes()),
+        Endpoint::Widgets => {
+            let list: Vec<Value> = crate::builtin::widget_names()
+                .map(|(name, source)| {
+                    let mut item = Value::map();
+                    item.set("name", name).set("about", opentabula_script::scene::about(source));
+                    item
+                })
+                .collect();
+            let mut out = Value::map();
+            out.set("widgets", Value::from(list)).set("scene", "on this device").set("needs_code", true);
+            reply(request, 200, route.content_type, to_json(&out).as_bytes())
+        }
+        Endpoint::SceneData => {
+            let json = opentabula_script::scene::format(&shared.lock().unwrap().scene);
+            reply(request, 200, route.content_type, json.as_bytes())
+        }
+        Endpoint::Preview => {
+            let Some(body) = read_body(&mut request)? else {
+                return refuse(request, Reply { status: 413, message: "Request too large." });
+            };
+            let (slots, context) = {
+                let mut s = shared.lock().unwrap();
+                let private = s.private_data();
+                // The preview draws the current data, so private data needs the code.
+                if let Err(refusal) = allow_reading(private, &mut s.access, &code) {
+                    drop(s);
+                    return refuse(request, refusal);
+                }
+                (s.slots_for_drawing(), s.context())
+            };
+            let checked = from_json(&body).ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
+            let placed = match checked {
+                Ok(placed) => placed,
+                Err(e) => return reply(request, 400, "text/plain; charset=utf-8", e.as_bytes()),
+            };
+            let mut frame = vec![0xFF; FRAME_BYTES];
+            let status = render_main(&mut frame, &slots, context, &placed);
+            let mut out = Value::map();
+            out.set("image", format!("data:image/png;base64,{}", base64(&encode_png(&frame))))
+                .set("ok", status.starts_with("ok"))
+                .set("status", status);
+            reply(request, 200, route.content_type, to_json(&out).as_bytes())
+        }
+        Endpoint::Scene => {
+            let Some(body) = read_body(&mut request)? else {
+                return refuse(request, Reply { status: 413, message: "Request too large." });
+            };
+            let mut s = shared.lock().unwrap();
+            if let Err(refusal) = check_code(&mut s.access, &code) {
+                drop(s);
+                return refuse(request, refusal);
+            }
+            let checked = from_json(&body).ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
+            match checked {
+                Ok(placed) => {
+                    s.pending = Some(Change::Scene(opentabula_script::scene::format(&placed)));
+                    drop(s);
+                    log::info!("web: scene accepted, {} widgets", placed.len());
+                    let message = "Saved. It shows when the settings page on the device is closed.\n";
+                    reply(request, 202, route.content_type, message.as_bytes())
+                }
+                Err(e) => {
+                    drop(s);
+                    reply(request, 400, route.content_type, format!("{e}\n").as_bytes())
                 }
             }
         }

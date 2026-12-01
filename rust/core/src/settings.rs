@@ -104,6 +104,9 @@ pub enum Change {
     Calendar(Option<String>),
     /// The device's chosen name, or `None` to go back to its own name only.
     Name(Option<String>),
+    /// A scene, as checked and formatted JSON; no widgets means the full-screen
+    /// layout. Checked by the caller, which knows the widgets.
+    Scene(String),
 }
 
 /// An HTTP status and a sentence for the person.
@@ -167,7 +170,9 @@ pub fn normalize_name(name: &str) -> Option<String> {
     ok.then(|| name.to_string())
 }
 
-fn check_code(access: &mut AccessCode, code: &str) -> Result<(), Reply> {
+/// Whether a change may be made: the settings page is open and `code` is its
+/// code.
+pub fn check_code(access: &mut AccessCode, code: &str) -> Result<(), Reply> {
     match access.check(code) {
         Check::Ok => Ok(()),
         Check::Closed => Err(reply(403, "Open the settings page on the device first (middle button).")),

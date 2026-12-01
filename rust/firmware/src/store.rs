@@ -17,6 +17,8 @@ pub struct Config {
     pub calendar: String,
     /// The device's chosen name, without ".local". Empty when not set.
     pub name: String,
+    /// The scene as JSON; empty for the full-screen layout.
+    pub scene: String,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -40,8 +42,8 @@ fn open(write: bool) -> Option<Handle> {
 }
 
 fn string(handle: &Handle, key: &CStr) -> Option<String> {
-    // Long enough for a calendar address (at most 1000 bytes).
-    let mut buffer = vec![0u8; 1100];
+    // Long enough for a calendar address (at most 1000 bytes) or a scene.
+    let mut buffer = vec![0u8; 4000];
     let mut len = buffer.len();
     let ok = unsafe { sys::nvs_get_str(handle.0, key.as_ptr(), buffer.as_mut_ptr() as *mut _, &mut len) };
     if ok != sys::ESP_OK || len == 0 {
@@ -71,6 +73,7 @@ pub fn load() -> Config {
         longitude: number(c"lon").unwrap_or(144.96),
         calendar: get(c"cal").unwrap_or_default(),
         name: get(c"name").unwrap_or_default(),
+        scene: get(c"scene").unwrap_or_default(),
     }
 }
 
@@ -92,5 +95,6 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     number(c"lon", config.longitude)?;
     text(c"cal", &config.calendar)?;
     text(c"name", &config.name)?;
+    text(c"scene", &config.scene)?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

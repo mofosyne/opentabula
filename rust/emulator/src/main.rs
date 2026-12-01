@@ -37,7 +37,7 @@ use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
 use opentabula_core::webapi::api_document;
-use opentabula_script::{api_markdown, run_with_libraries, Context, Limits, Outcome};
+use opentabula_script::{api_markdown, run_with_libraries, scene, Context, Limits, Outcome};
 
 const DEFAULT_WEATHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/open-meteo.json");
 const DEFAULT_CALENDAR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/calendar.ics");
@@ -215,22 +215,21 @@ fn run_file(
 ) -> Result<Outcome, String> {
     let source = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let context = Context {
+    // The host has already checked the name: it cannot leave the folder.
+    let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
+    Ok(run_with_libraries(&source, &name, frame, slots, context(options, width, height), Limits::default(), Some(&find)))
+}
+
+fn context(options: &Options, width: i32, height: i32) -> Context {
+    Context {
         local_time: options.time,
         battery_volts: if options.battery >= 0 { 3.3 + 0.009 * options.battery as f32 } else { 0.0 },
         battery_percent: options.battery,
         width,
         height,
-    };
-    // The host has already checked the name: it cannot leave the folder.
-    let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
-    Ok(run_with_libraries(&source, &name, frame, slots, context, Limits::default(), Some(&find)))
+    }
 }
 
-/// Grid of the proposed widget layout (docs/app-contract.md): 4 x 4 cells.
-const CELL_W: usize = 200;
-const CELL_H: usize = 120;
-const GRID: usize = 4;
 
 /// A scene file: {"widgets": [{"script": "clock.lua", "at": [0, 0], "size": [2, 1]}, ...]},
 /// paths relative to the scene file. Each widget draws in its own box, sees that
@@ -249,65 +248,13 @@ fn draw_scene_value(
     options: &Options,
     slots: &Value,
 ) -> Result<(Vec<u8>, Outcome), String> {
+    let placed = scene::parse(scene)?;
     let mut frame = vec![0xFF; FRAME_BYTES];
-    let mut taken = [[false; GRID]; GRID];
-    let mut total = Outcome { ok: true, ..Default::default() };
-    for (i, widget) in scene.get("widgets").map(Value::items).unwrap_or(&[]).iter().enumerate() {
-        let script = widget.get("script").and_then(Value::as_str).ok_or(format!("widget {i}: no script"))?;
-        let pair = |key: &str| -> Option<(usize, usize)> {
-            let items = widget.get(key)?.items();
-            Some((usize::try_from(items.first()?.as_int()?).ok()?, usize::try_from(items.get(1)?.as_int()?).ok()?))
-        };
-        let (col, row) = pair("at").ok_or(format!("widget {i}: \"at\" must be [column, row]"))?;
-        let (w, h) = pair("size").ok_or(format!("widget {i}: \"size\" must be [columns, rows]"))?;
-        if w == 0 || h == 0 || col + w > GRID || row + h > GRID {
-            return Err(format!("widget {i} ({script}): outside the 4 x 4 grid"));
-        }
-        for cells in &mut taken[row..row + h] {
-            for cell in &mut cells[col..col + w] {
-                if *cell {
-                    return Err(format!("widget {i} ({script}): overlaps another widget"));
-                }
-                *cell = true;
-            }
-        }
-        let (box_w, box_h) = (w * CELL_W, h * CELL_H);
-        let mut own = vec![0xFF; FRAME_BYTES];
-        let outcome = run_file(&base.join(script), options, slots, &mut own, box_w as i32, box_h as i32)?;
-        if !outcome.ok {
-            // The error stays in the widget's box; the others still draw.
-            own.fill(0xFF);
-            let mut canvas = opentabula_core::canvas::Canvas::new(&mut own);
-            let font = opentabula_core::font::find_font("sans18").unwrap();
-            let rect_w = box_w as i32 - 2;
-            canvas.rect(0, 0, box_w as i32, box_h as i32, opentabula_core::canvas::Black);
-            canvas.text(
-                font,
-                6,
-                6,
-                &format!("{script}: {}", outcome.error),
-                opentabula_core::canvas::Black,
-                opentabula_core::canvas::Align::Left,
-                rect_w - 10,
-            );
-            total.ok = false;
-            total.error.push_str(&format!("{script}: {}\n", outcome.error));
-        }
-        for line in outcome.log.lines() {
-            total.log.push_str(&format!("{script}: {line}\n"));
-        }
-        total.milliseconds += outcome.milliseconds;
-        total.peak_memory = total.peak_memory.max(outcome.peak_memory);
-        // Copy the box: cells are whole bytes wide (200 pixels = 25 bytes).
-        let row_bytes = 800 / 8;
-        let (x0, y0) = (col * CELL_W / 8, row * CELL_H);
-        for y in 0..box_h {
-            let from = y * row_bytes;
-            let to = (y0 + y) * row_bytes + x0;
-            frame[to..to + box_w / 8].copy_from_slice(&own[from..from + box_w / 8]);
-        }
-    }
-    Ok((frame, total))
+    let source = |script: &str| std::fs::read_to_string(base.join(script)).ok();
+    // The host has already checked the name: it cannot leave the folder.
+    let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
+    let outcome = scene::draw(&placed, &mut frame, slots, context(options, 800, 480), Limits::default(), &source, Some(&find));
+    Ok((frame, outcome))
 }
 
 fn report(outcome: &Outcome) {

@@ -143,7 +143,12 @@ press unless it adds a new site.
 **Done when** one scene shows weather, calendar and one package side by side,
 arranged by dragging. Started 2026-12-01 on the PC: `opentabula-emu edit` serves
 a drag-and-drop scene editor with the emulator's preview (`rust/emulator/src/
-editor.html`), a starting point for the device's page.
+editor.html`). On the board since 2026-12-02: scene drawing shared by emulator
+and firmware (`rust/script/src/scene.rs`); the firmware builds in the widgets,
+libraries and scenes of `layouts/`, keeps the chosen scene, and serves the same
+editor at `/editor` with a preview drawn on the device (a five-widget scene in
+about 320 ms) and saving behind the code. Left: packages as widgets (phase 4),
+per-widget settings, and your calendar in a scene.
 
 ### 6. XML and feeds
 

@@ -658,6 +658,23 @@ on their own ports, raw connections, `present`), local discovery and TCP, needed
 for OpenDisplay. Pages served by a source are back as [page apps](#page-apps). Also not covered: WebAssembly packages, Bluetooth, apps reacting to
 buttons, scene changes on a timer, requests that depend on private data.
 
+**Settings from a shared file** (proposed 2026-12-02, not designed further): a
+device can follow one static file that holds its scene, sources, packages (by
+URL and hash) and settings, fetched from an `https://` address you choose: a
+private web page, a GitHub Pages site, a file server. Change the file and every
+device that follows it updates at its next fetch. Pull only, so it needs no
+server beyond somewhere to put a file, and devices stay standalone when it is
+unreachable (they keep what they last applied).
+- **Signed, not only encrypted:** whoever can change the file controls the
+  devices, so the device applies only files signed with a key you set up on it
+  (over USB or its own access point, approved with the button). Following a
+  file is that standing approval; new code it names still shows on the admin
+  page.
+- **Secrets** (Wi-Fi passwords, a calendar address) are encrypted in the file
+  to a key set up on the devices, or left out and entered per device.
+- Still standalone: the file says what to fetch and draw, the device does the
+  fetching and drawing. Not a thin client.
+
 **Lua sensor drivers** (an `i2c/1` capability limited to approved addresses,
 and a "sense" run that, like a fetch run, fills a data set):
 only if sensors beyond the built-in ones are wanted. Until then a new sensor
@@ -682,14 +699,15 @@ Built and tested (C++ firmware, `rust/script`, `rust/emulator`): a draw run as
 `pcall` cannot catch; `draw/1` without `blit` and `redraw_at`; `slot`;
 `ctx.time`; `ctx.battery`; the Lua library list above; widgets clipped to their
 boxes on the 4 × 4 grid, with a failing widget showing its error in its box
-(emulator only). Strict globals, and the built-in modules `time/1`, `text/1` and `json/1`
+(emulator and Rust firmware, built-in widgets only; the scene editor at
+`/editor`). Strict globals, and the built-in modules `time/1`, `text/1` and `json/1`
 through `require`, in the Rust host only (`rust/script`, so the emulator and
 the Rust firmware); the C++ firmware is frozen and does not get them. Every
 run may `require` every built-in module until manifests exist.
 
-The emulator also offers `require(name)` for Lua libraries in `layouts/lib`
-(names `a-z`, `0-9`, `_`; each runs once per run, inside the same limits): a
-stand-in for library packages. The firmware does not offer it yet.
+The emulator and the Rust firmware also offer `require(name)` for Lua libraries
+in `layouts/lib` (names `a-z`, `0-9`, `_`; each runs once per run, inside the
+same limits; built into the firmware): a stand-in for library packages.
 
 `slot(name)` exists, reading the built-in connectors' data (only `weather` so
 far); in the emulator `--slots` adds others.

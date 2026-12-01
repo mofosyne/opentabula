@@ -9,6 +9,7 @@
 //! Not yet: deep sleep.
 
 mod battery;
+mod builtin;
 mod captive;
 mod console;
 mod keep;
@@ -35,8 +36,10 @@ use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::pages::{draw_access_point, draw_settings, AccessPointInfo, SettingsInfo};
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change};
+use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
+use opentabula_script::scene::{self, Placed};
 use opentabula_script::{run, Context, Limits};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
@@ -97,6 +100,8 @@ pub struct Shared {
     pub battery: Option<f32>,
     /// The name chosen in the settings, without ".local".
     pub chosen_name: Option<String>,
+    /// The scene on the screen; empty for the full-screen layout.
+    pub scene: Vec<Placed>,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
     /// "in use by another device".
     pub name_state: String,
@@ -169,7 +174,16 @@ impl Shared {
 
 /// Draws the layout script's picture of `slots`; on an error, a screen saying
 /// so. Returns the summary for the status page.
-pub fn render_main(frame: &mut [u8], slots: &Value, context: Context) -> String {
+pub fn render_main(frame: &mut [u8], slots: &Value, context: Context, placed: &[Placed]) -> String {
+    if !placed.is_empty() {
+        // A widget that fails shows its error in its own box; the rest draw.
+        let outcome = draw_scene(placed, frame, slots, context);
+        return if outcome.ok {
+            format!("ok, {} widgets, {} ms, {} bytes", placed.len(), outcome.milliseconds, outcome.peak_memory)
+        } else {
+            format!("error: {}", outcome.error.trim_end())
+        };
+    }
     let outcome = run(LAYOUT, "weather.lua", frame, slots, context, Limits::default());
     if outcome.ok {
         return format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory);
@@ -180,6 +194,23 @@ pub fn render_main(frame: &mut [u8], slots: &Value, context: Context) -> String 
     canvas.text(find_font("bold32").unwrap(), 24, 24, "Script error", Black, Align::Left, 0);
     canvas.text(find_font("sans18").unwrap(), 24, 90, &outcome.error, Black, Align::Left, 752);
     format!("error: {}", outcome.error)
+}
+
+/// Draws a scene of built-in widgets.
+pub fn draw_scene(placed: &[Placed], frame: &mut [u8], slots: &Value, context: Context) -> opentabula_script::Outcome {
+    let library = |name: &str| builtin::library(name);
+    scene::draw(placed, frame, slots, context, Limits::default(), &builtin::widget, Some(&library))
+}
+
+/// Checks a scene: inside the grid, no overlap, built-in widgets only.
+pub fn check_scene(scene_value: &Value) -> Result<Vec<Placed>, String> {
+    let placed = scene::parse(scene_value)?;
+    for p in &placed {
+        if builtin::widget(&p.script).is_none() {
+            return Err(format!("{} is not a widget on this device", p.script));
+        }
+    }
+    Ok(placed)
 }
 
 /// A QR code for the firmware's own pages; none if the text is too long.
@@ -275,13 +306,13 @@ impl Device {
         let stale = self.stale();
         let calendar_stale = self.calendar_stale();
         self.drawn_stale = stale || calendar_stale;
-        let (slots, context) = {
+        let (slots, context, placed) = {
             let mut s = self.shared();
             s.stale = stale;
             s.calendar_stale = calendar_stale;
-            (s.slots_for_drawing(), s.context())
+            (s.slots_for_drawing(), s.context(), s.scene.clone())
         };
-        let summary = render_main(&mut self.frame, &slots, context);
+        let summary = render_main(&mut self.frame, &slots, context, &placed);
         info!("script: {summary}");
         let mut s = self.shared();
         s.script = summary;
@@ -632,6 +663,26 @@ impl Device {
         }
     }
 
+    /// A checked scene as JSON; no widgets means the full-screen layout. Shown
+    /// at once, or when the settings page closes.
+    fn set_scene(&mut self, json: &str) {
+        let placed = from_json(json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v));
+        let placed = match placed {
+            Ok(placed) => placed,
+            Err(e) => {
+                println!("scene: {e}");
+                return;
+            }
+        };
+        self.config.scene = if placed.is_empty() { String::new() } else { scene::format(&placed) };
+        self.save();
+        println!("scene: {}", if placed.is_empty() { "full-screen layout".into() } else { format!("{} widgets", placed.len()) });
+        self.shared().scene = placed;
+        if !self.show_settings {
+            self.show();
+        }
+    }
+
     /// `None` goes back to the device's own name only.
     fn set_name(&mut self, name: Option<String>) {
         self.config.name = name.clone().unwrap_or_default();
@@ -709,6 +760,7 @@ impl Device {
             Change::Calendar(url) => self.set_calendar(url),
             Change::Wifi { ssid, password } => self.try_wifi(ssid, password),
             Change::Name(name) => self.set_name(name),
+            Change::Scene(json) => self.set_scene(&json),
         }
     }
 
@@ -795,6 +847,20 @@ impl Device {
                     println!("usage: name NAME (letters, digits, hyphens; not opentabula), or: name off");
                 }
             }
+            "scene" => {
+                if rest.is_empty() {
+                    let s = self.shared();
+                    println!("scene: {}", if s.scene.is_empty() { "full-screen layout".into() } else { scene::format(&s.scene) });
+                    let names: Vec<&str> = builtin::SCENES.iter().map(|(n, _)| *n).collect();
+                    println!("built in: {} (scene NAME), or: scene off", names.join(", "));
+                } else if rest == "off" {
+                    self.set_scene("{\"widgets\": []}");
+                } else if let Some(json) = builtin::scene(rest) {
+                    self.set_scene(json);
+                } else {
+                    println!("usage: scene, scene NAME (a built-in scene), or: scene off");
+                }
+            }
             "fetch" => self.update(),
             "redraw" => self.show(),
             // Same as the middle button.
@@ -822,7 +888,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 fetch, redraw, settings, ap, forget"
+                 scene [NAME|off], fetch, redraw, settings, ap, forget"
             ),
         }
     }
@@ -899,6 +965,7 @@ fn main() {
         peers: Vec::new(),
         battery: None,
         chosen_name: (!config.name.is_empty()).then(|| config.name.clone()),
+        scene: from_json(&config.scene).and_then(|v| check_scene(&v).ok()).unwrap_or_default(),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();

@@ -84,7 +84,10 @@ A widget that fails shows its error in its own box; the others still draw.
 
 ## Status
 
-The emulator runs widgets, scenes and libraries now. The device runs only the full-screen
-`firmware/scripts/weather.lua` until widgets land in the firmware (phase 5 of
-[../docs/plan.md](../docs/plan.md)); the format above may still change then (see
+The emulator and the Rust firmware both run widgets, scenes and libraries, with
+the same code (`rust/script/src/scene.rs`). The firmware builds in every file in
+`widgets/`, `lib/` and `scenes/`. On the device, a scene is chosen with the
+editor at `http://DEVICE/editor` (saving needs the code on the settings page) or
+`scene NAME` on the USB console; with no scene it shows the full-screen
+`firmware/scripts/weather.lua`. The format may still change with packages (see
 [../docs/app-contract.md](../docs/app-contract.md)).
