@@ -60,6 +60,25 @@ single widget with settings: `opentabula-emu render layouts/widgets/days.lua
 --set days=3 --set icons=false`. A widget with no manifest has no settings and
 any size.
 
+## Sources (preview)
+
+A source fetches data for widgets: `sources/NAME.lua` defines `fetch(ctx)`, with
+`NAME.json` beside it for its `hosts` (the only addresses it may contact) and
+settings. It has no drawing and no slots; it has `data` (its own data set) and
+`http.get`, and a run that fails changes nothing. This is the first step of
+[Phase 4](../docs/plan.md): sources run in the emulator and its tests, not yet
+in scenes or on the device. See [../docs/api.md](../docs/api.md#fetch-runs) and
+`sources/inventory.lua`:
+
+```bash
+rust/emulator/target/release/opentabula-emu fetch layouts/sources/inventory.lua \
+  --http https://inventory.example.com/stock.json=tests/fixtures/stock.json --data /tmp/inventory.json
+```
+
+`--http URL=FILE` answers a request from a file (`URL=503:FILE` for a status); any
+other request fails, since the emulator never uses the network. `--data FILE` is
+the data set, read first and written back after a successful run.
+
 ## Weather data
 
 `slot("weather")` has `place`, `now` (`temp`, `code`), `updated`, `stale` and

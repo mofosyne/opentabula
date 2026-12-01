@@ -2,7 +2,8 @@ use opentabula_core::canvas::FRAME_BYTES;
 use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
-use opentabula_script::{run, run_widget, run_with_libraries, Context, Limits};
+use opentabula_script::fetch::{FetchEnv, FetchOutcome, HttpReply};
+use opentabula_script::{run, run_fetch, run_widget, run_with_libraries, Context, Limits};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
 const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
@@ -284,4 +285,225 @@ fn settings_reach_the_widget() {
     let (outcome, _) =
         draw("function render(ctx) assert(type(ctx.settings) == 'table' and next(ctx.settings) == nil) end");
     assert!(outcome.ok, "{}", outcome.error);
+}
+
+// ---------------------------------------------------------------- fetch runs
+
+/// Runs `script` as a fetch run over `data`, answering requests from `answer`
+/// (which also gets to see what was asked). Allows api.example.com only.
+fn fetch_with(script: &str, data: &Value, answer: opentabula_script::fetch::Http) -> FetchOutcome {
+    let hosts = vec!["api.example.com".to_string()];
+    let env = FetchEnv { hosts: &hosts, http: answer };
+    let mut settings = Value::map();
+    settings.set("count", 2);
+    run_fetch(script, "source", data, &settings, &env, context(), Limits::fetch(), None)
+}
+
+fn reply(status: u16, body: &str) -> Result<HttpReply, String> {
+    Ok(HttpReply { status, body: body.as_bytes().to_vec() })
+}
+
+fn fetch(script: &str, data: &Value) -> FetchOutcome {
+    fetch_with(script, data, &|_, _| {
+        reply(200, r#"{"items":[{"name":"Paper A4","count":12},{"name":"Toner","count":1}]}"#)
+    })
+}
+
+#[test]
+fn a_fetch_run_fills_its_data_set() {
+    let mut data = Value::map();
+    data.set("kept", "from before").set("_etag", "old");
+    let out = fetch(
+        r#"local json = require('json/1')
+           function fetch(ctx)
+             assert(data.get('kept') == 'from before' and data.get('missing') == nil)
+             local status, body = http.get('https://api.example.com/items', { Accept = 'application/json' })
+             assert(status == 200)
+             local items = json.decode(body).items
+             data.set('items', items)
+             data.set('count', #items)
+             data.set('updated', ctx.time('%H:%M'))
+             data.set('_etag', 'new')
+             data.set('kept', nil)
+             assert(ctx.settings.count == 2 and #data.keys() == 4 and data.keys()[1] == '_etag')
+             print('fetched', #items)
+           end"#,
+        &data,
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    assert_eq!(out.outcome.log, "fetched 2\n");
+    assert_eq!(out.requests, 1);
+    let json = opentabula_core::json::to_json(&out.data);
+    assert_eq!(
+        json,
+        r#"{"_etag":"new","items":[{"count":12,"name":"Paper A4"},{"count":1,"name":"Toner"}],"count":2,"updated":"09:00"}"#
+    );
+}
+
+#[test]
+fn a_failed_fetch_run_changes_nothing() {
+    let mut data = Value::map();
+    data.set("kept", "from before");
+    for script in [
+        "function fetch() data.set('kept', 'changed') data.set('new', 1) error('boom') end",
+        "function fetch() data.set('kept', 'changed') while true do end end",
+        "function fetch() data.set('kept', nil) local x = nil + 1 end",
+    ] {
+        let out = fetch(script, &data);
+        assert!(!out.outcome.ok, "{script}");
+        assert_eq!(out.data, data, "{script}");
+    }
+}
+
+#[test]
+fn a_fetch_run_cannot_draw_or_read_slots() {
+    let out = fetch(
+        "function fetch() for _, name in ipairs({'clear','rect','text','slot','text_width','WIDTH','HEIGHT','BLACK'}) do \
+           assert(rawget(_G, name) == nil, name) end \
+           assert(type(data) == 'table' and type(http) == 'table' and type(print) == 'function') end",
+        &Value::map(),
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    // And a draw run has neither data nor http.
+    let (outcome, _) = draw("function render() assert(rawget(_G, 'data') == nil and rawget(_G, 'http') == nil) end");
+    assert!(outcome.ok, "{}", outcome.error);
+}
+
+#[test]
+fn entry_function_matches_the_run() {
+    let out = fetch("function render() end", &Value::map());
+    assert!(!out.outcome.ok && out.outcome.error.contains("no fetch(ctx) function"), "{}", out.outcome.error);
+    let (outcome, _) = draw("function fetch() end");
+    assert!(!outcome.ok && outcome.error.contains("no render(ctx) function"), "{}", outcome.error);
+}
+
+#[test]
+fn http_is_limited_to_approved_hosts_and_four_requests() {
+    // Refusals are errors in the script (nothing reaches the network).
+    let asked = std::cell::RefCell::new(Vec::<String>::new());
+    let answer = |url: &str, _: &[(String, String)]| {
+        asked.borrow_mut().push(url.to_string());
+        reply(200, "ok")
+    };
+    for (url, why) in [
+        ("http://api.example.com/", "https://"),
+        ("https://evil.com/", "not an approved host"),
+        ("https://api.example.com@evil.com/", "login or a port"),
+        ("https://api.example.com:8443/", "login or a port"),
+        ("https://192.168.1.1/", "not an approved host"),
+    ] {
+        let out = fetch_with(&format!("function fetch() http.get('{url}') end"), &Value::map(), &answer);
+        assert!(!out.outcome.ok && out.outcome.error.contains(why), "{url}: {}", out.outcome.error);
+    }
+    assert!(asked.borrow().is_empty(), "{:?}", asked.borrow());
+    for (script, why) in [
+        ("function fetch() http.get('https://api.example.com/', { Host = 'evil.com' }) end", "cannot be set"),
+        ("function fetch() http.get('https://api.example.com/', { A = 1 }) end", "must be a string"),
+        ("function fetch() http.get('https://api.example.com/', 'x') end", "table expected"),
+        ("function fetch() http.get() end", "string expected"),
+    ] {
+        let out = fetch_with(script, &Value::map(), &answer);
+        assert!(!out.outcome.ok && out.outcome.error.contains(why), "{script}: {}", out.outcome.error);
+    }
+    // Four requests, then the fifth is refused.
+    let out = fetch_with(
+        "function fetch() for i = 1, 4 do assert(http.get('https://api.example.com/' .. i)) end \
+           local ok, err = pcall(http.get, 'https://api.example.com/5') \
+           assert(not ok and err:find('at most 4 requests')) end",
+        &Value::map(),
+        &answer,
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    assert_eq!((out.requests, asked.borrow().len()), (4, 4));
+}
+
+#[test]
+fn http_failures_come_back_to_the_script() {
+    let down = |_: &str, _: &[(String, String)]| Err("no route to host".to_string());
+    let out = fetch_with(
+        "function fetch() local status, why = http.get('https://api.example.com/') \
+           assert(status == nil and why == 'no route to host') data.set('error', why) end",
+        &Value::map(),
+        &down,
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    assert_eq!(opentabula_core::json::to_json(&out.data), r#"{"error":"no route to host"}"#);
+    // A status other than 200 is still a reply; a body too large is a failure.
+    let out = fetch_with(
+        "function fetch() local status, body = http.get('https://api.example.com/') \
+           assert(status == 404 and body == 'nothing here') end",
+        &Value::map(),
+        &|_, _| reply(404, "nothing here"),
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    let huge = |_: &str, _: &[(String, String)]| Ok(HttpReply { status: 200, body: vec![b'x'; 600 * 1024] });
+    let out = fetch_with(
+        "function fetch() local status, why = http.get('https://api.example.com/') assert(status == nil and why:find('too large')) end",
+        &Value::map(),
+        &huge,
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+}
+
+#[test]
+fn headers_reach_the_network() {
+    let seen = std::cell::RefCell::new(Vec::new());
+    let answer = |_: &str, headers: &[(String, String)]| {
+        *seen.borrow_mut() = headers.to_vec();
+        reply(200, "")
+    };
+    let out = fetch_with(
+        "function fetch() http.get('https://api.example.com/', { ['X-Api-Key'] = 'k', Accept = 'text/plain' }) end",
+        &Value::map(),
+        &answer,
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    let mut got = seen.borrow().clone();
+    got.sort();
+    assert_eq!(got, [("Accept".to_string(), "text/plain".to_string()), ("X-Api-Key".to_string(), "k".to_string())]);
+}
+
+#[test]
+fn data_names_and_sizes_are_checked() {
+    for (script, why) in [
+        ("function fetch() data.set('Bad', 1) end", "a data name is"),
+        ("function fetch() data.set('', 1) end", "a data name is"),
+        ("function fetch() data.set(string.rep('a', 33), 1) end", "a data name is"),
+        ("function fetch() data.set('a b', 1) end", "a data name is"),
+        ("function fetch() data.get('../x') end", "a data name is"),
+        ("function fetch() data.set('f', print) end", "cannot hold a function"),
+        ("function fetch() data.set('big', string.rep('x', 300000)) end", "too long"),
+        (
+            "function fetch() data.set('a', string.rep('x', 200000)) data.set('b', string.rep('x', 200000)) end",
+            "over 256 KB",
+        ),
+        ("function fetch() local loop = {} loop.me = loop data.set('loop', loop) end", "nested too deep"),
+    ] {
+        let out = fetch(script, &Value::map());
+        assert!(!out.outcome.ok && out.outcome.error.contains(why), "{script}: {}", out.outcome.error);
+    }
+    // A leading underscore is allowed (values the source keeps to itself).
+    let out = fetch("function fetch() data.set('_x', 1) data.set('x_1', 2) end", &Value::map());
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    assert_eq!(opentabula_core::json::to_json(&out.data), r#"{"_x":1,"x_1":2}"#);
+}
+
+#[test]
+fn fetch_runs_stay_inside_the_limits() {
+    for script in [
+        "function fetch() while true do end end",
+        "function fetch() while true do pcall(function() while true do end end) end end",
+    ] {
+        let hosts: Vec<String> = Vec::new();
+        let none = |_: &str, _: &[(String, String)]| reply(200, "");
+        let env = FetchEnv { hosts: &hosts, http: &none };
+        let out = run_fetch(script, "t", &Value::map(), &Value::map(), &env, context(), Limits::fetch(), None);
+        assert!(!out.outcome.ok && out.outcome.error.contains("limit exceeded"), "{}", out.outcome.error);
+    }
+    // Strict globals, modules and libraries work in a fetch run too.
+    let out = fetch("function fetch() local x = undefined_name end", &Value::map());
+    assert!(!out.outcome.ok && out.outcome.error.contains("unknown global"), "{}", out.outcome.error);
+    let out = fetch("local time = require('time/1') function fetch() data.set('d', time.today()) end", &Value::map());
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    assert_eq!(opentabula_core::json::to_json(&out.data), r#"{"d":"2026-11-28"}"#);
 }

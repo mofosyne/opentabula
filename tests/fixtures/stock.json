@@ -1,0 +1,7 @@
+{ "items": [
+  { "name": "Paper A4", "count": 12 },
+  { "name": "Toner", "count": 1 },
+  { "name": "Staples", "count": 0 },
+  { "name": "Pens", "count": 40 },
+  { "broken": true }
+] }

@@ -4,6 +4,8 @@
 //!   opentabula-emu render LAYOUT.lua [-o OUT.png] [options]
 //!   opentabula-emu check LAYOUT.lua [options]
 //!   opentabula-emu serve LAYOUT.lua [--port 8080] [options]
+//!   opentabula-emu fetch SOURCE.lua [--data FILE] [--http URL=FILE]... [options]
+//!                                    run a source's fetch(ctx) once; the network is files
 //!   opentabula-emu edit SCENE.json [--port 8080] [options]   scene editor in the browser
 //!   opentabula-emu api               the API reference, as in docs/api.md
 //!
@@ -20,10 +22,14 @@
 //!   --stale          mark the weather as out of date
 //!   --settings       draw the firmware's settings page instead of the layout
 //!   --lib DIR        where require("name") finds name.lua (default: layouts/lib)
-//!   --set KEY=VALUE  a setting for the widget being rendered or checked (repeatable); the
-//!                    widget's manifest, NAME.json beside NAME.lua, says which exist
+//!   --set KEY=VALUE  a setting for the widget or source being run (repeatable); its
+//!                    manifest, NAME.json beside NAME.lua, says which exist
+//!   --data FILE      fetch: the source's data set (JSON), read first, written back on success
+//!   --http URL=FILE  fetch: answer a GET for URL with the file (URL=404:FILE for a status)
+//!   --allow HOST     fetch: also let the source contact HOST
 
 mod editor;
+mod fetch;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -62,8 +68,12 @@ struct Options {
     settings: bool,
     port: u16,
     lib: PathBuf,
-    /// `--set KEY=VALUE`, for a single widget.
+    /// `--set KEY=VALUE`, for a single widget or source.
     set: Vec<(String, String)>,
+    /// `fetch`: the data set file, `--http` fixtures and extra `--allow` hosts.
+    data: Option<PathBuf>,
+    http: Vec<String>,
+    allow: Vec<String>,
 }
 
 fn usage() -> ExitCode {
@@ -119,6 +129,9 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         port: 8080,
         lib: PathBuf::from(DEFAULT_LIB),
         set: Vec::new(),
+        data: None,
+        http: Vec::new(),
+        allow: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -139,6 +152,9 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--stale" => options.stale = true,
             "--settings" => options.settings = true,
             "--lib" => options.lib = value()?.into(),
+            "--data" => options.data = Some(value()?.into()),
+            "--http" => options.http.push(value()?),
+            "--allow" => options.allow.push(value()?),
             "--set" => {
                 let pair = value()?;
                 let (key, text) = pair.split_once('=').ok_or("--set needs KEY=VALUE")?;
@@ -461,6 +477,7 @@ fn main() -> ExitCode {
         "check" => check(&options),
         "serve" => serve(&options),
         "edit" => editor::edit(&options),
+        "fetch" => fetch::fetch(&options),
         _ => return usage(),
     };
     match result {

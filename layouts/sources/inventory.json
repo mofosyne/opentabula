@@ -1,0 +1,6 @@
+{
+  "hosts": ["inventory.example.com"],
+  "settings": [
+    { "key": "low_at", "label": "Low stock below", "type": "number", "min": 0, "max": 1000, "default": 5 }
+  ]
+}

@@ -3,6 +3,7 @@
 //! The Lua side is C (`csrc/host.c`), so Lua's error jumps never cross a Rust
 //! frame. It calls back into the `ot_*` functions here, which never raise.
 
+pub mod fetch;
 pub mod manifest;
 pub mod scene;
 
@@ -14,6 +15,8 @@ use opentabula_core::dates::{format_date, parse_date, parse_date_time};
 use opentabula_core::font::find_font;
 use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
+
+use crate::fetch::{FetchEnv, FetchOutcome, FetchResult, FetchState};
 use opentabula_core::text::{shorten, wrap};
 
 /// What a script may read besides its slots.
@@ -41,6 +44,14 @@ pub struct Limits {
     pub memory_bytes: usize,
     pub instructions: i64,
     pub milliseconds: u32,
+}
+
+impl Limits {
+    /// For a fetch run: the same memory and instructions, and 20 s, since a
+    /// request takes time.
+    pub fn fetch() -> Self {
+        Limits { milliseconds: 20_000, ..Limits::default() }
+    }
 }
 
 impl Default for Limits {
@@ -92,6 +103,7 @@ extern "C" {
         context: *const CContext,
         limits: *const CLimits,
         libraries: c_int,
+        mode: c_int,
         result: *mut CResult,
     ) -> c_int;
 }
@@ -105,6 +117,8 @@ struct Run<'a> {
     frame: &'a mut [u8],
     slots: &'a Value,
     settings: &'a Value,
+    /// Set for a fetch run only.
+    fetch: Option<FetchState<'a>>,
     libraries: Option<Libraries<'a>>,
     library_source: String,
     encoded: Vec<u8>,
@@ -146,10 +160,52 @@ pub fn run_widget(
     libraries: Option<Libraries>,
 ) -> Outcome {
     assert_eq!(frame.len(), FRAME_BYTES);
+    run_inner(0, source, name, frame, slots, settings, None, context, limits, libraries).0
+}
+
+/// Runs a source's `fetch(ctx)`: it has `data` (a copy of `data`, the source's own
+/// data set) and `http` (GET to `env.hosts` only, at most
+/// [`fetch::MAX_REQUESTS`] times), and cannot draw or read slots. The data set
+/// comes back changed only if the run succeeded. Fetch runs get a longer time
+/// than draw runs by default: pass [`Limits::fetch`].
+#[allow(clippy::too_many_arguments)]
+pub fn run_fetch(
+    source: &str,
+    name: &str,
+    data: &Value,
+    settings: &Value,
+    env: &FetchEnv,
+    context: Context,
+    limits: Limits,
+    libraries: Option<Libraries>,
+) -> FetchOutcome {
+    let state = FetchState { data: data.clone(), hosts: env.hosts, http: env.http, requests: 0, body: Vec::new() };
+    let mut no_frame: [u8; 0] = [];
+    let (outcome, result) =
+        run_inner(1, source, name, &mut no_frame, &Value::map(), settings, Some(state), context, limits, libraries);
+    let result = result.unwrap_or(FetchResult { data: data.clone(), requests: 0 });
+    let data = if outcome.ok { result.data } else { data.clone() };
+    FetchOutcome { outcome, data, requests: result.requests }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_inner(
+    mode: c_int,
+    source: &str,
+    name: &str,
+    frame: &mut [u8],
+    slots: &Value,
+    settings: &Value,
+    fetch: Option<FetchState>,
+    context: Context,
+    limits: Limits,
+    libraries: Option<Libraries>,
+) -> (Outcome, Option<FetchResult>) {
     let mut run = Run {
         frame,
         slots,
         settings,
+        fetch,
         libraries,
         library_source: String::new(),
         encoded: Vec::new(),
@@ -179,17 +235,20 @@ pub fn run_widget(
             &ccontext,
             &climits,
             run.libraries.is_some() as c_int,
+            mode,
             &mut result,
         );
     }
     let error = unsafe { CStr::from_ptr(result.error.as_ptr()) }.to_string_lossy().into_owned();
-    Outcome {
+    let fetched = run.fetch.take().map(|state| FetchResult { data: state.data, requests: state.requests });
+    let outcome = Outcome {
         ok: result.ok != 0,
         error,
         peak_memory: result.peak_memory,
         milliseconds: result.milliseconds,
         log: run.log,
-    }
+    };
+    (outcome, fetched)
 }
 
 // ---------------------------------------------------------------- slot encoding
@@ -503,6 +562,125 @@ unsafe extern "C" fn ot_settings(ctx: *mut c_void, data: *mut *const u8, len: *m
     0
 }
 
+// ---------------------------------------------------------------- fetch runs
+
+/// Copies `msg` into the 128-byte `err` buffer, cut to fit.
+unsafe fn put_err(err: *mut c_char, msg: &str) {
+    let n = msg.len().min(127);
+    core::ptr::copy_nonoverlapping(msg.as_ptr(), err as *mut u8, n);
+    *err.add(n) = 0;
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_data_get(
+    ctx: *mut c_void,
+    name: *const c_char,
+    data: *mut *const u8,
+    len: *mut usize,
+) -> c_int {
+    let run = run_of(ctx);
+    let (Some(state), Ok(name)) = (run.fetch.as_ref(), CStr::from_ptr(name).to_str()) else { return -1 };
+    let Some(value) = state.data.get(name) else { return -1 };
+    run.encoded.clear();
+    encode(value, &mut run.encoded);
+    *data = run.encoded.as_ptr();
+    *len = run.encoded.len();
+    0
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_data_set(
+    ctx: *mut c_void,
+    name: *const c_char,
+    json: *const c_char,
+    len: usize,
+    err: *mut c_char,
+) -> c_int {
+    let run = run_of(ctx);
+    let (Some(state), Ok(name)) = (run.fetch.as_mut(), CStr::from_ptr(name).to_str()) else {
+        put_err(err, "this run has no data set");
+        return 1;
+    };
+    let Some(value) = core::str::from_utf8(bytes(json, len)).ok().and_then(from_json) else {
+        put_err(err, "that value cannot be stored");
+        return 1;
+    };
+    match crate::fetch::set_value(&mut state.data, name, value) {
+        Ok(()) => 0,
+        Err(e) => {
+            put_err(err, &e);
+            1
+        }
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_data_keys(ctx: *mut c_void, data: *mut *const u8, len: *mut usize) -> c_int {
+    let run = run_of(ctx);
+    let Some(state) = run.fetch.as_ref() else { return -1 };
+    run.encoded.clear();
+    encode(&crate::fetch::keys(&state.data), &mut run.encoded);
+    *data = run.encoded.as_ptr();
+    *len = run.encoded.len();
+    0
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_http_get(
+    ctx: *mut c_void,
+    url: *const c_char,
+    url_len: usize,
+    headers: *const c_char,
+    headers_len: usize,
+    status: *mut c_int,
+    body: *mut *const u8,
+    body_len: *mut usize,
+    err: *mut c_char,
+) -> c_int {
+    use crate::fetch::{check_url, read_headers, MAX_BODY, MAX_REQUESTS};
+    let run = run_of(ctx);
+    let Some(state) = run.fetch.as_mut() else {
+        put_err(err, "this run cannot use the network");
+        return 2;
+    };
+    let url = String::from_utf8_lossy(bytes(url, url_len));
+    let headers = String::from_utf8_lossy(bytes(headers, headers_len));
+    // Refusals first: they are errors in the script, whatever the network does.
+    if let Err(e) = check_url(&url, state.hosts) {
+        put_err(err, &e);
+        return 2;
+    }
+    let pairs = match read_headers(&headers) {
+        Ok(pairs) => pairs,
+        Err(e) => {
+            put_err(err, &e);
+            return 2;
+        }
+    };
+    if state.requests >= MAX_REQUESTS {
+        put_err(err, &format!("at most {MAX_REQUESTS} requests in one fetch run"));
+        return 2;
+    }
+    state.requests += 1;
+    match (state.http)(&url, &pairs) {
+        Ok(reply) if reply.body.len() > MAX_BODY => {
+            put_err(err, "the response is too large");
+            1
+        }
+        Ok(reply) => {
+            state.body = reply.body;
+            *status = c_int::from(reply.status);
+            *body = state.body.as_ptr();
+            *body_len = state.body.len();
+            0
+        }
+        Err(e) => {
+            put_err(err, &e);
+            1
+        }
+    }
+}
+
 #[no_mangle]
 unsafe extern "C" fn ot_font_height(font: *const c_char) -> c_int {
     find_font(&CStr::from_ptr(font).to_string_lossy()).map_or(-1, |f| f.line_height)
@@ -611,6 +789,20 @@ pub fn api_markdown() -> String {
              pixels. The width drawn, or nil if it does not fit.",
         ),
     ];
+    let fetch_api: [(&str, &str); 5] = [
+        ("data.get(name)", "The value in the source's data set, or nil."),
+        (
+            "data.set(name, value)",
+            "Sets a value (anything json.encode takes); nil removes it. Over 256 KB is an error.",
+        ),
+        ("data.keys()", "The names in the data set, sorted."),
+        (
+            "http.get(url [, headers])",
+            "status, body of a GET; or nil and a reason when the request failed. Only https:// on the manifest's \
+             hosts (no login, no port): anything else is an error. headers: a table of strings.",
+        ),
+        ("print(...)", "Write to the device log."),
+    ];
     let mut out = String::from(
         "# Draw API\n\nGenerated from `rust/script/src/lib.rs`.\n\nA script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are \
          BLACK and WHITE, and (0, 0) is the top left.\n\n| Call | What it does |\n|---|---|\n",
@@ -625,6 +817,19 @@ pub fn api_markdown() -> String {
     for (signature, doc) in modules {
         out.push_str(&format!("| `{signature}` | {doc} |\n"));
     }
+    out.push_str(
+        "\n## Fetch runs\n\nA source defines `fetch(ctx)` instead of `render(ctx)`, and is run when its data is due. \
+         It cannot draw and has no slots: it has its own data set and, for the hosts its manifest lists, HTTP. \
+         `ctx` has `time`, `battery` and `settings`; the modules and libraries work as in a draw run. A run that \
+         fails changes nothing; one that returns normally keeps what it set. At most 4 requests, 512 KB a \
+         response, 256 KB of data, 20 s.\n\n| Call | What it does |\n|---|---|\n",
+    );
+    for (signature, doc) in fetch_api {
+        out.push_str(&format!("| `{signature}` | {doc} |\n"));
+    }
+    out.push_str(
+        "\nA name is 1 to 32 of a-z, 0-9 and _; one starting with _ stays with the source (widgets never get it).\n",
+    );
     out.push_str(
         "\nFonts: `sans18`, `sans24`, `bold24`, `bold32`, `bold48`, `digits128` (`digits128` has only digits \
          and `% - . : ? °`).\n\nAvailable Lua libraries: base (without dofile, loadfile, load), table, string, \

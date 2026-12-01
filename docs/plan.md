@@ -128,6 +128,13 @@ the weather). Left: widgets on the device (phase 5), then your own calendar.
 
 ### 4. Packages and fetch runs
 
+Started 2026-12-02 on the PC, in the Rust host and the emulator: fetch runs
+(`fetch(ctx)` with `data/1` and `http/1`, hosts from the manifest, the network
+replaced by files for tests), `opentabula-emu fetch`, an example source
+(`layouts/sources/inventory.lua`). Next: sources in scenes with widgets reading
+their data sets, then the device (its HTTPS client, kept data in flash, due
+times), then packages by URL and hash with approval.
+
 Package list with URL and SHA-256, approval by holding the top button, settings
 forms drawn by the host, fetch runs with `http`, `publish`, `results`, waking and
 batching.

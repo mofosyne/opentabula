@@ -73,6 +73,20 @@ Loaded with `local time = require("time/1")`, `require("text/1")`, `require("jso
 | `qr.encode(text [, level])` | A QR code: its size in modules and a string of "1" (dark) and "0", row by row; nil if the text does not fit. Level "L", "M" (default), "Q" or "H" (more survives damage, less fits). |
 | `qr.draw(text, x, y [, {size, scale, border, level}])` | Draws a QR code with its top left at x, y: black on a white quiet zone of `border` modules (default 2). `scale` is pixels per module (default 2), or `size` picks the largest scale that fits that many pixels. The width drawn, or nil if it does not fit. |
 
+## Fetch runs
+
+A source defines `fetch(ctx)` instead of `render(ctx)`, and is run when its data is due. It cannot draw and has no slots: it has its own data set and, for the hosts its manifest lists, HTTP. `ctx` has `time`, `battery` and `settings`; the modules and libraries work as in a draw run. A run that fails changes nothing; one that returns normally keeps what it set. At most 4 requests, 512 KB a response, 256 KB of data, 20 s.
+
+| Call | What it does |
+|---|---|
+| `data.get(name)` | The value in the source's data set, or nil. |
+| `data.set(name, value)` | Sets a value (anything json.encode takes); nil removes it. Over 256 KB is an error. |
+| `data.keys()` | The names in the data set, sorted. |
+| `http.get(url [, headers])` | status, body of a GET; or nil and a reason when the request failed. Only https:// on the manifest's hosts (no login, no port): anything else is an error. headers: a table of strings. |
+| `print(...)` | Write to the device log. |
+
+A name is 1 to 32 of a-z, 0-9 and _; one starting with _ stays with the source (widgets never get it).
+
 Fonts: `sans18`, `sans24`, `bold24`, `bold32`, `bold48`, `digits128` (`digits128` has only digits and `% - . : ? °`).
 
 Available Lua libraries: base (without dofile, loadfile, load), table, string, math, utf8.

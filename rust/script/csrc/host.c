@@ -48,12 +48,25 @@ int ot_font_height(const char *font); /* -1 for an unknown font */
  * row by row, one byte (0 or 1) each; valid until the next call. Nonzero if
  * the text does not fit. */
 int ot_qr_encode(void *ctx, const char *s, size_t len, char level, const unsigned char **modules, int *size);
+/* Fetch runs only: the source's own data set, and HTTP GET. Each returns 0 on
+ * success. ot_data_get: -1 when there is no such value. ot_data_set takes the value
+ * as JSON ("null" removes it); nonzero with a message in err. ot_http_get: 1 for a
+ * failed request (the script gets nil and the message), 2 for one the host refuses
+ * (an error in the script); err holds a sentence either way. The body and the
+ * encoded values stay valid until the next call. */
+int ot_data_get(void *ctx, const char *name, const unsigned char **data, size_t *len);
+int ot_data_set(void *ctx, const char *name, const char *json, size_t len, char err[128]);
+int ot_data_keys(void *ctx, const unsigned char **data, size_t *len);
+int ot_http_get(void *ctx, const char *url, size_t url_len, const char *headers_json, size_t headers_len,
+                int *status, const unsigned char **body, size_t *body_len, char err[128]);
 /* The widget's settings (a map) in the encoding read by push_value; 0 if given. */
 int ot_settings(void *ctx, const unsigned char **data, size_t *len);
 /* JSON text to a value in the encoding read by push_value; nonzero if not JSON. */
 int ot_json_decode(void *ctx, const char *s, size_t len, const unsigned char **data, size_t *data_len);
 
 enum {
+    URL_LIMIT = 2048,
+    HEADERS_LIMIT = 2048,
     HOOK_STEP = 1000,
     COORD_LIMIT = 4000,
     TEXT_LIMIT = 1024,
@@ -76,6 +89,7 @@ typedef struct {
     size_t source_len;
     const char *name;
     int libraries; /* whether require() is offered */
+    int mode;      /* OT_RUN_DRAW or OT_RUN_FETCH */
     size_t memory, peak_memory;
     long instructions;
     uint32_t started;
@@ -806,6 +820,95 @@ static int qr_draw(lua_State *L) {
 
 static const luaL_Reg QR_API[] = {{"encode", qr_encode}, {"draw", qr_draw}, {NULL, NULL}};
 
+/* ------------------------------------------------------------ fetch runs */
+
+/* A data name: 1 to 32 of a-z, 0-9 and _, with an optional leading _ for values
+ * widgets never get. */
+static const char *data_name_arg(lua_State *L, int arg) {
+    size_t len;
+    const char *s = luaL_checklstring(L, arg, &len);
+    size_t i = (len > 0 && s[0] == '_') ? 1 : 0;
+    int valid = len > i && len - i <= 32;
+    for (size_t k = i; valid && k < len; k++)
+        valid = (s[k] >= 'a' && s[k] <= 'z') || (s[k] >= '0' && s[k] <= '9') || s[k] == '_';
+    if (!valid) luaL_argerror(L, arg, "a data name is 1 to 32 of a-z, 0-9 and _, with an optional leading _");
+    return s;
+}
+
+static int data_get(lua_State *L) {
+    const char *name = data_name_arg(L, 1);
+    const unsigned char *data;
+    size_t len;
+    if (ot_data_get(ctx_of(L), name, &data, &len) != 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    reader_t r = {data, data + len};
+    push_value(L, &r);
+    return 1;
+}
+
+static int data_set(lua_State *L) {
+    const char *name = data_name_arg(L, 1);
+    luaL_checkany(L, 2);
+    lua_settop(L, 2);
+    lua_pushcfunction(L, json_encode); /* the value as JSON, with json.encode's rules */
+    lua_pushvalue(L, 2);
+    lua_call(L, 1, 1);
+    size_t len;
+    const char *json = lua_tolstring(L, -1, &len);
+    char err[128] = "";
+    if (ot_data_set(ctx_of(L), name, json, len, err) != 0) return luaL_error(L, "%s", err);
+    return 0;
+}
+
+static int data_keys(lua_State *L) {
+    const unsigned char *data;
+    size_t len;
+    if (ot_data_keys(ctx_of(L), &data, &len) != 0) return luaL_error(L, "no data set");
+    reader_t r = {data, data + len};
+    push_value(L, &r);
+    return 1;
+}
+
+static const luaL_Reg DATA_API[] = {{"get", data_get}, {"set", data_set}, {"keys", data_keys}, {NULL, NULL}};
+
+/* http.get(url [, headers]) -> status, body; or nil and a message when the request
+ * failed. A URL the host refuses (a host that is not approved, too many requests)
+ * is an error. */
+static int http_get(lua_State *L) {
+    size_t url_len;
+    const char *url = luaL_checklstring(L, 1, &url_len);
+    luaL_argcheck(L, url_len <= URL_LIMIT, 1, "URL too long");
+    const char *headers = "{}";
+    size_t headers_len = 2;
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        lua_settop(L, 2);
+        lua_pushcfunction(L, json_encode);
+        lua_pushvalue(L, 2);
+        lua_call(L, 1, 1);
+        headers = lua_tolstring(L, -1, &headers_len);
+        luaL_argcheck(L, headers_len <= HEADERS_LIMIT, 2, "headers too long");
+    }
+    int status = 0;
+    const unsigned char *body = NULL;
+    size_t body_len = 0;
+    char err[128] = "";
+    int rc = ot_http_get(ctx_of(L), url, url_len, headers, headers_len, &status, &body, &body_len, err);
+    if (rc == 2) return luaL_error(L, "%s", err);
+    if (rc != 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, err);
+        return 2;
+    }
+    lua_pushinteger(L, status);
+    lua_pushlstring(L, (const char *)body, body_len);
+    return 2;
+}
+
+static const luaL_Reg HTTP_API[] = {{"get", http_get}, {NULL, NULL}};
+
 /* Built-in modules, loaded with require("name/version"). */
 static const struct {
     const char *name;
@@ -917,10 +1020,19 @@ static void open_sandbox(lua_State *L) {
     lua_pushcclosure(L, safe_setmetatable, 1);
     lua_setglobal(L, "setmetatable");
 
-    for (const luaL_Reg *e = DRAW_API; e->name; e++) lua_register(L, e->name, e->func);
     lua_newtable(L);
     lua_setfield(L, LUA_REGISTRYINDEX, LIBRARIES_KEY);
     lua_register(L, "require", api_require);
+    if (run_of(L)->mode == OT_RUN_FETCH) {
+        /* A fetch run cannot draw or read slots: it has its own data set and HTTP. */
+        lua_register(L, "print", api_print);
+        luaL_newlib(L, DATA_API);
+        lua_setglobal(L, "data");
+        luaL_newlib(L, HTTP_API);
+        lua_setglobal(L, "http");
+        return;
+    }
+    for (const luaL_Reg *e = DRAW_API; e->name; e++) lua_register(L, e->name, e->func);
     const struct {
         const char *name;
         int value;
@@ -966,7 +1078,8 @@ static int protected_run(lua_State *L) {
     lua_sethook(L, hook, LUA_MASKCOUNT, HOOK_STEP);
     if (luaL_loadbufferx(L, run->source, run->source_len, run->name, "t") != LUA_OK) return lua_error(L);
     lua_call(L, 0, 0);
-    if (lua_getglobal(L, "render") != LUA_TFUNCTION) return luaL_error(L, "script has no render(ctx) function");
+    const char *entry = run->mode == OT_RUN_FETCH ? "fetch" : "render";
+    if (lua_getglobal(L, entry) != LUA_TFUNCTION) return luaL_error(L, "script has no %s(ctx) function", entry);
     lock_globals(L);
     lua_createtable(L, 0, 3);
     lua_pushcfunction(L, ctx_time);
@@ -987,7 +1100,7 @@ static int protected_run(lua_State *L) {
 }
 
 int ot_script_run(const char *source, size_t len, const char *name, void *ctx, const ot_script_context *context,
-                  const ot_script_limits *limits, int libraries, ot_script_result *result) {
+                  const ot_script_limits *limits, int libraries, int mode, ot_script_result *result) {
     memset(result, 0, sizeof *result);
     run_t run = {0};
     run.ctx = ctx;
@@ -997,6 +1110,7 @@ int ot_script_run(const char *source, size_t len, const char *name, void *ctx, c
     run.source_len = len;
     run.name = name;
     run.libraries = libraries;
+    run.mode = mode;
     run.started = ot_millis(ctx);
 
     lua_State *L = lua_newstate(allocate, &run);
@@ -1005,7 +1119,7 @@ int ot_script_run(const char *source, size_t len, const char *name, void *ctx, c
         return 0;
     }
     *(run_t **)lua_getextraspace(L) = &run;
-    ot_draw_clear(ctx, WHITE);
+    if (mode == OT_RUN_DRAW) ot_draw_clear(ctx, WHITE);
     lua_pushcfunction(L, protected_run);
     int ok = lua_pcall(L, 0, 0, 0) == LUA_OK;
     if (!ok) {

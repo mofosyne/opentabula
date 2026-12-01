@@ -42,6 +42,8 @@ $E render layouts/scenes/example.json -o /tmp/scene.png
 $E render my.lua --slots my-slots.json --time 2026-12-24T18:00 --battery none
 $E serve layouts/scenes/example.json --port 8080   # the device's web API, redrawn per request
 $E edit layouts/scenes/example.json --port 8080    # scene editor in the browser: place, resize, save
+$E fetch layouts/sources/inventory.lua --http https://inventory.example.com/stock.json=tests/fixtures/stock.json
+                                                   # a source's fetch(ctx); the network is files
 $E api > docs/api.md                               # regenerate the API reference
 ```
 

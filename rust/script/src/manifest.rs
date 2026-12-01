@@ -12,12 +12,15 @@
 //!     { "key": "title", "label": "Title", "type": "text", "max_len": 24, "default": "" } ] }
 //! ```
 //!
-//! Numbers are whole. Shared by the emulator and the firmware.
+//! A source (a widget's `fetch`) also lists the hosts it may contact, exact lower
+//! case names: `"hosts": ["api.example.com"]`. Numbers are whole. Shared by the
+//! emulator and the firmware.
 
 use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
 
 const MAX_SETTINGS: usize = 8;
+const MAX_HOSTS: usize = 8;
 const MAX_OPTIONS: usize = 12;
 const MAX_KEY: usize = 24;
 const MAX_LABEL: usize = 40;
@@ -45,12 +48,30 @@ pub struct Manifest {
     /// Columns and rows of the smallest box the widget draws in.
     pub min_size: (usize, usize),
     pub settings: Vec<Setting>,
+    /// Hosts a fetch run may contact (exact, lower case); none by default.
+    pub hosts: Vec<String>,
 }
 
 impl Default for Manifest {
     fn default() -> Self {
-        Manifest { min_size: (1, 1), settings: Vec::new() }
+        Manifest { min_size: (1, 1), settings: Vec::new(), hosts: Vec::new() }
     }
+}
+
+/// A host name a source may be approved for: letters, digits, dots and hyphens in
+/// lower case, with a dot, and not an address or a name on the local network.
+fn valid_host(host: &str) -> bool {
+    let labels_ok = host.split('.').all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'));
+    let address = host.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    host.len() <= 100
+        && host.contains('.')
+        && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+        && labels_ok
+        && !address
+        && host != "localhost"
+        && !host.ends_with(".local")
+        && !host.ends_with(".localhost")
+        && !host.ends_with(".internal")
 }
 
 fn valid_key(key: &str) -> bool {
@@ -195,6 +216,21 @@ impl Manifest {
             };
             manifest.min_size = (columns as usize, rows as usize);
         }
+        if let Some(list) = value.get("hosts") {
+            let items = list.items();
+            if !matches!(list, Value::List(_)) || items.len() > MAX_HOSTS {
+                return Err(format!("\"hosts\" is a list of at most {MAX_HOSTS} host names"));
+            }
+            for item in items {
+                let host = item.as_str().filter(|h| valid_host(h));
+                let host =
+                    host.ok_or("a host is a lower case name such as api.example.com (no address, port or wildcard)")?;
+                if manifest.hosts.iter().any(|h| h == host) {
+                    return Err(format!("{host}: listed twice"));
+                }
+                manifest.hosts.push(host.to_string());
+            }
+        }
         if let Some(list) = value.get("settings") {
             let items = list.items();
             if !matches!(list, Value::List(_)) || items.len() > MAX_SETTINGS {
@@ -315,6 +351,34 @@ mod tests {
         let many: Vec<String> =
             (0..9).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
         assert!(Manifest::parse(&format!(r#"{{"settings":[{}]}}"#, many.join(","))).is_err());
+    }
+
+    #[test]
+    fn reads_hosts() {
+        let m = Manifest::parse(r#"{"hosts":["api.example.com","feeds.example.org"]}"#).unwrap();
+        assert_eq!(m.hosts, ["api.example.com", "feeds.example.org"]);
+        assert!(Manifest::parse("{}").unwrap().hosts.is_empty());
+        for bad in [
+            r#"{"hosts":"api.example.com"}"#,
+            r#"{"hosts":["API.example.com"]}"#,
+            r#"{"hosts":["*.example.com"]}"#,
+            r#"{"hosts":["example.com:8443"]}"#,
+            r#"{"hosts":["https://example.com"]}"#,
+            r#"{"hosts":["example.com/path"]}"#,
+            r#"{"hosts":["localhost"]}"#,
+            r#"{"hosts":["printer.local"]}"#,
+            r#"{"hosts":["192.168.1.10"]}"#,
+            r#"{"hosts":["single"]}"#,
+            r#"{"hosts":[".example.com"]}"#,
+            r#"{"hosts":["a..example.com"]}"#,
+            r#"{"hosts":["-a.example.com"]}"#,
+            r#"{"hosts":["a.example.com","a.example.com"]}"#,
+            r#"{"hosts":[5]}"#,
+        ] {
+            assert!(Manifest::parse(bad).is_err(), "{bad}");
+        }
+        let nine: Vec<String> = (0..9).map(|i| format!(r#""h{i}.example.com""#)).collect();
+        assert!(Manifest::parse(&format!(r#"{{"hosts":[{}]}}"#, nine.join(","))).is_err());
     }
 
     #[test]

@@ -721,8 +721,21 @@ same limits; built into the firmware): a stand-in for library packages.
 `slot(name)` exists, reading the built-in connectors' data (only `weather` so
 far); in the emulator `--slots` adds others.
 
-Not yet: `qr/1` (and `blit`), chunked loading, fetch runs, pushes, packages and
-approval, modules, settings, shared values, linking, kept data sets.
+Per-widget settings (`NAME.json` manifests, a form in the editor, `ctx.settings`),
+and `qr/1`, are built too; see [../layouts/README.md](../layouts/README.md).
+
+Fetch runs, 2026-12-02, in the Rust host and the emulator (not on the device
+yet): a source's `fetch(ctx)` with `data/1` (its own data set; a run that fails
+changes nothing) and `http/1` (GET to the manifest's `hosts` only, https, no login
+or port, 4 requests, 512 KB a response), no drawing and no slots, 20 s.
+`opentabula-emu fetch SOURCE.lua --http URL=FILE` runs one with the network
+replaced by files; `layouts/sources/inventory.lua` is an example. The manifest of
+a source is `NAME.json` beside it, with `hosts` and `settings`.
+
+Not yet: `blit` and `redraw_at`, chunked loading, sources in scenes and widgets
+reading their data sets (linking), the device's side of fetch runs (its HTTPS
+client, due times, kept data in flash), pushes, packages and approval, shared
+values.
 
 The emulator's scene file is a simpler stand-in, a list of scripts placed on the
 grid (see [../layouts/README.md](../layouts/README.md)). It becomes the format
