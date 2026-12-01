@@ -8,6 +8,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -43,12 +44,16 @@ int ot_text_wrap(void *ctx, const char *s, size_t len, const char *font, int max
 int ot_text_shorten(void *ctx, const char *s, size_t len, const char *font, int max_w, const unsigned char **data,
                     size_t *data_len);
 int ot_font_height(const char *font); /* -1 for an unknown font */
+/* JSON text to a value in the encoding read by push_value; nonzero if not JSON. */
+int ot_json_decode(void *ctx, const char *s, size_t len, const unsigned char **data, size_t *data_len);
 
 enum {
     HOOK_STEP = 1000,
     COORD_LIMIT = 4000,
     TEXT_LIMIT = 1024,
     WRAP_LIMIT = 4096,
+    JSON_LIMIT = 256 * 1024,
+    JSON_DEPTH = 32,
     LIBRARY_NAME_LIMIT = 32,
     BLACK = 0,
     WHITE = 1
@@ -549,11 +554,178 @@ static const luaL_Reg TEXT_API[] = {
     {"wrap", text_wrap}, {"shorten", text_shorten}, {"fit", text_fit}, {"height", text_height}, {NULL, NULL},
 };
 
+/* json/1: JSON text to Lua values and back. null becomes nil (so it leaves a
+ * hole in a list); an empty table becomes {}. Object keys are written sorted, so
+ * the same table always gives the same text. */
+
+static int json_decode(lua_State *L) {
+    size_t len;
+    const char *s = luaL_checklstring(L, 1, &len);
+    luaL_argcheck(L, len <= JSON_LIMIT, 1, "text too long");
+    const unsigned char *data;
+    size_t data_len;
+    if (ot_json_decode(ctx_of(L), s, len, &data, &data_len) != 0) {
+        lua_pushnil(L);
+        lua_pushliteral(L, "not valid JSON");
+        return 2;
+    }
+    reader_t r = {data, data + data_len};
+    push_value(L, &r);
+    return 1;
+}
+
+/* The text being written lives in a userdata at a fixed stack slot, so Lua owns
+ * the memory: an error part way leaks nothing, and the run's limits count it. */
+typedef struct {
+    lua_State *L;
+    int slot;
+    char *data;
+    size_t len, cap;
+} jbuf_t;
+
+static void jb_add(jbuf_t *b, const char *s, size_t n) {
+    if (n > JSON_LIMIT - b->len) luaL_error(b->L, "JSON text too long");
+    if (b->len + n > b->cap) {
+        size_t cap = b->cap * 2;
+        while (cap < b->len + n) cap *= 2;
+        if (cap > JSON_LIMIT) cap = JSON_LIMIT;
+        char *bigger = lua_newuserdatauv(b->L, cap, 0);
+        memcpy(bigger, b->data, b->len);
+        lua_replace(b->L, b->slot);
+        b->data = bigger;
+        b->cap = cap;
+    }
+    memcpy(b->data + b->len, s, n);
+    b->len += n;
+}
+
+static void jb_string(jbuf_t *b, const char *s, size_t len) {
+    jb_add(b, "\"", 1);
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        char esc[8];
+        const char *out = NULL;
+        switch (c) {
+        case '"': out = "\\\""; break;
+        case '\\': out = "\\\\"; break;
+        case '\n': out = "\\n"; break;
+        case '\r': out = "\\r"; break;
+        case '\t': out = "\\t"; break;
+        case '\b': out = "\\b"; break;
+        case '\f': out = "\\f"; break;
+        default:
+            if (c < 0x20) {
+                snprintf(esc, sizeof esc, "\\u%04x", c);
+                out = esc;
+            }
+        }
+        if (out) jb_add(b, out, strlen(out));
+        else jb_add(b, (const char *)&s[i], 1);
+    }
+    jb_add(b, "\"", 1);
+}
+
+typedef struct {
+    const char *s;
+    size_t len;
+} jkey_t;
+
+static int jkey_cmp(const void *a, const void *b) {
+    const jkey_t *x = a, *y = b;
+    int c = memcmp(x->s, y->s, x->len < y->len ? x->len : y->len);
+    return c ? c : (x->len > y->len) - (x->len < y->len);
+}
+
+static void jb_value(jbuf_t *b, int index, int depth) {
+    lua_State *L = b->L;
+    luaL_checkstack(L, 6, "JSON too deep");
+    char num[40];
+    switch (lua_type(L, index)) {
+    case LUA_TNIL: jb_add(b, "null", 4); return;
+    case LUA_TBOOLEAN: lua_toboolean(L, index) ? jb_add(b, "true", 4) : jb_add(b, "false", 5); return;
+    case LUA_TNUMBER:
+        if (lua_isinteger(L, index)) {
+            snprintf(num, sizeof num, "%lld", (long long)lua_tointeger(L, index));
+        } else {
+            double d = lua_tonumber(L, index);
+            if (!isfinite(d)) luaL_error(L, "JSON cannot hold inf or nan");
+            snprintf(num, sizeof num, "%.15g", d); /* the shortest form that reads back the same */
+            if (strtod(num, NULL) != d) snprintf(num, sizeof num, "%.17g", d);
+        }
+        jb_add(b, num, strlen(num));
+        return;
+    case LUA_TSTRING: {
+        size_t len;
+        const char *s = lua_tolstring(L, index, &len);
+        jb_string(b, s, len);
+        return;
+    }
+    case LUA_TTABLE: break;
+    default: luaL_error(L, "JSON cannot hold a %s", luaL_typename(L, index)); return;
+    }
+    if (depth >= JSON_DEPTH) luaL_error(L, "JSON nested too deep (or a table inside itself)");
+    /* A list if its keys are exactly 1..n; otherwise an object with string keys. */
+    lua_Unsigned n = lua_rawlen(L, index);
+    size_t keys = 0;
+    int strings_only = 1;
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+        keys++;
+        if (lua_type(L, -2) != LUA_TSTRING) strings_only = 0;
+        lua_pop(L, 1);
+    }
+    if (n > 0 && keys == n) {
+        jb_add(b, "[", 1);
+        for (lua_Unsigned i = 1; i <= n; i++) {
+            if (i > 1) jb_add(b, ",", 1);
+            lua_rawgeti(L, index, (lua_Integer)i);
+            jb_value(b, lua_gettop(L), depth + 1);
+            lua_pop(L, 1);
+        }
+        jb_add(b, "]", 1);
+        return;
+    }
+    if (!strings_only) luaL_error(L, "JSON objects need string keys (lists need keys 1 to n)");
+    jkey_t *sorted = lua_newuserdatauv(L, keys ? keys * sizeof *sorted : 1, 0); /* keeps them for the sort */
+    size_t k = 0;
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+        sorted[k].s = lua_tolstring(L, -2, &sorted[k].len); /* anchored by the table */
+        k++;
+        lua_pop(L, 1);
+    }
+    qsort(sorted, keys, sizeof *sorted, jkey_cmp);
+    jb_add(b, "{", 1);
+    for (size_t i = 0; i < keys; i++) {
+        if (i) jb_add(b, ",", 1);
+        jb_string(b, sorted[i].s, sorted[i].len);
+        jb_add(b, ":", 1);
+        lua_pushlstring(L, sorted[i].s, sorted[i].len);
+        lua_rawget(L, index);
+        jb_value(b, lua_gettop(L), depth + 1);
+        lua_pop(L, 1);
+    }
+    jb_add(b, "}", 1);
+    lua_pop(L, 1); /* the key list */
+}
+
+static int json_encode(lua_State *L) {
+    luaL_checkany(L, 1);
+    lua_settop(L, 1);
+    jbuf_t b = {L, 2, NULL, 0, 256};
+    b.data = lua_newuserdatauv(L, b.cap, 0); /* slot 2 */
+    jb_value(&b, 1, 0);
+    lua_pushlstring(L, b.data, b.len);
+    return 1;
+}
+
+static const luaL_Reg JSON_API[] = {{"decode", json_decode}, {"encode", json_encode}, {NULL, NULL}};
+
 /* Built-in modules, loaded with require("name/version"). */
 static const struct {
     const char *name;
     const luaL_Reg *functions;
-} MODULES[] = {{"time/1", TIME_API}, {"text/1", TEXT_API}};
+} MODULES[] = {{"time/1", TIME_API}, {"text/1", TEXT_API}, {"json/1", JSON_API}};
 
 static int open_module(lua_State *L, const char *name) {
     for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++) {

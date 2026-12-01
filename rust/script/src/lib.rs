@@ -9,6 +9,7 @@ use std::time::Instant;
 use opentabula_core::canvas::{text_width, Align, Canvas, Color, FRAME_BYTES};
 use opentabula_core::dates::{format_date, parse_date, parse_date_time};
 use opentabula_core::font::find_font;
+use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
 use opentabula_core::text::{shorten, wrap};
 
@@ -429,6 +430,24 @@ unsafe extern "C" fn ot_text_shorten(
 }
 
 #[no_mangle]
+unsafe extern "C" fn ot_json_decode(
+    ctx: *mut c_void,
+    s: *const c_char,
+    len: usize,
+    data: *mut *const u8,
+    data_len: *mut usize,
+) -> c_int {
+    let run = run_of(ctx);
+    let Ok(text) = core::str::from_utf8(bytes(s, len)) else { return -1 };
+    let Some(value) = from_json(text) else { return -1 };
+    run.encoded.clear();
+    encode(&value, &mut run.encoded);
+    *data = run.encoded.as_ptr();
+    *data_len = run.encoded.len();
+    0
+}
+
+#[no_mangle]
 unsafe extern "C" fn ot_font_height(font: *const c_char) -> c_int {
     find_font(&CStr::from_ptr(font).to_string_lossy()).map_or(-1, |f| f.line_height)
 }
@@ -493,7 +512,7 @@ pub fn api_markdown() -> String {
         ),
         ("ctx.battery()", "Returns percent, volts. nil if unknown."),
     ];
-    let modules: [(&str, &str); 12] = [
+    let modules: [(&str, &str); 14] = [
         ("time.now()", "Local time in seconds since 1970, or nil if the clock is not set."),
         ("time.today()", "Today as \"YYYY-MM-DD\", or nil if the clock is not set."),
         ("time.date(seconds)", "The date of a time, as \"YYYY-MM-DD\"."),
@@ -513,6 +532,12 @@ pub fn api_markdown() -> String {
              bold32, bold24, sans24, sans18.",
         ),
         ("text.height(font)", "The font's line height in pixels."),
+        ("json.decode(text)", "A Lua value, or nil and a message if it is not valid JSON. null becomes nil."),
+        (
+            "json.encode(value)",
+            "JSON text. Tables with keys 1 to n become lists, others objects with sorted string keys; an empty \
+             table becomes {}.",
+        ),
     ];
     let mut out = String::from(
         "# Draw API\n\nGenerated from `rust/script/src/lib.rs`.\n\nA script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are \
@@ -522,7 +547,7 @@ pub fn api_markdown() -> String {
         out.push_str(&format!("| `{signature}` | {doc} |\n"));
     }
     out.push_str(
-        "\n## Modules\n\nLoaded with `local time = require(\"time/1\")` or `require(\"text/1\")`. Dates are \
+        "\n## Modules\n\nLoaded with `local time = require(\"time/1\")`, `require(\"text/1\")` or `require(\"json/1\")`. Dates are \
          \"YYYY-MM-DD\" text in local time. The font defaults to sans18.\n\n| Call | What it does |\n|---|---|\n",
     );
     for (signature, doc) in modules {

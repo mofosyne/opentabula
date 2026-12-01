@@ -44,7 +44,7 @@ A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colour
 
 ## Modules
 
-Loaded with `local time = require("time/1")` or `require("text/1")`. Dates are "YYYY-MM-DD" text in local time. The font defaults to sans18.
+Loaded with `local time = require("time/1")`, `require("text/1")` or `require("json/1")`. Dates are "YYYY-MM-DD" text in local time. The font defaults to sans18.
 
 | Call | What it does |
 |---|---|
@@ -60,6 +60,8 @@ Loaded with `local time = require("time/1")` or `require("text/1")`. Dates are "
 | `text.shorten(str, max_w [, font])` | The text cut to fit, ending in an ellipsis when cut. |
 | `text.fit(str, max_w [, fonts])` | The first font, largest first, in which the text fits on one line, or nil. Default: bold48, bold32, bold24, sans24, sans18. |
 | `text.height(font)` | The font's line height in pixels. |
+| `json.decode(text)` | A Lua value, or nil and a message if it is not valid JSON. null becomes nil. |
+| `json.encode(value)` | JSON text. Tables with keys 1 to n become lists, others objects with sorted string keys; an empty table becomes {}. |
 
 Fonts: `sans18`, `sans24`, `bold24`, `bold32`, `bold48`, `digits128` (`digits128` has only digits and `% - . : ? °`).
 

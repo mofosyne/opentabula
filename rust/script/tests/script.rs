@@ -197,3 +197,42 @@ fn text_module() {
     );
     assert!(outcome.ok, "{}", outcome.error);
 }
+
+#[test]
+fn json_module() {
+    let (outcome, _) = draw(
+        r#"local json = require('json/1')
+         function render()
+           local v = json.decode([[{"b":[1,2.5,"x",true,null,{"c":false}],"a":"q\"\\n"}]])
+           assert(v.a == [[q"\n]] and v.b[1] == 1 and math.type(v.b[1]) == 'integer' and v.b[2] == 2.5)
+           assert(v.b[3] == 'x' and v.b[4] == true and v.b[5] == nil and v.b[6].c == false)
+           local bad, why = json.decode('{"a":')
+           assert(bad == nil and why == 'not valid JSON')
+           assert(json.decode('[1] 2') == nil)
+           assert(json.encode({b = 1, a = {1, 2, 3}, c = 'x"y\n'}) == [[{"a":[1,2,3],"b":1,"c":"x\"y\n"}]])
+           assert(json.encode({}) == '{}' and json.encode(0.1) == '0.1' and json.encode(1/3) == '0.33333333333333331')
+           assert(json.encode('\1') == '"\\u0001"' and json.encode(nil) == 'null' and json.encode(-7) == '-7')
+           local again = json.decode(json.encode({ list = {1, 2}, name = 'Paper A4', n = 12 }))
+           assert(again.list[2] == 2 and again.name == 'Paper A4' and again.n == 12)
+           local loop = {} loop.me = loop
+           assert(not pcall(json.encode, loop))
+           assert(not pcall(json.encode, { print }))
+           assert(not pcall(json.encode, { 1, 2, x = 3 }))
+           assert(not pcall(json.encode, { [1.5] = 1 }))
+           assert(not pcall(json.encode, math.huge))
+           assert(not pcall(json.decode, string.rep(' ', 300000)))
+         end"#,
+    );
+    assert!(outcome.ok, "{}", outcome.error);
+}
+
+#[test]
+fn json_stays_inside_the_limits() {
+    // A big list decodes into Lua memory, so the run's memory limit applies.
+    let mut frame = vec![0u8; FRAME_BYTES];
+    let small = Limits { memory_bytes: 256 * 1024, ..Limits::default() };
+    let src = "local json = require('json/1') \
+               function render() local t = json.decode('[' .. string.rep('[1,2,3],', 20000) .. '0]') end";
+    let outcome = run(src, "test", &mut frame, &slots(), context(), small);
+    assert!(!outcome.ok && outcome.error.contains("memory"), "{}", outcome.error);
+}
