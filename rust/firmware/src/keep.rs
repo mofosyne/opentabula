@@ -124,3 +124,18 @@ impl opentabula_core::schedule::DataStore for Store {
         remove(key)
     }
 }
+
+/// The key the package library is kept under: a `~` cannot start a source id.
+const LIBRARY_KEY: &str = "~library";
+
+/// The library of packages, as `Library::to_json` wrote it. None if never saved.
+pub fn load_library() -> Option<String> {
+    match load(LIBRARY_KEY)?.0 {
+        Value::Str(text) => Some(text),
+        _ => None,
+    }
+}
+
+pub fn save_library(json: &str) -> Result<(), String> {
+    save(LIBRARY_KEY, &Value::from(json), 0).map(|_| ())
+}

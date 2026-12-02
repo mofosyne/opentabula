@@ -34,4 +34,11 @@ echo "== the sample feed on the website still reads"
   --http https://mofosyne.github.io/opentabula/feeds/sample.xml=site/feeds/sample.xml | grep -q '"items":\[{' \
   || { echo "site/feeds/sample.xml does not read as a feed"; exit 1; }
 
+echo "== the sample package on the website is a fresh build of layouts/packages/hello"
+tmp=$(mktemp -d)
+"$emu" package build layouts/packages/hello -o "$tmp/hello.zip" > /dev/null
+cmp -s "$tmp/hello.zip" site/packages/hello.zip \
+  || { rm -r "$tmp"; echo "site/packages/hello.zip is out of date: run $emu package build layouts/packages/hello -o site/packages/hello.zip"; exit 1; }
+rm -r "$tmp"
+
 echo "all checks passed"

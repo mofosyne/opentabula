@@ -34,6 +34,10 @@ pub struct Part {
     pub requires: Vec<String>,
     pub modules: Vec<String>,
     pub manifest: Manifest,
+    /// The text `manifest` was read from, in the form scenes and the editor read
+    /// manifests (`Manifest::parse`): the part of `manifest.json` that describes
+    /// settings, inputs, hosts and schedule. Empty for a library.
+    pub manifest_text: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -171,6 +175,7 @@ pub fn parse(bytes: &[u8]) -> Result<Package, String> {
                 requires: Vec::new(),
                 modules,
                 manifest: Manifest::default(),
+                manifest_text: String::new(),
             });
         }
         PackageKind::Widget => {
@@ -249,7 +254,8 @@ fn source_part(value: &Value, files: &[(String, Vec<u8>)]) -> Result<Part, Strin
     }
     section.set("fetch", !entry.is_empty());
     section.set("pages", pages.is_some());
-    let manifest = Manifest::parse(&to_json(&section)).map_err(|e| format!("source: {e}"))?;
+    let manifest_text = to_json(&section);
+    let manifest = Manifest::parse(&manifest_text).map_err(|e| format!("source: {e}"))?;
     if manifest.hosts.is_empty() && !manifest.settings.iter().any(|s| matches!(s.kind, Kind::Site { .. })) {
         if requires.iter().any(|r| r == "http/1") {
             return Err("source: it asks for \"http/1\" but lists no hosts and has no site setting".into());
@@ -257,7 +263,7 @@ fn source_part(value: &Value, files: &[(String, Vec<u8>)]) -> Result<Part, Strin
     } else if !requires.iter().any(|r| r == "http/1") {
         return Err("source: hosts or a site setting need \"http/1\" in \"requires\"".into());
     }
-    Ok(Part { entry, lua, pages, requires, modules, manifest })
+    Ok(Part { entry, lua, pages, requires, modules, manifest, manifest_text })
 }
 
 fn widget_part(value: &Value, files: &[(String, Vec<u8>)]) -> Result<Part, String> {
@@ -288,14 +294,31 @@ fn widget_part(value: &Value, files: &[(String, Vec<u8>)]) -> Result<Part, Strin
         entries.retain(|(k, _)| !["entry", "sizes", "requires", "modules", "shared"].contains(&k.as_str()));
     }
     section.set("min_size", Value::List(vec![Value::from(c0), Value::from(r0)]));
-    let manifest = Manifest::parse(&to_json(&section)).map_err(|e| format!("widget: {e}"))?;
+    let manifest_text = to_json(&section);
+    let manifest = Manifest::parse(&manifest_text).map_err(|e| format!("widget: {e}"))?;
     if let Some(i) = manifest.inputs.iter().find(|i| !valid_kind(&i.accepts)) {
         return Err(format!("widget: input {}: not a kind of data", i.name));
     }
-    Ok(Part { entry: entry.to_string(), lua, pages: None, requires, modules, manifest })
+    Ok(Part { entry: entry.to_string(), lua, pages: None, requires, modules, manifest, manifest_text })
 }
 
 impl Package {
+    /// The libraries this package `uses` that `find` cannot supply, as `id@major`:
+    /// `find(id)` gives the kind and version of an approved, loaded package of that
+    /// id. A library is supplied only if it is a library of the same major version.
+    pub fn missing_libraries(&self, find: &dyn Fn(&str) -> Option<(PackageKind, String)>) -> Vec<String> {
+        self.uses
+            .iter()
+            .filter(|u| {
+                let (id, major) = u.split_once('@').unwrap_or((u, ""));
+                !find(id).is_some_and(|(kind, version)| {
+                    kind == PackageKind::Library && version.split('.').next() == Some(major)
+                })
+            })
+            .cloned()
+            .collect()
+    }
+
     /// What the package may do, one plain line each, for the approval screen.
     pub fn permissions(&self) -> Vec<String> {
         let mut out = Vec::new();
@@ -491,5 +514,29 @@ mod tests {
             zip::write(&[("manifest.json", MANIFEST.as_bytes()), ("fetch.lua", &[0x66, 0xFF]), ("draw.lua", b"x")])
                 .unwrap();
         assert!(parse(&utf8).unwrap_err().contains("UTF-8"));
+    }
+
+    #[test]
+    fn keeps_the_manifest_text_and_names_missing_libraries() {
+        let p = parse(&build(MANIFEST)).unwrap();
+        // The text a scene's manifest closure hands to `Manifest::parse` again.
+        let widget = p.widget.as_ref().unwrap();
+        assert_eq!(Manifest::parse(&widget.manifest_text).unwrap().min_size, (2, 1));
+        let source = p.source.as_ref().unwrap();
+        assert_eq!(Manifest::parse(&source.manifest_text).unwrap().hosts, ["inventory.example.com"]);
+
+        let uses = MANIFEST.replace(r#""kind": "widget","#, r#""kind": "widget", "uses": ["feed@1", "icons@2"],"#);
+        let p = parse(&build(&uses)).unwrap();
+        let none = |_: &str| None;
+        assert_eq!(p.missing_libraries(&none), ["feed@1", "icons@2"]);
+        let have = |id: &str| match id {
+            "feed" => Some((PackageKind::Library, "1.4.0".to_string())),
+            "icons" => Some((PackageKind::Library, "1.9.9".to_string())), // wrong major
+            _ => None,
+        };
+        assert_eq!(p.missing_libraries(&have), ["icons@2"]);
+        let not_a_library = |_: &str| Some((PackageKind::Widget, "1.0.0".to_string()));
+        assert_eq!(p.missing_libraries(&not_a_library), ["feed@1", "icons@2"]);
+        assert!(parse(&build(MANIFEST)).unwrap().missing_libraries(&none).is_empty());
     }
 }

@@ -75,6 +75,8 @@ fn parse_form(body: &str) -> Form {
             "url" => form.url = value,
             "remove" => form.remove = value,
             "name" => form.name = value,
+            "action" => form.action = value,
+            "id" => form.id = value,
             _ => {}
         }
     }
@@ -211,12 +213,23 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         }
         Endpoint::Editor => reply(request, 200, route.content_type, EDITOR.as_bytes()),
         Endpoint::Widgets => {
-            let list: Vec<Value> = crate::builtin::widget_names()
+            let approved = crate::builtin::packages();
+            let mut list: Vec<Value> = crate::builtin::widget_names()
                 .map(|(name, source)| {
                     let manifest = crate::builtin::manifest(&format!("../widgets/{name}.lua"));
                     opentabula_script::scene::widget_info(name, source, manifest.as_deref())
                 })
                 .collect();
+            // Approved packages, named "pkg:ID" in the editor; a scene says package:ID/widget.
+            for package in approved.iter() {
+                if let Some(part) = &package.widget {
+                    list.push(opentabula_script::scene::widget_info(
+                        &format!("pkg:{}", package.id),
+                        &part.lua,
+                        Some(&part.manifest_text),
+                    ));
+                }
+            }
             // Only sources that fetch: page apps and pushes are not on the device yet.
             let sources: Vec<Value> = crate::builtin::source_names()
                 .filter_map(|(name, source)| {
@@ -224,6 +237,14 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                     let parsed = opentabula_script::manifest::Manifest::parse(manifest.as_deref().unwrap_or("")).ok()?;
                     parsed.fetch.then(|| opentabula_script::scene::source_info(name, source, manifest.as_deref()))
                 })
+                .chain(approved.iter().filter_map(|package| {
+                    let part = package.source.as_ref().filter(|part| part.manifest.fetch)?;
+                    Some(opentabula_script::scene::source_info(
+                        &format!("pkg:{}", package.id),
+                        &part.lua,
+                        Some(&part.manifest_text),
+                    ))
+                }))
                 .collect();
             let builtin: Vec<Value> = opentabula_script::scene::BUILTIN_SLOTS
                 .iter()
@@ -314,7 +335,11 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let doc = api_document(&opentabula_script::api_markdown());
             reply(request, 200, route.content_type, doc.as_bytes())
         }
-        Endpoint::Location | Endpoint::Wifi | Endpoint::Calendar | Endpoint::Name => {
+        Endpoint::Packages => {
+            let json = to_json(&shared.lock().unwrap().packages_info);
+            reply(request, 200, route.content_type, json.as_bytes())
+        }
+        Endpoint::Location | Endpoint::Wifi | Endpoint::Calendar | Endpoint::Name | Endpoint::Package => {
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };

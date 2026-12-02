@@ -456,3 +456,45 @@ fn base64_encoding() {
     assert_eq!(base64(b"foobar"), "Zm9vYmFy");
     assert_eq!(base64(&[0xff, 0xfe]), "//4=");
 }
+
+#[test]
+fn package_changes() {
+    let mut access = AccessCode::default();
+    let mut counter = 0u32;
+    access.open(&mut || {
+        counter += 1;
+        counter
+    });
+    let code = access.text().unwrap().to_string();
+    let form = |action: &str, url: &str, id: &str| Form {
+        action: action.into(),
+        url: url.into(),
+        id: id.into(),
+        ..Form::default()
+    };
+    let take = |access: &mut AccessCode, form: &Form| accept_change(Endpoint::Package, access, &code, form, false);
+    let (change, reply) = take(&mut access, &form("add", " https://example.com/hello.zip ", "")).unwrap();
+    assert_eq!(change, Change::Package(PackageChange::Add("https://example.com/hello.zip".into())));
+    assert_eq!(reply.status, 202);
+    let (change, _) = take(&mut access, &form("update", "", "hello")).unwrap();
+    assert_eq!(change, Change::Package(PackageChange::Update("hello".into())));
+    let (change, _) = take(&mut access, &form("remove", "", "hello")).unwrap();
+    assert_eq!(change, Change::Package(PackageChange::Remove("hello".into())));
+    for bad in [
+        form("add", "http://example.com/hello.zip", ""),
+        form("add", "https://exa mple.com/x.zip", ""),
+        form("add", "", ""),
+        form("add", &format!("https://example.com/{}", "a".repeat(200)), ""),
+        form("update", "", ""),
+        form("remove", "", "Bad Id"),
+        form("remove", "", &"a".repeat(33)),
+        form("delete", "", "hello"),
+        form("", "", ""),
+    ] {
+        assert_eq!(take(&mut access, &bad).unwrap_err().status, 400, "{} {} {}", bad.action, bad.url, bad.id);
+    }
+    // Like every change, it needs the right code.
+    let wrong =
+        accept_change(Endpoint::Package, &mut access, "nope", &form("add", "https://example.com/x.zip", ""), false);
+    assert_eq!(wrong.unwrap_err().status, 401);
+}

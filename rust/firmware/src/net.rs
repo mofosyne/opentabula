@@ -214,6 +214,7 @@ pub fn http_get(
     headers: &[(String, String)],
     hosts: &[String],
     limit: usize,
+    any_host: bool,
 ) -> Result<opentabula_script::fetch::HttpReply, String> {
     use esp_idf_svc::http::client::FollowRedirectsPolicy;
     let mut url = url.to_string();
@@ -241,7 +242,11 @@ pub fn http_get(
             } else {
                 location
             };
-            opentabula_script::fetch::check_url(&next, hosts).map_err(|e| format!("redirect refused: {e}"))?;
+            // A script's request follows a redirect only to a host it may reach. A
+            // package's download may go on to any https host: the file is shown
+            // and approved by its hash, whoever serves it.
+            let allowed: Vec<String> = if any_host { vec![host_of(&next)] } else { hosts.to_vec() };
+            opentabula_script::fetch::check_url(&next, &allowed).map_err(|e| format!("redirect refused: {e}"))?;
             url = next;
             continue;
         }
@@ -271,4 +276,10 @@ pub fn http_get(
         return Ok(opentabula_script::fetch::HttpReply { status, body, headers: reply_headers });
     }
     Err("too many redirects".into())
+}
+
+/// The host of an https:// address, lower case; empty if it has none.
+pub fn host_of(url: &str) -> String {
+    let rest = url.strip_prefix("https://").unwrap_or("");
+    rest.split(['/', '?', '#']).next().unwrap_or("").to_ascii_lowercase()
 }

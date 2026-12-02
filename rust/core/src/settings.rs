@@ -86,6 +86,9 @@ pub struct Form {
     pub remove: String,
     /// The device's chosen name, without ".local".
     pub name: String,
+    /// For a package change: "add", "update" or "remove"; and a package id.
+    pub action: String,
+    pub id: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -107,6 +110,18 @@ pub enum Change {
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
     /// layout. Checked by the caller, which knows the widgets.
     Scene(String),
+    /// A change to the library of packages. Nothing runs until the owner holds
+    /// the top button on the device.
+    Package(PackageChange),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum PackageChange {
+    /// Download from an https address.
+    Add(String),
+    /// Download again from the address the package came from.
+    Update(String),
+    Remove(String),
 }
 
 /// An HTTP status and a sentence for the person.
@@ -288,6 +303,37 @@ pub fn accept_change(
                     "Saved. The device first checks that nothing else on the network uses the name; see the status.",
                 ),
             ))
+        }
+        Endpoint::Package => {
+            let id_ok = |id: &str| {
+                (1..=32).contains(&id.len())
+                    && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            };
+            match form.action.as_str() {
+                "add" => {
+                    let url = form.url.trim_matches(' ');
+                    if !url.starts_with("https://") || url.len() > 200 || url.bytes().any(|b| b <= b' ' || b == 0x7F) {
+                        return Err(reply(400, "Paste the package's address. It starts with https://."));
+                    }
+                    Ok((
+                        Change::Package(PackageChange::Add(url.to_string())),
+                        reply(
+                            202,
+                            "Downloading. The device then shows what the package asks for: hold its top button to allow it.",
+                        ),
+                    ))
+                }
+                "update" | "remove" if !id_ok(&form.id) => Err(reply(400, "Give the package's id.")),
+                "update" => Ok((
+                    Change::Package(PackageChange::Update(form.id.clone())),
+                    reply(
+                        202,
+                        "Downloading again. A changed package shows what it asks for: hold the top button to allow it.",
+                    ),
+                )),
+                "remove" => Ok((Change::Package(PackageChange::Remove(form.id.clone())), reply(202, "Removing it."))),
+                _ => Err(reply(400, "The action is add, update or remove.")),
+            }
         }
         _ => Err(reply(404, "No such setting.")),
     }

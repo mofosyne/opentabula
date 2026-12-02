@@ -138,8 +138,10 @@ let dirty = false;
 let previewTimer = null;
 let previewSeq = 0;
 
-const script = name => `../widgets/${name}.lua`;
-const nameOf = s => s.replace(/^\.\.\/widgets\//, "").replace(/\.lua$/, "");
+// A package on the device is "pkg:ID" here and `package:ID/widget` in the scene.
+const script = name => name.startsWith("pkg:") ? `package:${name.slice(4)}/widget` : `../widgets/${name}.lua`;
+const nameOf = s => s.startsWith("package:") ? "pkg:" + s.slice(8).replace(/\/widget$/, "")
+  : s.replace(/^\.\.\/widgets\//, "").replace(/\.lua$/, "");
 
 function cellSize() {
   const r = stage.getBoundingClientRect();
@@ -190,8 +192,9 @@ function draw() {
   });
 }
 
-const sourceNameOf = s => s.replace(/^\.\.\/sources\//, "").replace(/\.lua$/, "");
-const sourceScript = name => `../sources/${name}.lua`;
+const sourceNameOf = s => s.startsWith("package:") ? "pkg:" + s.slice(8).replace(/\/source$/, "")
+  : s.replace(/^\.\.\/sources\//, "").replace(/\.lua$/, "");
+const sourceScript = name => name.startsWith("pkg:") ? `package:${name.slice(4)}/source` : `../sources/${name}.lua`;
 
 // What a widget input of this kind can show: built-in data and sources of the scene.
 function targetsFor(accepts) {

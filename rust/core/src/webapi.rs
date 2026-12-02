@@ -14,6 +14,8 @@ pub enum Endpoint {
     SceneData,
     Preview,
     Scene,
+    Packages,
+    Package,
     Location,
     Wifi,
     Calendar,
@@ -28,7 +30,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 15] = [
+pub const ROUTES: [Route; 17] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -70,6 +72,13 @@ pub const ROUTES: [Route; 15] = [
         path: "/devices.json",
         content_type: "application/json",
         doc: "Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard.",
+    },
+    Route {
+        endpoint: Endpoint::Packages,
+        post: false,
+        path: "/packages.json",
+        content_type: "application/json",
+        doc: "The packages on the device: `{id, kind, version, host, hash, loaded, approved, problem}` each. Only the host of the address they came from, not the address.",
     },
     Route {
         endpoint: Endpoint::Editor,
@@ -133,6 +142,13 @@ pub const ROUTES: [Route; 15] = [
         path: "/settings/scene",
         content_type: "text/plain; charset=utf-8",
         doc: "Body: a scene as JSON, widgets from `/widgets.json` only. Saves it and shows it. `{\"widgets\": []}` goes back to the full-screen layout.",
+    },
+    Route {
+        endpoint: Endpoint::Package,
+        post: true,
+        path: "/settings/package",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Fields `action` (`add`, `update` or `remove`), `url` (https, for add) and `id` (for update and remove). The device downloads the package and shows what it asks for; it runs only after the owner holds the top button on the device.",
     },
 ];
 

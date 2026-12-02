@@ -75,6 +75,36 @@ pub fn source_name(script: &str) -> Option<&str> {
     ok.then_some(name)
 }
 
+/// Which half of a package a scene entry names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackagePart {
+    Widget,
+    Source,
+}
+
+/// A package in a scene: `package:ID/widget` or `package:ID/source`, with ID as a
+/// package id is (a-z, 0-9 and -, up to 32). One package can have both halves,
+/// with their own manifests, so the part is in the name.
+pub fn package_script(script: &str) -> Option<(&str, PackagePart)> {
+    let rest = script.strip_prefix("package:")?;
+    let (id, part) = rest.split_once('/')?;
+    let ok = (1..=32).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !id.starts_with('-')
+        && !id.ends_with('-');
+    let part = match part {
+        "widget" => PackagePart::Widget,
+        "source" => PackagePart::Source,
+        _ => return None,
+    };
+    ok.then_some((id, part))
+}
+
+/// The scene entry for a package's part.
+pub fn package_script_name(id: &str, part: PackagePart) -> String {
+    format!("package:{id}/{}", if part == PackagePart::Widget { "widget" } else { "source" })
+}
+
 fn valid_id(id: &str) -> bool {
     let mut bytes = id.bytes();
     id.len() <= 24
@@ -114,8 +144,8 @@ pub fn parse_sources(scene: &Value) -> Result<Vec<SourceSpec>, String> {
             return Err(format!("source {i}: \"{id}\" is used twice"));
         }
         let script = item.get("script").and_then(Value::as_str).ok_or(format!("source {id}: no \"script\""))?;
-        if source_name(script).is_none() {
-            return Err(format!("source {id}: the script is ../sources/NAME.lua"));
+        if source_name(script).is_none() && !matches!(package_script(script), Some((_, PackagePart::Source))) {
+            return Err(format!("source {id}: the script is ../sources/NAME.lua or package:ID/source"));
         }
         out.push(SourceSpec {
             id: id.into(),
@@ -793,9 +823,14 @@ mod tests {
     #[test]
     fn finds_addresses_that_need_approval() {
         let manifests = |script: &str| match script {
-            "../sources/feed.lua" => Some(r#"{ "provides": "feed-items/1", "fetch": true,
-                "settings": [ { "key": "url", "label": "Feed", "type": "site", "default": "" } ] }"#.to_string()),
-            "../sources/own.lua" => Some(r#"{ "provides": "x/1", "fetch": true, "hosts": ["api.example.com"] }"#.to_string()),
+            "../sources/feed.lua" => Some(
+                r#"{ "provides": "feed-items/1", "fetch": true,
+                "settings": [ { "key": "url", "label": "Feed", "type": "site", "default": "" } ] }"#
+                    .to_string(),
+            ),
+            "../sources/own.lua" => {
+                Some(r#"{ "provides": "x/1", "fetch": true, "hosts": ["api.example.com"] }"#.to_string())
+            }
             _ => None,
         };
         let sources = parse_sources(
@@ -821,5 +856,59 @@ mod tests {
         let all = vec!["news.example.com".to_string(), "blog.example.org".to_string()];
         assert!(new_hosts(&sources, &all, &manifests).is_empty());
         assert!(new_hosts(&sources, &[], &|_| Some("not a manifest".to_string())).is_empty());
+    }
+
+    #[test]
+    fn packages_are_named_in_scenes() {
+        assert_eq!(package_script("package:hello/widget"), Some(("hello", PackagePart::Widget)));
+        assert_eq!(package_script("package:stock-room/source"), Some(("stock-room", PackagePart::Source)));
+        assert_eq!(package_script_name("hello", PackagePart::Widget), "package:hello/widget");
+        for bad in [
+            "package:hello",
+            "package:hello/",
+            "package:hello/other",
+            "package:/widget",
+            "package:-a/widget",
+            "package:a-/widget",
+            "package:Hello/widget",
+            "package:he llo/widget",
+            "package:../widget",
+            "package:a/b/widget",
+            "package:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/widget",
+            "../widgets/hello.lua",
+            "Package:hello/widget",
+        ] {
+            assert_eq!(package_script(bad), None, "{bad}");
+        }
+        // A package's source can be listed as a scene source; its widget cannot.
+        let ok = from_json(r#"{"sources":[{"id":"s","script":"package:hello/source"}],"widgets":[]}"#).unwrap();
+        assert_eq!(parse_sources(&ok).unwrap()[0].script, "package:hello/source");
+        let bad = from_json(r#"{"sources":[{"id":"s","script":"package:hello/widget"}],"widgets":[]}"#).unwrap();
+        assert!(parse_sources(&bad).unwrap_err().contains("package:ID/source"));
+    }
+
+    #[test]
+    fn a_scene_validates_against_a_packages_own_manifests() {
+        use opentabula_core::zip;
+        let files: [(&str, &[u8]); 2] = [
+            ("manifest.json", include_bytes!("../../../layouts/packages/hello/manifest.json")),
+            ("draw.lua", include_bytes!("../../../layouts/packages/hello/draw.lua")),
+        ];
+        let package = crate::package::parse(&zip::write(&files).unwrap()).unwrap();
+        let widget = package.widget.as_ref().unwrap().manifest_text.clone();
+        let manifests = |script: &str| (script == "package:hello/widget").then(|| widget.clone());
+        let scene = |size: &str, settings: &str| {
+            from_json(&format!(
+                r#"{{"widgets":[{{"script":"package:hello/widget","at":[0,0],"size":{size}{settings}}}]}}"#
+            ))
+            .unwrap()
+        };
+        let checked =
+            validate(&parse(&scene("[1,1]", r#","settings":{"greeting":"Hi"}"#)).unwrap(), &manifests).unwrap();
+        assert_eq!(to_json(&checked[0].settings), r#"{"greeting":"Hi"}"#);
+        // The package's own limits apply: its text setting is at most 24 characters.
+        let long = format!(r#","settings":{{"greeting":"{}"}}"#, "x".repeat(25));
+        assert!(validate(&parse(&scene("[1,1]", &long)).unwrap(), &manifests).is_err());
+        assert!(validate(&parse(&scene("[1,1]", r#","settings":{"nope":1}"#)).unwrap(), &manifests).is_err());
     }
 }

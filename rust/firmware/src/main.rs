@@ -16,6 +16,7 @@ mod keep;
 mod mdns;
 mod net;
 mod panel;
+mod pkgstore;
 mod store;
 mod web;
 
@@ -35,13 +36,15 @@ use opentabula_core::font::find_font;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::pages::{draw_access_point, draw_settings, AccessPointInfo, SettingsInfo};
 use opentabula_core::press::{Press, PressEvent};
-use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change};
+use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, PackageChange};
 use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
 use opentabula_core::schedule::{self, Job, Plan};
 use opentabula_script::fetch::{FetchEnv, MAX_BODY};
+use opentabula_script::library::Library;
 use opentabula_script::manifest::Manifest;
+use opentabula_script::package::Package;
 use opentabula_script::scene::{self, Placed, SourceSpec};
 use opentabula_script::{run, run_fetch, Context, Limits};
 
@@ -117,6 +120,10 @@ pub struct Shared {
     pub source_status: Value,
     /// Hosts a source's `site` setting may use, approved on the device.
     pub approved_hosts: Vec<String>,
+    /// The packages on the device, as `/packages.json` lists them, and what the
+    /// last change to them came to.
+    pub packages_info: Value,
+    pub package_note: String,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
     /// "in use by another device".
     pub name_state: String,
@@ -179,6 +186,7 @@ impl Shared {
             .set("script", script)
             .set("calendar", self.last_calendar.as_str())
             .set("sources", self.source_status.clone())
+            .set("package", self.package_note.as_str())
             .set("private", self.private_data())
             .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
@@ -254,12 +262,21 @@ pub fn new_hosts(sources: &[SourceSpec], approved: &[String]) -> Vec<(String, St
     scene::new_hosts(sources, approved, &builtin::manifest)
 }
 
-/// A request to let a scene's sources contact addresses, held until the owner
-/// holds the top button.
+/// What waits for the owner to hold the top button.
+enum Question {
+    /// Let a scene's sources contact new addresses.
+    Hosts {
+        /// The scene to apply, as JSON.
+        scene: String,
+        /// (source id, host)
+        hosts: Vec<(String, String)>,
+    },
+    /// Keep a package file and let it run.
+    Package { library: Library, package: Box<Package>, bytes: Vec<u8>, host: String, update: bool },
+}
+
 struct Approval {
-    /// The scene to apply, as JSON.
-    scene: String,
-    hosts: Vec<(String, String)>,
+    question: Question,
     since: Instant,
 }
 
@@ -331,6 +348,8 @@ struct Device {
     epoch: Instant,
     next_sources: Option<Instant>,
     approval: Option<Approval>,
+    /// The packages the owner added, and their approvals.
+    library: Library,
 }
 
 impl Device {
@@ -740,7 +759,11 @@ impl Device {
             return;
         }
         println!("scene: waiting for the owner to allow {} new address(es): hold the top button", hosts.len());
-        self.approval = Some(Approval { scene: text, hosts, since: Instant::now() });
+        self.ask(Question::Hosts { scene: text, hosts });
+    }
+
+    fn ask(&mut self, question: Question) {
+        self.approval = Some(Approval { question, since: Instant::now() });
         self.show();
     }
 
@@ -781,12 +804,18 @@ impl Device {
 
     fn approve(&mut self) {
         let Some(approval) = self.approval.take() else { return };
-        let Ok((sources, placed)) = from_json(&approval.scene).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v)) else {
-            return;
-        };
-        println!("scene: new address(es) allowed");
-        let allow = approval.hosts.into_iter().map(|(_, host)| host).collect();
-        self.commit_scene(approval.scene, sources, placed, allow);
+        match approval.question {
+            Question::Hosts { scene, hosts } => {
+                let Ok((sources, placed)) = from_json(&scene).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v))
+                else {
+                    return;
+                };
+                println!("scene: new address(es) allowed");
+                let allow = hosts.into_iter().map(|(_, host)| host).collect();
+                self.commit_scene(scene, sources, placed, allow);
+            }
+            Question::Package { library, package, bytes, .. } => self.commit_package(library, *package, &bytes),
+        }
         if self.show_settings {
             self.show(); // the panel still shows the question
         }
@@ -804,22 +833,207 @@ impl Device {
         let mut canvas = Canvas::new(&mut self.frame);
         canvas.clear(White);
         let font = |name: &str| find_font(name).unwrap();
-        canvas.text(font("bold32"), 32, 24, "Allow a new address?", Black, Align::Left, 736);
-        canvas.fill_rect(32, 70, 736, 2, Black);
-        let mut y = 90;
-        for (id, host) in approval.hosts.iter().take(4) {
-            canvas.text(font("sans18"), 32, y, &format!("\"{id}\" will fetch from"), Black, Align::Left, 736);
-            canvas.text(font("bold24"), 32, y + 26, host, Black, Align::Left, 736);
-            y += 78;
-        }
-        if approval.hosts.len() > 4 {
-            canvas.text(font("sans18"), 32, y, &format!("and {} more", approval.hosts.len() - 4), Black, Align::Left, 736);
+        match &approval.question {
+            Question::Hosts { hosts, .. } => {
+                canvas.text(font("bold32"), 32, 24, "Allow a new address?", Black, Align::Left, 736);
+                canvas.fill_rect(32, 70, 736, 2, Black);
+                let mut y = 90;
+                for (id, host) in hosts.iter().take(4) {
+                    canvas.text(font("sans18"), 32, y, &format!("\"{id}\" will fetch from"), Black, Align::Left, 736);
+                    canvas.text(font("bold24"), 32, y + 26, host, Black, Align::Left, 736);
+                    y += 78;
+                }
+                if hosts.len() > 4 {
+                    canvas.text(font("sans18"), 32, y, &format!("and {} more", hosts.len() - 4), Black, Align::Left, 736);
+                }
+            }
+            Question::Package { package, host, update, .. } => {
+                let title = if *update { "Update this package?" } else { "Add this package?" };
+                canvas.text(font("bold32"), 32, 24, title, Black, Align::Left, 736);
+                canvas.fill_rect(32, 70, 736, 2, Black);
+                canvas.text(font("bold24"), 32, 82, &format!("{} {}", package.name, package.version), Black, Align::Left, 736);
+                canvas.text(font("sans18"), 32, 116, &format!("from {host}"), Black, Align::Left, 736);
+                // The start of the hash: compare it with where you got the package.
+                let digest = package.hash.strip_prefix("sha256:").unwrap_or(&package.hash);
+                canvas.text(font("sans18"), 32, 140, &format!("sha256 {}...", &digest[..digest.len().min(16)]), Black, Align::Left, 736);
+                canvas.text(font("bold24"), 32, 174, "Approving it allows:", Black, Align::Left, 736);
+                let lines = package.permissions();
+                let mut y = 208;
+                for line in lines.iter().take(6) {
+                    canvas.text(font("sans18"), 44, y, &format!("- {line}"), Black, Align::Left, 724);
+                    y += 26;
+                }
+                if lines.len() > 6 {
+                    canvas.text(font("sans18"), 44, y, &format!("and {} more", lines.len() - 6), Black, Align::Left, 724);
+                }
+            }
         }
         canvas.fill_rect(32, 400, 736, 1, Black);
         canvas.text(font("sans18"), 32, 416, "Hold the top button to allow it. Any other button says no.", Black, Align::Left, 736);
         let mut s = self.shared();
         s.page = "settings";
         s.secrets = Secrets::None;
+    }
+
+    // ------------------------------------------------------------ packages
+
+    /// Reads the library from flash, with each approved package's file checked
+    /// against its approved hash, and gives the scene what it can run.
+    fn load_packages(&mut self) {
+        let mut list = Vec::new();
+        let mut info = Vec::new();
+        for record in &self.library.records {
+            let mut problem: Option<String> = None;
+            if !record.loaded {
+                problem = Some("unloaded".into());
+            } else if record.approved.as_deref() != Some(record.hash.as_str()) {
+                problem = Some("waiting for approval".into());
+            } else {
+                match pkgstore::read(&record.id) {
+                    None => problem = Some("its file is missing: add it again".into()),
+                    Some(bytes) => match self.library.open(&record.id, &bytes) {
+                        Ok(package) => list.push(package),
+                        Err(e) => problem = Some(e),
+                    },
+                }
+            }
+            let mut item = Value::map();
+            item.set("id", record.id.as_str())
+                .set("kind", if record.kind == opentabula_script::package::PackageKind::Library { "library" } else { "widget" })
+                .set("version", record.version.as_str())
+                .set("host", net::host_of(&record.url))
+                .set("hash", record.hash.as_str())
+                .set("loaded", record.loaded)
+                .set("approved", record.approved.as_deref() == Some(record.hash.as_str()))
+                .set("problem", problem);
+            info.push(item);
+        }
+        // A file with no entry in the library is left over from an interrupted change.
+        for id in pkgstore::ids() {
+            if !self.library.records.iter().any(|r| r.id == id) {
+                pkgstore::remove(&id);
+            }
+        }
+        builtin::set_packages(list);
+        self.shared().packages_info = Value::from(info);
+    }
+
+    /// Joins the network and sets the clock, as a fetch needs.
+    fn go_online(&mut self) -> Result<(), String> {
+        if self.config.ssid.is_empty() || option_env!("OT_TEST_OFFLINE").is_some() {
+            return Err("no network".into());
+        }
+        let net = self.net.as_mut().ok_or("no Wi-Fi radio")?;
+        net.join(&self.config.ssid, &self.config.password).map_err(|e| e.to_string())?;
+        net.power_save(!self.show_settings);
+        net.sync_clock().map_err(|e| e.to_string())?;
+        self.note_network();
+        Ok(())
+    }
+
+    fn package_note(&self, note: impl Into<String>) {
+        let note = note.into();
+        println!("package: {note}");
+        self.shared().package_note = note;
+    }
+
+    /// Downloads a package file. It is only shown, not kept: keeping and running
+    /// it wait for the owner to hold the top button.
+    fn download_package(&mut self, url: &str) -> Result<Vec<u8>, String> {
+        if self.ap.is_some() {
+            return Err("the access point is on: close it first, so the device can reach the network".into());
+        }
+        self.go_online()?;
+        let host = net::host_of(url);
+        if host.is_empty() {
+            return Err("not an https address".into());
+        }
+        let reply = net::http_get(url, &[], &[host], pkgstore::MAX_FILE, true)?;
+        if reply.status != 200 {
+            return Err(format!("HTTP {}", reply.status));
+        }
+        Ok(reply.body)
+    }
+
+    fn change_package(&mut self, change: PackageChange) {
+        match change {
+            PackageChange::Add(url) => {
+                self.package_note("downloading");
+                let result = self.download_package(&url).and_then(|bytes| {
+                    let mut library = self.library.clone();
+                    let package = library.add(&url, &bytes)?;
+                    Ok((library, package, bytes))
+                });
+                match result {
+                    Ok((library, package, bytes)) => {
+                        self.package_note(format!("{} {}: waiting for you to hold the top button", package.name, package.version));
+                        let host = net::host_of(&url);
+                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update: false });
+                    }
+                    Err(e) => self.package_note(format!("not added: {e}")),
+                }
+            }
+            PackageChange::Update(id) => {
+                let Some(url) = self.library.records.iter().find(|r| r.id == id).map(|r| r.url.clone()) else {
+                    return self.package_note(format!("{id} is not in the library"));
+                };
+                self.package_note("downloading");
+                let result = self.download_package(&url).and_then(|bytes| {
+                    let mut library = self.library.clone();
+                    let package = library.update(&id, &bytes)?;
+                    Ok((library, package, bytes))
+                });
+                match result {
+                    Ok((library, package, bytes)) => {
+                        self.package_note(format!("{} {}: waiting for you to hold the top button", package.name, package.version));
+                        let host = net::host_of(&url);
+                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update: true });
+                    }
+                    Err(e) => self.package_note(format!("not updated: {e}")),
+                }
+            }
+            PackageChange::Remove(id) => {
+                let mut library = self.library.clone();
+                if let Err(e) = library.remove(&id) {
+                    return self.package_note(e);
+                }
+                pkgstore::remove(&id);
+                match keep::save_library(&library.to_json()) {
+                    Ok(()) => {
+                        self.library = library;
+                        self.load_packages();
+                        self.plan_sources();
+                        self.package_note(format!("{id} removed"));
+                        if !self.show_settings {
+                            self.show();
+                        }
+                    }
+                    Err(e) => self.package_note(format!("cannot save the library: {e}")),
+                }
+            }
+        }
+    }
+
+    /// The owner held the button: keeps the file, records the approval, and
+    /// lets the scene use the package.
+    fn commit_package(&mut self, mut library: Library, package: Package, bytes: &[u8]) {
+        if let Err(e) = library.approve(&package.id, &package.hash, true) {
+            return self.package_note(format!("not approved: {e}"));
+        }
+        if let Err(e) = pkgstore::write(&package.id, bytes) {
+            return self.package_note(format!("not kept: {e}"));
+        }
+        if let Err(e) = keep::save_library(&library.to_json()) {
+            pkgstore::remove(&package.id);
+            return self.package_note(format!("cannot save the library: {e}"));
+        }
+        self.library = library;
+        self.load_packages();
+        self.plan_sources();
+        self.package_note(format!("{} {} allowed and kept", package.name, package.version));
+        if !self.show_settings {
+            self.show();
+        }
     }
 
     // ------------------------------------------------------------ sources
@@ -903,7 +1117,7 @@ impl Device {
             // of its `site` settings that the owner approved.
             let mut hosts = manifest.hosts.clone();
             hosts.extend(manifest.site_hosts(&settings).into_iter().filter(|h| approved.contains(h)));
-            let http = |url: &str, headers: &[(String, String)]| net::http_get(url, headers, &hosts, MAX_BODY);
+            let http = |url: &str, headers: &[(String, String)]| net::http_get(url, headers, &hosts, MAX_BODY, false);
             let env = FetchEnv { hosts: &hosts, http: &http };
             let library = |name: &str| builtin::library(name);
             let ctx = Context { width: 0, height: 0, ..context };
@@ -1018,6 +1232,7 @@ impl Device {
             Change::Wifi { ssid, password } => self.try_wifi(ssid, password),
             Change::Name(name) => self.set_name(name),
             Change::Scene(json) => self.set_scene(&json),
+            Change::Package(change) => self.change_package(change),
         }
     }
 
@@ -1130,6 +1345,32 @@ impl Device {
                     println!("usage: scene, scene NAME (a built-in scene), scene {{JSON}}, scene approve|deny, or: scene off");
                 }
             }
+            "package" => {
+                let sub = console::take_word(&mut rest, separator);
+                match sub {
+                    "" | "list" => {
+                        if self.library.records.is_empty() {
+                            println!("packages: none");
+                        }
+                        for r in &self.library.records {
+                            let approved = r.approved.as_deref() == Some(r.hash.as_str());
+                            println!(
+                                "package {} {} {} {} from {}{}",
+                                r.id,
+                                r.version,
+                                if r.kind == opentabula_script::package::PackageKind::Library { "library" } else { "widget" },
+                                if approved { "approved" } else { "NOT approved" },
+                                net::host_of(&r.url),
+                                if r.loaded { "" } else { " (unloaded)" },
+                            );
+                        }
+                    }
+                    "add" => self.change_package(PackageChange::Add(rest.trim().to_string())),
+                    "update" => self.change_package(PackageChange::Update(rest.trim().to_string())),
+                    "remove" => self.change_package(PackageChange::Remove(rest.trim().to_string())),
+                    _ => println!("usage: package [list] | add URL | update ID | remove ID"),
+                }
+            }
             "hosts" => {
                 // The addresses sources' site settings may use, each approved on the device.
                 if rest == "forget" {
@@ -1175,7 +1416,8 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], hosts [forget], fetch, redraw, settings, ap, forget"
+                 scene [NAME|off], hosts [forget], package [add URL|update ID|remove ID], fetch, redraw, settings, ap, \
+                 forget"
             ),
         }
     }
@@ -1261,6 +1503,8 @@ fn main() {
         data: Value::map(),
         source_status: Value::map(),
         approved_hosts: config.hosts.clone(),
+        packages_info: Value::from(Vec::<Value>::new()),
+        package_note: String::new(),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
@@ -1297,7 +1541,15 @@ fn main() {
         epoch: Instant::now(),
         next_sources: None,
         approval: None,
+        library: match keep::load_library() {
+            None => Library::default(),
+            Some(text) => Library::from_json(&text).unwrap_or_else(|e| {
+                info!("library: starting empty, the saved one is not valid ({e})");
+                Library::default()
+            }),
+        },
     };
+    device.load_packages();
     device.plan_sources();
 
     let mut last_refresh = Instant::now() - REFRESH_AT_MOST;

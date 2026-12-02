@@ -1,19 +1,64 @@
-//! Widgets, libraries and scenes from `layouts/`, built into the firmware (see
-//! build.rs). Packages loaded by URL come later (phase 4).
+//! Widgets, sources, libraries and scenes: the ones from `layouts/` built into
+//! the firmware (see build.rs), and the packages the owner approved (phase 4),
+//! which scenes name as `package:ID/widget` or `package:ID/source`.
+
+use std::sync::{Arc, Mutex, OnceLock};
+
+use opentabula_script::package::{Package, PackageKind};
+use opentabula_script::scene::{package_script, PackagePart};
 
 include!(concat!(env!("OUT_DIR"), "/builtin.rs"));
+
+static PACKAGES: OnceLock<Mutex<Arc<Vec<Package>>>> = OnceLock::new();
+
+/// The approved packages that are on the device with the file approved (see
+/// `Device::load_packages`).
+pub fn packages() -> Arc<Vec<Package>> {
+    PACKAGES.get_or_init(|| Mutex::new(Arc::new(Vec::new()))).lock().unwrap().clone()
+}
+
+pub fn set_packages(list: Vec<Package>) {
+    *PACKAGES.get_or_init(|| Mutex::new(Arc::new(Vec::new()))).lock().unwrap() = Arc::new(list);
+}
+
+/// A package's Lua, or a script that says why it cannot run: it `uses` a library
+/// that is not there. `entry` is the function the host calls.
+fn runnable(package: &Package, lua: &str, entry: &str) -> String {
+    let all = packages();
+    let find = |id: &str| all.iter().find(|p| p.id == id).map(|p| (p.kind, p.version.clone()));
+    let missing = package.missing_libraries(&find);
+    if missing.is_empty() {
+        lua.to_string()
+    } else {
+        format!("function {entry}() error({:?}) end", format!("needs the library {}", missing.join(", ")))
+    }
+}
 
 fn find(table: &[(&str, &'static str)], name: &str) -> Option<&'static str> {
     table.iter().find(|(n, _)| *n == name).map(|(_, source)| *source)
 }
 
-/// A widget's Lua by its script path in a scene, "../widgets/NAME.lua".
+/// A widget's Lua by its script in a scene: "../widgets/NAME.lua", or a package's
+/// widget.
 pub fn widget(script: &str) -> Option<String> {
+    if let Some((id, PackagePart::Widget)) = package_script(script) {
+        let all = packages();
+        let package = all.iter().find(|p| p.id == id)?;
+        let part = package.widget.as_ref()?;
+        return Some(runnable(package, &part.lua, "render"));
+    }
     opentabula_script::scene::widget_name(script).and_then(|name| find(WIDGETS, name)).map(String::from)
 }
 
-/// A source's Lua by its script path in a scene, "../sources/NAME.lua".
+/// A source's Lua by its script in a scene: "../sources/NAME.lua", or a package's
+/// source that fetches.
 pub fn source(script: &str) -> Option<String> {
+    if let Some((id, PackagePart::Source)) = package_script(script) {
+        let all = packages();
+        let package = all.iter().find(|p| p.id == id)?;
+        let part = package.source.as_ref().filter(|part| !part.entry.is_empty())?;
+        return Some(runnable(package, &part.lua, "fetch"));
+    }
     opentabula_script::scene::source_name(script).and_then(|name| find(SOURCES, name)).map(String::from)
 }
 
@@ -21,15 +66,28 @@ pub fn source(script: &str) -> Option<String> {
 /// `sources/`) by its script path in a scene; none for one without a manifest.
 pub fn manifest(script: &str) -> Option<String> {
     use opentabula_script::scene::{source_name, widget_name};
+    if let Some((id, part)) = package_script(script) {
+        let all = packages();
+        let package = all.iter().find(|p| p.id == id)?;
+        let part = if part == PackagePart::Widget { package.widget.as_ref() } else { package.source.as_ref() }?;
+        return Some(part.manifest_text.clone());
+    }
     if let Some(name) = widget_name(script) {
         return find(MANIFESTS, name).map(String::from);
     }
     source_name(script).and_then(|name| find(SOURCE_MANIFESTS, name)).map(String::from)
 }
 
-/// A library for `require(name)`.
+/// A library for `require(name)`: one built into the firmware, else an approved
+/// library package, whose id has `-` where the name has `_`.
 pub fn library(name: &str) -> Option<String> {
-    find(LIBRARIES, name).map(String::from)
+    if let Some(lua) = find(LIBRARIES, name) {
+        return Some(lua.to_string());
+    }
+    let id = name.replace('_', "-");
+    let all = packages();
+    let package = all.iter().find(|p| p.id == id && p.kind == PackageKind::Library)?;
+    package.library.as_ref().map(|part| part.lua.clone())
 }
 
 /// A scene from `layouts/scenes/NAME.json`.
