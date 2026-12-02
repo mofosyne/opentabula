@@ -52,9 +52,16 @@ jobs:
           /tmp/espup install --targets esp32s3 --std --toolchain-version "$ESP_TOOLCHAIN"
           cargo +stable install ldproxy --version "$LDPROXY_VERSION" --locked
 
-      - name: Register the cached toolchain
+      # rustup finds a toolchain by its folder, so the restored one needs no
+      # registering. (`rustup toolchain link esp ~/.rustup/toolchains/esp`, which this
+      # step used to run, links the folder to itself: rustup removes the toolchain
+      # first and then fails, and a cached run stopped with "custom toolchain 'esp'
+      # ... is not installed".)
+      - name: Check the cached toolchain is recognised
         if: steps.rust-cache.outputs.cache-hit == 'true'
-        run: rustup toolchain link esp ~/.rustup/toolchains/esp 2>/dev/null || true
+        run: |
+          rustup toolchain list
+          rustup toolchain list | grep -q '^esp' || { echo "the cached Xtensa toolchain is not recognised by rustup"; exit 1; }
 
       - name: Cache ESP-IDF and its tools (PlatformIO packages)
         id: idf-cache
