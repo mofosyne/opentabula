@@ -1,0 +1,127 @@
+# The Xtensa Rust toolchain, ESP-IDF 5.5.5 with its compiler, CMake and Ninja,
+# and the Python packages, restored from GitHub's cache or downloaded once.
+# Used by the firmware build in CI and by the website build, so both are
+# identical. After it: `. rust-trial/env.sh && rust/firmware/build.sh`.
+name: ESP32 Rust build setup
+description: Toolchain, ESP-IDF and caches for building rust/firmware
+runs:
+  using: composite
+  steps:
+    - name: Versions (pinned to what the board sessions use, rust-trial/README.md)
+      shell: bash
+      run: |
+        echo "ESPUP_VERSION=v0.19.0" >> "$GITHUB_ENV"
+        echo "ESP_TOOLCHAIN=1.100.0.0" >> "$GITHUB_ENV"
+        echo "LDPROXY_VERSION=0.3.5" >> "$GITHUB_ENV"
+
+    # Everything below is downloaded once and then kept in GitHub's cache:
+    # the Xtensa Rust toolchain (about 1 GB), ESP-IDF 5.5.5 with its compiler,
+    # CMake and Ninja, the Python packages, and the build output.
+    - name: Cache the Xtensa Rust toolchain
+      id: rust-cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.rustup/toolchains/esp
+          ~/export-esp.sh
+          ~/.cargo/bin/ldproxy
+        key: esp-rust-${{ env.ESP_TOOLCHAIN }}-espup-${{ env.ESPUP_VERSION }}-ldproxy-${{ env.LDPROXY_VERSION }}
+
+    - name: Install the Xtensa Rust toolchain
+      if: steps.rust-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        curl -sSfL -o /tmp/espup \
+          "https://github.com/esp-rs/espup/releases/download/${ESPUP_VERSION}/espup-x86_64-unknown-linux-gnu"
+        chmod +x /tmp/espup
+        /tmp/espup install --targets esp32s3 --std --toolchain-version "$ESP_TOOLCHAIN"
+        cargo +stable install ldproxy --version "$LDPROXY_VERSION" --locked
+
+    # rustup finds a toolchain by its folder, so the restored one needs no
+    # registering. (`rustup toolchain link esp ~/.rustup/toolchains/esp`, which this
+    # step used to run, links the folder to itself: rustup removes the toolchain
+    # first and then fails, and a cached run stopped with "custom toolchain 'esp'
+    # ... is not installed".)
+    - name: Check the cached toolchain is recognised
+      if: steps.rust-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        rustup toolchain list
+        rustup toolchain list | grep -q '^esp' || { echo "the cached Xtensa toolchain is not recognised by rustup"; exit 1; }
+
+    - name: Cache ESP-IDF and its tools (PlatformIO packages)
+      id: idf-cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.platformio/packages/framework-espidf
+          ~/.platformio/packages/toolchain-xtensa-esp-elf
+          ~/.platformio/packages/tool-cmake
+          ~/.platformio/packages/tool-ninja
+          ~/.platformio/packages/tool-esp-rom-elfs
+        key: pio-espidf-5.5.5-xtensa-14.2.0_20260121-cmake-4.0.3-ninja-1.13.1
+
+    - name: Install ESP-IDF and its tools
+      if: steps.idf-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        pip install platformio
+        # The same packages, from the same places, as the pioarduino platform
+        # that firmware/platformio.ini uses.
+        for url in \
+          https://github.com/pioarduino/esp-idf/releases/download/v5.5.5/esp-idf-v5.5.5.tar.xz \
+          https://github.com/pioarduino/registry/releases/download/0.0.1/xtensa-esp-elf-14.2.0_20260121.zip \
+          https://github.com/pioarduino/registry/releases/download/0.0.1/cmake-4.0.3.zip \
+          https://github.com/pioarduino/registry/releases/download/0.0.1/ninja-1.13.1.zip \
+          https://github.com/pioarduino/registry/releases/download/0.0.1/esp-rom-elfs-20241011.zip
+        do
+          pio pkg install --global --tool "$url"
+        done
+        ls ~/.platformio/packages
+
+        # The registry's compiler package is only metadata (package.json and
+        # tools.json): PlatformIO fetches the compiler itself when it first
+        # builds with the platform, which CI never does. Fetch what tools.json
+        # names (Espressif's release of the compiler), check its SHA-256, and
+        # unpack it into the package; env.sh finds it in xtensa-esp-elf/bin.
+        pkg=~/.platformio/packages/toolchain-xtensa-esp-elf
+        read -r url sha < <(python3 - "$pkg/tools.json" <<'PY'
+        import json, sys
+        tool = json.load(open(sys.argv[1]))["tools"][0]["versions"][0]["linux-amd64"]
+        print(tool["url"], tool["sha256"])
+        PY
+        )
+        curl -sSfL -o /tmp/xtensa-esp-elf.tar.xz "$url"
+        echo "$sha  /tmp/xtensa-esp-elf.tar.xz" | sha256sum -c -
+        tar -xJf /tmp/xtensa-esp-elf.tar.xz -C "$pkg"
+        rm /tmp/xtensa-esp-elf.tar.xz
+        test -x "$pkg/xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc" || { ls "$pkg/xtensa-esp-elf/bin"; exit 1; }
+
+    - name: Cache the Python packages
+      uses: actions/cache@v4
+      with:
+        path: rust-trial/.venv
+        key: venv-${{ runner.os }}-${{ hashFiles('rust-trial/requirements-pins.txt') }}-espidf-5.5.5-v1
+
+    - name: Python packages for the ESP-IDF build
+      shell: bash
+      run: |
+        if [ ! -x rust-trial/.venv/bin/python ]; then
+          python3 -m venv rust-trial/.venv
+          rust-trial/.venv/bin/pip install \
+            -r ~/.platformio/packages/framework-espidf/tools/requirements/requirements.core.txt \
+            -c <(grep -v '^#' rust-trial/requirements-pins.txt) pyyaml
+        fi
+
+    - name: Cache the build
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          rust/firmware/target
+        # Saved only when the dependencies or ESP-IDF settings change, not on
+        # every push, so a few hundred MB are not stored again each time.
+        key: firmware-${{ env.ESP_TOOLCHAIN }}-${{ hashFiles('rust/firmware/Cargo.lock', 'rust/firmware/sdkconfig.defaults') }}
+        restore-keys: |
+          firmware-${{ env.ESP_TOOLCHAIN }}-

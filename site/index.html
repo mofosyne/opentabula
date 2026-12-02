@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="wip" role="note"><strong>Work in progress.</strong> OpenTabula is early and changing every week. The installer flashes the current C++ firmware while its Rust replacement is being built. Expect rough edges, and see the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</div>
+<div class="wip" role="note"><strong>Work in progress.</strong> OpenTabula is early and changing every week. The installer flashes the Rust firmware; the older C++ firmware is frozen and no longer offered. Expect rough edges, and see the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</div>
 <header>
   <a class="name" href="./">OpenTabula</a>
   <nav><a href="./" aria-current="page">Home</a><a href="install.html">Install</a><a href="helper.html">Helper</a><a href="docs.html">Docs</a><a href="https://github.com/mofosyne/opentabula">GitHub</a></nav>
@@ -30,12 +30,14 @@ subscription.</p>
 
 <h2>What it does today</h2>
 <ul>
-  <li>Shows a weather screen from <a href="https://open-meteo.com/">Open-Meteo</a>, updated every 30 minutes, with a warning bar when it is out of date.</li>
-  <li>Serves its own web page on your network: the current screen, status, and settings protected by a code shown on the display.</li>
+  <li>Shows weather from <a href="https://open-meteo.com/">Open-Meteo</a>, and your calendar if you give it an address, as widgets you place on a grid with a drag-and-drop editor served by the device itself.</li>
+  <li>Fetches feeds and other data on its own schedule, only from addresses you allow by holding the top button; keeps the data in flash, so it draws again after a restart without Wi-Fi.</li>
+  <li>Takes packages (widgets and data sources) added by address, which run only after you read what they ask for and hold the top button.</li>
+  <li>Serves its own web page on your network, answers to <code>opentabula-XXXX.local</code>, and finds other OpenTabula devices; settings are protected by a code shown on the display.</li>
   <li>Starts its own Wi-Fi access point for setup from a phone.</li>
   <li>Runs layouts under memory, instruction and time limits, so a broken script cannot hang the device.</li>
 </ul>
-<p class="note"><strong>Early.</strong> Calendar events, widgets, packages and deep sleep are planned, not done.
+<p class="note"><strong>Early.</strong> Page apps (a device that takes notes or bookings) and deep sleep are planned, not done.
 Battery life is poor until deep sleep lands. See the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</p>
 
 <h2>Principles</h2>

@@ -9,7 +9,7 @@
 <script type="module" src="helper.js"></script>
 </head>
 <body>
-<div class="wip" role="note"><strong>Work in progress.</strong> OpenTabula is early and changing every week. The installer flashes the current C++ firmware while its Rust replacement is being built. Expect rough edges, and see the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</div>
+<div class="wip" role="note"><strong>Work in progress.</strong> OpenTabula is early and changing every week. The installer flashes the Rust firmware; the older C++ firmware is frozen and no longer offered. Expect rough edges, and see the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</div>
 <header>
   <a class="name" href="./">OpenTabula</a>
   <nav><a href="./">Home</a><a href="install.html">Install</a><a href="helper.html" aria-current="page">Helper</a><a href="docs.html">Docs</a><a href="https://github.com/mofosyne/opentabula">GitHub</a></nav>
@@ -98,8 +98,9 @@ an HTTPS page from talking to a plain HTTP device), but it can open it:</p>
 <h2>Buttons</h2>
 <table>
   <tr><th>Screen</th><th>Top</th><th>Middle</th><th>Bottom</th></tr>
-  <tr><td>Weather</td><td>Not used yet</td><td>Short: settings. Hold 3 s: access point</td><td>Not used yet</td></tr>
+  <tr><td>Weather</td><td>Refresh (at most once a minute)</td><td>Short: settings. Hold 3 s: access point</td><td>Refresh (at most once a minute)</td></tr>
   <tr><td>Settings</td><td>Start access point</td><td>Back</td><td>Not used</td></tr>
+  <tr><td>Asking to allow something new</td><td>Hold 3 s: allow</td><td>No</td><td>No</td></tr>
 </table>
 
 <h2>Troubleshooting</h2>

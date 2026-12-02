@@ -219,6 +219,12 @@ as the board; editor served from the device; LLM-friendly API document.
 
 ### Alongside
 
+**Installer, 2026-12-03:** the website's browser installer offers the Rust firmware
+(bootloader, the 16 MB partition table, a blank boot selector, the app), built by the
+Website workflow with the same toolchain action as CI (`.github/actions/esp-rust`);
+the C++ firmware is no longer offered. Check what it wrote by flashing the published
+parts with esptool; the installer's own page is for you to try in Chrome.
+
 **Emulator** (`rust/emulator`, 2026-12-01): layouts, widgets on the 4 × 4 grid
 and scenes on a PC, pixel-identical to the device, so widgets can be developed
 in sessions without the board (see `CLAUDE.md`).

@@ -1,5 +1,8 @@
-# Builds the C++ firmware and publishes the website (installer, helper, docs)
-# to GitHub Pages. Needs Settings > Pages > Source: GitHub Actions.
+# Builds the Rust firmware for the board and publishes the website (installer,
+# helper, docs) to GitHub Pages. Needs Settings > Pages > Source: GitHub Actions.
+# The installer flashes the Rust firmware; the C++ firmware in firmware/ is
+# frozen and no longer offered (it is still built and tested by the Tests
+# workflow's host checks).
 name: Website
 
 on:
@@ -19,28 +22,46 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Cache PlatformIO
-        uses: actions/cache@v4
-        with:
-          path: ~/.platformio
-          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+      # The toolchain, ESP-IDF and the caches: .github/actions/esp-rust, shared
+      # with the Tests workflow, so a cached run downloads nothing.
+      - uses: ./.github/actions/esp-rust
 
       - name: Build the firmware
         run: |
-          pip install platformio
-          pio run -d firmware -e opentabula
+          . rust-trial/env.sh
+          cd rust/firmware
+          ./build.sh
+
+      - name: Make the flash images
+        run: |
+          . rust-trial/env.sh
+          cd rust/firmware
+          out=target/xtensa-esp32s3-espidf/release
+          mkdir -p target/image
+          # The application, in the format the bootloader loads.
+          esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB \
+            -o target/image/firmware.bin $out/opentabula
+          # The 16 MB partition table from partitions.csv, as flash.sh writes it.
+          python3 "$IDF_PATH/components/partition_table/gen_esp32part.py" --flash-size 16MB \
+            partitions.csv target/image/partitions.bin
+          cp $out/bootloader.bin target/image/bootloader.bin
+          # A blank boot selector (otadata), so the bootloader starts the first app.
+          head -c 8192 /dev/zero | tr '\0' '\377' > target/image/otadata.bin
+          ls -l target/image
+          # The app must fit its 4 MB slot (partitions.csv).
+          size=$(stat -c %s target/image/firmware.bin)
+          [ "$size" -lt $((0x400000)) ]
 
       - name: Draw the sample screen
         run: |
-          make -C tests build/render
-          cd tests && build/render ../firmware/scripts/weather.lua screen.png fixtures/open-meteo.json
+          cd rust/emulator
+          cargo build --release
+          cd ../..
+          rust/emulator/target/release/opentabula-emu render firmware/scripts/weather.lua -o tests/screen.png
 
       - name: Get the installer (ESP Web Tools)
         run: |
@@ -55,9 +76,8 @@ jobs:
           cp tests/screen.png _site/
           cp -r package/dist/web/* _site/esp-web-tools/
           cp package/LICENSE _site/esp-web-tools/ 2>/dev/null || true
-          build=firmware/.pio/build/opentabula
-          cp $build/bootloader.bin $build/partitions.bin $build/firmware.bin _site/firmware/
-          cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin _site/firmware/
+          image=rust/firmware/target/image
+          cp $image/bootloader.bin $image/partitions.bin $image/otadata.bin $image/firmware.bin _site/firmware/
           version="$(date -u +%Y-%m-%d)-$(git rev-parse --short HEAD)"
           cat > _site/firmware/manifest.json <<JSON
           {
@@ -70,7 +90,7 @@ jobs:
                 "parts": [
                   { "path": "bootloader.bin", "offset": 0 },
                   { "path": "partitions.bin", "offset": 32768 },
-                  { "path": "boot_app0.bin", "offset": 57344 },
+                  { "path": "otadata.bin", "offset": 57344 },
                   { "path": "firmware.bin", "offset": 65536 }
                 ]
               }

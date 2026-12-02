@@ -1,11 +1,12 @@
 # OpenTabula
 
 Standalone e-paper firmware for the Seeed TRMNL 7.5" (OG) DIY Kit: connectors
-written in C++ fill named slots, and a Lua script draws them. No server, cloud
-or account. OpenTabula is independent of the OpenDisplay project.
+and sources fill named data, and Lua widgets draw them on a grid. No server,
+cloud or account. OpenTabula is independent of the OpenDisplay project.
 
-**Direction:** the firmware is moving to Rust, with Lua layouts, built-in
-modules for standard formats and a grid of widgets; see [docs/plan.md](docs/plan.md).
+**Direction:** the firmware is Rust (`rust/firmware`), with Lua widgets, built-in
+modules for standard formats, packages and a grid editor; the browser installer
+offers it. The C++ firmware in `firmware/` is frozen; see [docs/plan.md](docs/plan.md).
 
 Website, browser installer and USB helper: https://mofosyne.github.io/opentabula/
 (published from `main` by GitHub Actions).
@@ -111,9 +112,9 @@ Design notes: [docs/CONTEXT.md](docs/CONTEXT.md). Third-party material:
 ## Known gaps
 
 - No deep sleep yet, so battery life is poor.
-- The access point does not start by itself when the saved network is missing.
-  The bottom button does nothing, and the top one only works on the settings
-  page.
+- The access point does not start by itself when the saved network is missing:
+  press the middle button, then the top one (or hold the middle one).
+  Top and bottom buttons refresh the screen, at most once a minute.
 - A phone's location cannot be read by the page: browsers allow that only over
   HTTPS.
 - The settings page, and its code, stay valid until you leave it.
