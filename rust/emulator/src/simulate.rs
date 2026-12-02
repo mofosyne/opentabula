@@ -55,8 +55,16 @@ pub fn run(options: &Options) -> Result<Summary, String> {
     let manifests = |script: &str| std::fs::read_to_string(base.join(script).with_extension("json")).ok();
     let placed = scene::parse(&value)?;
     let (sources, _) = scene::validate_scene(&scene::parse_sources(&value)?, &placed, &manifests)?;
+    // A source with no fetch (a page app) is never scheduled.
+    let mut fetching = Vec::new();
+    for source in sources {
+        if manifest_beside(&base.join(&source.script))?.unwrap_or_default().fetch {
+            fetching.push(source);
+        }
+    }
+    let sources = fetching;
     if sources.is_empty() {
-        return Err(format!("{} has no sources", path.display()));
+        return Err(format!("{} has no source that fetches", path.display()));
     }
     let fixtures = Fixtures::from_options(options)?;
 
@@ -212,7 +220,10 @@ mod tests {
     fn it_refuses_scenes_it_cannot_run() {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
         let no_sources = super::super::parse_args(&[format!("{root}/layouts/scenes/example.json")]).unwrap();
-        assert!(run(&no_sources).unwrap_err().contains("no sources"));
+        assert!(run(&no_sources).unwrap_err().contains("no source that fetches"));
+        // A page app is never scheduled.
+        let pages_only = super::super::parse_args(&[format!("{root}/layouts/preview/room.json")]).unwrap();
+        assert!(run(&pages_only).unwrap_err().contains("no source that fetches"));
         let not_a_scene = super::super::parse_args(&[format!("{root}/layouts/widgets/clock.lua")]).unwrap();
         assert!(run(&not_a_scene).unwrap_err().contains(".json"));
         // Without the fixtures every fetch fails: the run reports it, and the simulation ends.

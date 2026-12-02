@@ -8,7 +8,8 @@ results and stores with one idea, [sources and their data
 sets](#sources-widgets-and-data), adds pushing data, keeping it in flash, and
 page apps. Draft 10 (2026-12-01): [one page app per
 device](#one-page-app-per-device), named by the device's chosen `.local` name,
-backed up by export and import, readable by overview displays.
+backed up by export and import, readable by overview displays. Draft 11
+(2026-12-02): [request runs](#as-built-on-the-pc), built and tested on the PC.
 Limits are starting guesses. Draft 6,
 with WebAssembly modules and server apps, is in the git history.
 
@@ -534,6 +535,31 @@ usually a widget that draws what they write. A sticky note:
 - **Buttons** stay with the host: a booking is made from a phone, not by
   pressing a button on the display.
 - Data written by requests is not private unless you mark the source private.
+
+### As built on the PC
+
+Request runs and `serve` work in the emulator (not on the device yet; not tried on
+hardware). What differs from the sketch above:
+
+- **No package yet:** a source's manifest (`NAME.json`) says `"pages": true`, `"fetch": false`
+  if it has no `fetch(ctx)`, and `"title"` (the name on the bar of its pages). The script
+  defines `handle(req, ctx)`.
+- **`req`:** `method` (`GET` or `POST`), `base` (`/apps/ID`, to build links with),
+  `path`, `query`, `form` (tables of text), `body` (16 KB at most) and `json`. A path
+  with `..`, an empty segment or a control character is refused with 400.
+- **Answers:** a table with exactly one of `html` (64 KB at most, wrapped by the host),
+  `json` or `redirect` (a path in the app; 303), and optionally a `status` from
+  a short list. Anything else is a 500 page, and the data set is unchanged.
+- **Contained:** every reply has `Content-Security-Policy: default-src 'none'; ...
+  form-action 'self'; frame-ancestors 'none'`, `nosniff`, `no-referrer`, `no-store`.
+- **`page_url` is not built yet**; scripts use `req.base`. The page widget, server mode,
+  access codes and the one-app-per-device rule are not built.
+- **Limits:** 1 s, 1 MB, 5 million instructions; one request at a time; no network.
+- **A failed run changes nothing,** like a fetch run.
+- The emulator keeps a page app's data set in memory, starting from the data directory,
+  so trying it never changes the sample files.
+
+First app: `layouts/sources/bookings.lua` with the `room` widget (`layouts/preview/room.json`).
 
 ### Server mode
 

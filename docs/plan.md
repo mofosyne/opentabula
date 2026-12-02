@@ -189,6 +189,12 @@ local feeds (`feed.json`, `feed.ics`) for overview displays, which reach the
 rooms as local `site` settings picked from the devices found over mDNS (done:
 discovery and `/devices.json`, 2026-12-01). First app: a sticky note left from
 a phone.
+PC part done (2026-12-02): request runs in the Lua host (`handle(req, ctx)`, no network,
+a failed run changes nothing), `rust/script/src/pages.rs` (request and answer checks, page
+wrapper, content policy), `serve` answers `/apps/ID/...` in the emulator, and a first app:
+`layouts/sources/bookings.lua` with the `room` widget. Not done: the device's web server
+side, the `.local` name, server mode and the page widget, access codes, export and import,
+local feeds, a sticky-note-only package.
 **Done when** a note left from a phone shows on the device, a room booking app
 exports its bookings as iCal and imports them on a second device, and an
 overview display on battery shows two rooms.

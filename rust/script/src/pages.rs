@@ -1,0 +1,428 @@
+//! Page apps: a source that serves pages under `/apps/ID/` (docs/app-contract.md, "Page
+//! apps"). The host turns an HTTP request into the `req` table a script's `handle(req,
+//! ctx)` gets, checks the table it returns, and wraps it in a page with a content policy
+//! that keeps the page from loading scripts or reaching anywhere else. Shared by the
+//! emulator and, later, the firmware's web server.
+//!
+//! An answer is a table with exactly one of:
+//! - `html`: the body of a page (the host adds the head, a bar naming the app, a little
+//!   style), up to 64 KB;
+//! - `json`: any value, sent as JSON;
+//! - `redirect`: a path inside the app, such as `"/"`; the browser is sent there (303).
+//!
+//! and optionally `status` (200, 400, 403, 404, 405, 409, 422, 429 or 500; 303 comes with
+//! `redirect`).
+
+use opentabula_core::json::{from_json, to_json};
+use opentabula_core::slots::Value;
+
+/// The largest request body a page app is given.
+pub const BODY_LIMIT: usize = 16 * 1024;
+/// The largest answer: the `html` body or the `json` text.
+pub const ANSWER_LIMIT: usize = 64 * 1024;
+const MAX_FIELDS: usize = 32;
+const MAX_NAME: usize = 40;
+const MAX_VALUE: usize = 2000;
+const MAX_PATH: usize = 200;
+
+/// Sent with every page: nothing but the page itself may load, no scripts run, forms can
+/// only post back, and the page cannot be framed.
+pub const CONTENT_POLICY: &str =
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+/// What the host sends back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reply {
+    pub status: u16,
+    pub content_type: &'static str,
+    /// For a redirect: where to.
+    pub location: Option<String>,
+    pub body: Vec<u8>,
+}
+
+impl Reply {
+    /// The headers every reply carries besides its type and length.
+    pub fn headers() -> [(&'static str, &'static str); 4] {
+        [
+            ("Content-Security-Policy", CONTENT_POLICY),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "no-referrer"),
+            ("Cache-Control", "no-store"),
+        ]
+    }
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+}
+
+/// The page around an app's `body`: the head, a bar with the app's name, and some style.
+pub fn page(title: &str, body: &str) -> String {
+    let title = escape(title);
+    format!(
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+<title>{title} · OpenTabula</title><style>{STYLE}</style></head><body>\
+<header class=\"bar\"><b>{title}</b><span>an OpenTabula app</span></header><main>{body}</main></body></html>\n"
+    )
+}
+
+const STYLE: &str = "\
+:root{color-scheme:light dark;--bg:#f6f6f3;--fg:#1d1d1b;--muted:#66665f;--line:#cfcfc8;--accent:#2a64a8;--bad:#b42318}\
+@media(prefers-color-scheme:dark){:root{--bg:#1b1b1a;--fg:#ecece8;--muted:#a2a29b;--line:#44443f;--accent:#7db0ea;--bad:#f97066}}\
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}\
+.bar{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line)}\
+.bar span{color:var(--muted);font-size:13px}main{max-width:40rem;margin:0 auto;padding:16px}\
+h1,h2{margin:.2em 0 .5em}label{display:block;margin:.6em 0 .2em;color:var(--muted);font-size:14px}\
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);max-width:100%}\
+button{font:inherit;padding:6px 14px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}\
+button.plain{background:none;color:var(--fg);border-color:var(--line)}ul{padding-left:1.1em}li{margin:.4em 0}\
+.error{color:var(--bad)}.muted{color:var(--muted)}";
+
+/// A plain page for when the app failed or could not be reached.
+pub fn error_reply(title: &str, status: u16, message: &str) -> Reply {
+    let body = format!("<h1>{}</h1><p class=\"error\">{}</p>", status_text(status), escape(message));
+    Reply { status, content_type: "text/html; charset=utf-8", location: None, body: page(title, &body).into_bytes() }
+}
+
+fn status_text(status: u16) -> &'static str {
+    match status {
+        400 => "Bad request",
+        403 => "Not allowed",
+        404 => "Not found",
+        405 => "Method not allowed",
+        409 => "Conflict",
+        413 => "Too large",
+        422 => "Not accepted",
+        429 => "Too many requests",
+        _ => "Something went wrong",
+    }
+}
+
+fn percent_decode(text: &str, plus_is_space: bool) -> Result<String, String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = text.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok());
+                out.push(hex.ok_or("a bad %-escape")?);
+                i += 3;
+            }
+            b'+' if plus_is_space => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_err(|_| "text that is not UTF-8".to_string())
+}
+
+/// `a=1&b=two%20words` as pairs, the first of a repeated name kept. At most 32 fields, names
+/// up to 40 bytes and values up to 2000, no control characters except in a value's own line
+/// breaks.
+pub fn parse_form(text: &str) -> Result<Vec<(String, String)>, String> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for part in text.split('&').filter(|p| !p.is_empty()) {
+        let (name, value) = part.split_once('=').unwrap_or((part, ""));
+        let (name, value) = (percent_decode(name, true)?, percent_decode(value, true)?);
+        if name.is_empty() || name.len() > MAX_NAME || name.chars().any(char::is_control) {
+            return Err("a bad field name".into());
+        }
+        if value.len() > MAX_VALUE || value.chars().any(|c| c.is_control() && c != '\n' && c != '\r') {
+            return Err(format!("the field {name} is too long or has control characters"));
+        }
+        if out.len() >= MAX_FIELDS {
+            return Err("too many fields".into());
+        }
+        if !out.iter().any(|(n, _)| *n == name) {
+            out.push((name, value));
+        }
+    }
+    Ok(out)
+}
+
+fn map_of(pairs: Vec<(String, String)>) -> Value {
+    let mut map = Value::map();
+    for (name, value) in pairs {
+        map.set(&name, value);
+    }
+    map
+}
+
+/// The path below the app's root, decoded and checked: it starts with `/`, has no `..` or
+/// empty segments and no control characters. `"/"` for the root.
+fn clean_path(path: &str) -> Result<String, String> {
+    let decoded = percent_decode(path, false)?;
+    if decoded.len() > MAX_PATH || !decoded.starts_with('/') || decoded.chars().any(char::is_control) {
+        return Err("a bad path".into());
+    }
+    let trimmed = decoded.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Ok("/".into());
+    }
+    if trimmed[1..].split('/').any(|segment| segment.is_empty() || segment == "." || segment == "..") {
+        return Err("a bad path".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+/// The `req` table a script gets: `method`, `base` (`/apps/ID`, to build links with), `path` (below `/apps/ID`, `"/"` for the root),
+/// `query` and `form` (tables of strings; `form` for a posted form), `body` (the text, up to
+/// 16 KB) and `json` (the body decoded, if it was sent as JSON). Fails with a sentence for
+/// what the host should answer 400 or 413 to.
+pub fn request_value(
+    id: &str,
+    method: &str,
+    path: &str,
+    query: &str,
+    content_type: &str,
+    body: &[u8],
+) -> Result<Value, String> {
+    if body.len() > BODY_LIMIT {
+        return Err("the request is too large".into());
+    }
+    if !matches!(method, "GET" | "POST") {
+        return Err(format!("{method} is not supported"));
+    }
+    let text = std::str::from_utf8(body).map_err(|_| "the body is not UTF-8".to_string())?;
+    let kind = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let mut req = Value::map();
+    req.set("method", method)
+        .set("base", format!("/apps/{id}"))
+        .set("path", clean_path(path)?)
+        .set("query", map_of(parse_form(query)?));
+    req.set("form", if kind == "application/x-www-form-urlencoded" { map_of(parse_form(text)?) } else { Value::map() });
+    req.set("body", text);
+    if kind == "application/json" && !text.trim().is_empty() {
+        req.set("json", from_json(text).ok_or("the body is not valid JSON")?);
+    }
+    Ok(req)
+}
+
+/// The answer a script returned (as JSON text), checked and made into a reply for the app
+/// `id` whose pages carry the name `title`.
+pub fn reply(id: &str, title: &str, answer: &str) -> Result<Reply, String> {
+    let value = from_json(answer).ok_or("the answer is not a table")?;
+    let Value::Map(_) = value else { return Err("the answer is not a table".into()) };
+    let present: Vec<&str> = ["html", "json", "redirect"].into_iter().filter(|k| value.get(k).is_some()).collect();
+    if present.len() != 1 {
+        return Err("an answer has exactly one of html, json and redirect".into());
+    }
+    let status = match value.get("status") {
+        None => None,
+        Some(Value::Int(n)) if [200, 400, 403, 404, 405, 409, 422, 429, 500].contains(n) => Some(*n as u16),
+        Some(_) => return Err("status is one of 200, 400, 403, 404, 405, 409, 422, 429, 500".into()),
+    };
+    match present[0] {
+        "html" => {
+            let html = value.get("html").and_then(Value::as_str).ok_or("html is text")?;
+            if html.len() > ANSWER_LIMIT {
+                return Err(format!("the page is over {} KB", ANSWER_LIMIT / 1024));
+            }
+            Ok(Reply {
+                status: status.unwrap_or(200),
+                content_type: "text/html; charset=utf-8",
+                location: None,
+                body: page(title, html).into_bytes(),
+            })
+        }
+        "json" => {
+            let json = to_json(value.get("json").unwrap_or(&Value::Nil));
+            if json.len() > ANSWER_LIMIT {
+                return Err(format!("the answer is over {} KB", ANSWER_LIMIT / 1024));
+            }
+            Ok(Reply {
+                status: status.unwrap_or(200),
+                content_type: "application/json",
+                location: None,
+                body: json.into_bytes(),
+            })
+        }
+        _ => {
+            if status.is_some() {
+                return Err("a redirect has no status".into());
+            }
+            let path = value.get("redirect").and_then(Value::as_str).ok_or("redirect is a path")?;
+            let ok = path.starts_with('/')
+                && !path.starts_with("//")
+                && path.len() <= MAX_PATH
+                && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"/_.-?=&%".contains(&b))
+                && !path.contains("..");
+            if !ok {
+                return Err("a redirect is a path in the app, such as \"/\"".into());
+            }
+            Ok(Reply {
+                status: 303,
+                content_type: "text/plain; charset=utf-8",
+                location: Some(format!("/apps/{id}{}", if path == "/" { "/" } else { path })),
+                body: Vec::new(),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pairs(text: &str) -> Vec<(String, String)> {
+        parse_form(text).unwrap()
+    }
+
+    #[test]
+    fn reads_forms_and_queries() {
+        assert_eq!(
+            pairs("a=1&b=two+words&c=%C3%A9%21&d="),
+            [
+                ("a".into(), "1".into()),
+                ("b".into(), "two words".into()),
+                ("c".into(), "é!".into()),
+                ("d".into(), "".into())
+            ]
+        );
+        assert_eq!(pairs("a=1&a=2"), [("a".into(), "1".into())], "the first of a repeated name");
+        assert_eq!(pairs(""), []);
+        assert_eq!(pairs("flag"), [("flag".into(), "".into())]);
+        assert_eq!(pairs("t=line%0Aone"), [("t".into(), "line\none".to_string())]);
+        for bad in [
+            "a=%zz",
+            "a=%4",
+            "a=%FF",
+            "=1",
+            "a%00=1",
+            "a=%07",
+            &format!("{}=1", "n".repeat(41)),
+            &format!("a={}", "v".repeat(2001)),
+        ] {
+            assert!(parse_form(bad).is_err(), "{bad}");
+        }
+        let many: Vec<String> = (0..33).map(|i| format!("f{i}=1")).collect();
+        assert!(parse_form(&many.join("&")).is_err());
+    }
+
+    #[test]
+    fn builds_the_request_table() {
+        let get = request_value("room", "GET", "/", "day=2026-11-28&x=1", "", b"").unwrap();
+        assert_eq!(
+            to_json(&get),
+            r#"{"method":"GET","base":"/apps/room","path":"/","query":{"day":"2026-11-28","x":"1"},"form":{},"body":""}"#
+        );
+        let post = request_value(
+            "room",
+            "POST",
+            "/book/",
+            "",
+            "application/x-www-form-urlencoded; charset=UTF-8",
+            b"title=Stand-up&start=09%3A00",
+        )
+        .unwrap();
+        assert_eq!(post.get("path").and_then(Value::as_str), Some("/book"), "a trailing slash is dropped");
+        assert_eq!(to_json(post.get("form").unwrap()), r#"{"title":"Stand-up","start":"09:00"}"#);
+        let json = request_value("room", "POST", "/api", "", "application/json", br#"{"n":[1,2]}"#).unwrap();
+        assert_eq!(to_json(json.get("json").unwrap()), r#"{"n":[1,2]}"#);
+        assert_eq!(json.get("form"), Some(&Value::map()));
+        // A form sent as plain text is not parsed as one.
+        let text = request_value("room", "POST", "/x", "", "text/plain", b"a=1").unwrap();
+        assert_eq!((text.get("form"), text.get("body").and_then(Value::as_str)), (Some(&Value::map()), Some("a=1")));
+        for (method, path, content_type, body, why) in [
+            ("PUT", "/", "", &b""[..], "not supported"),
+            ("GET", "/../admin", "", b"", "bad path"),
+            ("GET", "/a/../b", "", b"", "bad path"),
+            ("GET", "//x", "", b"", "bad path"),
+            ("GET", "/a//b", "", b"", "bad path"),
+            ("GET", "/a/./b", "", b"", "bad path"),
+            ("GET", "x", "", b"", "bad path"),
+            ("GET", "/%2e%2e/x", "", b"", "bad path"),
+            ("GET", "/%00", "", b"", "bad path"),
+            ("GET", "/%zz", "", b"", "%-escape"),
+            ("POST", "/", "application/json", b"{nope", "valid JSON"),
+            ("POST", "/", "text/plain", &[0xFF, 0xFE][..], "UTF-8"),
+        ] {
+            let err = request_value("room", method, path, "", content_type, body).unwrap_err();
+            assert!(err.contains(why) || err.contains("bad path"), "{method} {path}: {err}");
+        }
+        assert!(request_value("room", "POST", "/", "", "text/plain", &vec![b'x'; BODY_LIMIT + 1])
+            .unwrap_err()
+            .contains("too large"));
+        assert!(request_value("room", "POST", "/", "", "text/plain", &vec![b'x'; BODY_LIMIT]).is_ok());
+        assert!(request_value("room", "GET", "/", "a=%zz", "", b"").is_err());
+        assert!(request_value("room", "GET", &format!("/{}", "a".repeat(300)), "", "", b"").is_err());
+    }
+
+    #[test]
+    fn turns_an_answer_into_a_reply() {
+        let html = reply("room", "Meeting room", r#"{"html":"<h1>Hi &amp; bye</h1>"}"#).unwrap();
+        assert_eq!((html.status, html.content_type), (200, "text/html; charset=utf-8"));
+        let text = String::from_utf8(html.body).unwrap();
+        assert!(text.starts_with("<!doctype html>") && text.contains("<main><h1>Hi &amp; bye</h1></main>"));
+        assert!(
+            text.contains("<title>Meeting room · OpenTabula</title>")
+                && text.contains("<header class=\"bar\"><b>Meeting room</b>")
+        );
+        assert!(!text.contains("<script"), "the wrapper has no script");
+        // The name on the bar is escaped.
+        let page = String::from_utf8(reply("x", "A <b>&\"app\"", r#"{"html":""}"#).unwrap().body).unwrap();
+        assert!(page.contains("A &lt;b&gt;&amp;&quot;app&quot;") && !page.contains("<b>&"), "{page}");
+        let invalid = reply("room", "Room", r#"{"status":422,"html":"<p>no</p>"}"#).unwrap();
+        assert_eq!(invalid.status, 422);
+        let json = reply("room", "Room", r#"{"json":{"free":true,"n":[1]}}"#).unwrap();
+        assert_eq!(
+            (json.status, json.content_type, String::from_utf8(json.body).unwrap().as_str()),
+            (200, "application/json", r#"{"free":true,"n":[1]}"#)
+        );
+        let back = reply("room", "Room", r#"{"redirect":"/"}"#).unwrap();
+        assert_eq!((back.status, back.location.as_deref(), back.body.len()), (303, Some("/apps/room/"), 0));
+        let deep = reply("room", "Room", r#"{"redirect":"/day?d=2026-11-28"}"#).unwrap();
+        assert_eq!(deep.location.as_deref(), Some("/apps/room/day?d=2026-11-28"));
+        for (bad, why) in [
+            ("[1]", "not a table"),
+            ("nope", "not a table"),
+            ("{}", "exactly one"),
+            (r#"{"html":"a","json":1}"#, "exactly one"),
+            (r#"{"html":5}"#, "html is text"),
+            (r#"{"html":"a","status":302}"#, "status is one of"),
+            (r#"{"html":"a","status":"200"}"#, "status is one of"),
+            (r#"{"redirect":"/","status":200}"#, "no status"),
+            (r#"{"redirect":"https://evil.example/"}"#, "a path in the app"),
+            (r#"{"redirect":"//evil.example/"}"#, "a path in the app"),
+            (r#"{"redirect":"/../admin"}"#, "a path in the app"),
+            (r#"{"redirect":"/a\r\nSet-Cookie: x=1"}"#, "a path in the app"),
+            (r#"{"redirect":"x"}"#, "a path in the app"),
+        ] {
+            let err = reply("room", "Room", bad).unwrap_err();
+            assert!(err.contains(why), "{bad}: {err}");
+        }
+        let big = format!(r#"{{"html":"{}"}}"#, "x".repeat(ANSWER_LIMIT + 1));
+        assert!(reply("room", "Room", &big).unwrap_err().contains("over 64 KB"));
+        let ok = format!(r#"{{"html":"{}"}}"#, "x".repeat(ANSWER_LIMIT));
+        assert!(reply("room", "Room", &ok).is_ok());
+    }
+
+    #[test]
+    fn every_reply_has_a_policy_that_blocks_scripts() {
+        let headers = Reply::headers();
+        let policy = headers.iter().find(|(n, _)| *n == "Content-Security-Policy").unwrap().1;
+        assert!(policy.starts_with("default-src 'none'"), "{policy}");
+        assert!(
+            !policy.contains("script-src") && !policy.contains("unsafe-eval") && !policy.contains("http"),
+            "{policy}"
+        );
+        assert!(
+            policy.contains("form-action 'self'")
+                && policy.contains("frame-ancestors 'none'")
+                && policy.contains("base-uri 'none'")
+        );
+        assert!(headers.contains(&("X-Content-Type-Options", "nosniff")));
+        assert!(headers.contains(&("Cache-Control", "no-store")));
+        let failed = error_reply("Room", 500, "boom <script>alert(1)</script>");
+        let text = String::from_utf8(failed.body).unwrap();
+        assert_eq!(failed.status, 500);
+        assert!(text.contains("&lt;script&gt;") && !text.contains("<script>"), "{text}");
+    }
+}

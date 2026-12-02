@@ -88,6 +88,14 @@ A source defines `fetch(ctx)` instead of `render(ctx)`, and is run when its data
 
 A name is 1 to 32 of a-z, 0-9 and _; one starting with _ stays with the source (widgets never get it).
 
+## Request runs (page apps)
+
+A source whose manifest has `"pages": true` defines `handle(req, ctx)`; it is run for each request to `/apps/ID/...`, one at a time. It has `data` (its own data set, changed only if the run returns normally) and `ctx` as in a fetch run, but no `http`: it cannot reach the network. `"fetch": false` in the manifest says the source has no `fetch(ctx)`. 1 s, 1 MB, 5 million instructions.
+
+`req` is a table: `method` (`GET` or `POST`), `base` (`/apps/ID`, to build links with), `path` (below the app, `/` for its root, no `..`), `query` and `form` (tables of text; up to 32 fields; `form` only for a posted form), `body` (up to 16 KB) and `json` (the body decoded, if it was sent as JSON).
+
+`handle` returns a table with exactly one of `html` (the body of a page, up to 64 KB; the host adds the head, a bar naming the app and some style), `json` (any value) or `redirect` (a path in the app, such as `"/"`; the browser is sent there with 303), and optionally `status` (200, 400, 403, 404, 405, 409, 422, 429 or 500). Every page is sent with a policy that blocks scripts and anything loaded from elsewhere: use plain HTML and forms, and escape what people typed (`layouts/lib/html.lua` has `esc`).
+
 Fonts: `sans18`, `sans24`, `bold24`, `bold32`, `bold48`, `digits128` (`digits128` has only digits and `% - . : ? °`).
 
 Available Lua libraries: base (without dofile, loadfile, load), table, string, math, utf8.

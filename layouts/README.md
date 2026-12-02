@@ -21,6 +21,7 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 | [widgets/stock.lua](widgets/stock.lua) | Items and counts from an inventory source, low ones first and marked. Needs a source (see [Sources](#sources-preview)) | `only_low` |
 | [widgets/headlines.lua](widgets/headlines.lua) | The newest items of a feed with their dates, as many as fit. Needs a source | `lines`, `show_dates` |
 | [widgets/latest.lua](widgets/latest.lua) | The newest item of a feed, large, with its date and the start of its summary. Needs a source | `summary` |
+| [widgets/room.lua](widgets/room.lua) | Whether a room is free now, what is next today and a sticky note. Needs a bookings source (see [Page apps](#page-apps)) | `title` |
 | [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | `rain` |
 
 ## Manifests and settings
@@ -140,6 +141,26 @@ run sources yet, so it only embeds the scenes in `scenes/`, and a scene linked t
 a source would show "no data" there. The editor keeps a scene's sources when it
 saves, lets you add and remove them and link each widget's data; a source's own
 settings are edited in the scene file.
+
+### Page apps
+
+A source can also answer requests from a phone: `"pages": true` in its manifest and a
+`handle(req, ctx)` in the script, which returns `{ html = ... }`, `{ json = ... }` or
+`{ redirect = "/" }` (see [../docs/api.md](../docs/api.md#request-runs-page-apps)). It runs
+only when a page is asked for, and has no network. `"fetch": false` says it has no
+`fetch(ctx)`, so the scheduler leaves it alone. Pages load no scripts: write HTML and
+forms, and escape what people type with `layouts/lib/html.lua`.
+
+[sources/bookings.lua](sources/bookings.lua) is one: a room that takes bookings and a sticky note,
+and [widgets/room.lua](widgets/room.lua) draws whether the room is free, what is next and the note.
+Try it (the data lives in memory and the sample files are not changed):
+
+```bash
+$E serve layouts/preview/room.json --time 2026-11-28T10:40 --port 8080
+# open http://127.0.0.1:8080/apps/bookings/ on a phone or PC; /screen.png shows the display
+```
+
+This is checked on the PC only. The device does not serve `/apps/` yet.
 
 ## Weather data
 

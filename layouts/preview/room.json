@@ -1,0 +1,11 @@
+{
+  "sources": [
+    { "id": "bookings", "script": "../sources/bookings.lua" }
+  ],
+  "widgets": [
+    { "script": "../widgets/room.lua", "at": [0, 0], "size": [2, 4], "inputs": { "bookings": "bookings" } },
+    { "script": "../widgets/clock.lua", "at": [2, 0], "size": [2, 1] },
+    { "script": "../widgets/days.lua", "at": [2, 1], "size": [2, 2] },
+    { "script": "../widgets/agenda.lua", "at": [2, 3], "size": [2, 1] }
+  ]
+}

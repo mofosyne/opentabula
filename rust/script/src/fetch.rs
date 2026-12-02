@@ -70,6 +70,8 @@ pub struct FetchOutcome {
 pub(crate) struct FetchResult {
     pub data: Value,
     pub requests: u32,
+    /// For a request run: the answer the script returned, as JSON text.
+    pub response: Option<String>,
 }
 
 /// One fetch run's state, reached from the callbacks.

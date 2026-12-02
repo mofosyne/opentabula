@@ -5,6 +5,7 @@
 
 pub mod fetch;
 pub mod manifest;
+pub mod pages;
 pub mod scene;
 
 use core::ffi::{c_char, c_int, c_void, CStr};
@@ -118,8 +119,11 @@ struct Run<'a> {
     frame: &'a mut [u8],
     slots: &'a Value,
     settings: &'a Value,
-    /// Set for a fetch run only.
+    /// Set for a fetch run or a request run.
     fetch: Option<FetchState<'a>>,
+    /// Set for a request run: the request, and (once it has answered) the answer as JSON.
+    request: Option<&'a Value>,
+    response: Option<String>,
     libraries: Option<Libraries<'a>>,
     library_source: String,
     encoded: Vec<u8>,
@@ -161,7 +165,7 @@ pub fn run_widget(
     libraries: Option<Libraries>,
 ) -> Outcome {
     assert_eq!(frame.len(), FRAME_BYTES);
-    run_inner(0, source, name, frame, slots, settings, None, context, limits, libraries).0
+    run_inner(0, source, name, frame, slots, settings, None, None, context, limits, libraries).0
 }
 
 /// Runs a source's `fetch(ctx)`: it has `data` (a copy of `data`, the source's own
@@ -182,11 +186,81 @@ pub fn run_fetch(
 ) -> FetchOutcome {
     let state = FetchState { data: data.clone(), hosts: env.hosts, http: env.http, requests: 0, body: Vec::new() };
     let mut no_frame: [u8; 0] = [];
-    let (outcome, result) =
-        run_inner(1, source, name, &mut no_frame, &Value::map(), settings, Some(state), context, limits, libraries);
-    let result = result.unwrap_or(FetchResult { data: data.clone(), requests: 0 });
+    let (outcome, result) = run_inner(
+        1,
+        source,
+        name,
+        &mut no_frame,
+        &Value::map(),
+        settings,
+        Some(state),
+        None,
+        context,
+        limits,
+        libraries,
+    );
+    let result = result.unwrap_or(FetchResult { data: data.clone(), requests: 0, response: None });
     let data = if outcome.ok { result.data } else { data.clone() };
     FetchOutcome { outcome, data, requests: result.requests }
+}
+
+/// What a request run did.
+#[derive(Debug)]
+pub struct RequestOutcome {
+    pub outcome: Outcome,
+    /// The source's data set after the run: the new one if the run succeeded, else the one it
+    /// started with.
+    pub data: Value,
+    /// The table `handle` returned, as JSON text; `None` if the run failed. See [`pages`].
+    pub response: Option<String>,
+}
+
+impl Limits {
+    /// For a request run: someone is waiting for the answer, so one second.
+    pub fn request() -> Self {
+        Limits { milliseconds: 1000, ..Limits::default() }
+    }
+}
+
+/// Runs a page app's `handle(req, ctx)` for one request: `request` is the table it gets (see
+/// [`pages::request_value`]). It has `data` (a copy of `data`, the source's own data set) and
+/// no network, cannot draw or read slots, and returns a table, its answer. The data set comes back
+/// changed only if the run succeeded. Pass [`Limits::request`].
+#[allow(clippy::too_many_arguments)]
+pub fn run_request(
+    source: &str,
+    name: &str,
+    data: &Value,
+    settings: &Value,
+    request: &Value,
+    context: Context,
+    limits: Limits,
+    libraries: Option<Libraries>,
+) -> RequestOutcome {
+    let no_network = |_: &str, _: &[(String, String)]| Err("a request run cannot use the network".to_string());
+    let hosts: [String; 0] = [];
+    let state = FetchState { data: data.clone(), hosts: &hosts, http: &no_network, requests: 0, body: Vec::new() };
+    let mut no_frame: [u8; 0] = [];
+    let (outcome, result) = run_inner(
+        2,
+        source,
+        name,
+        &mut no_frame,
+        &Value::map(),
+        settings,
+        Some(state),
+        Some(request),
+        context,
+        limits,
+        libraries,
+    );
+    let result = result.unwrap_or(FetchResult { data: data.clone(), requests: 0, response: None });
+    let ok = outcome.ok;
+    RequestOutcome {
+        outcome,
+        data: if ok { result.data } else { data.clone() },
+        response: if ok { result.response } else { None },
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -198,6 +272,7 @@ fn run_inner(
     slots: &Value,
     settings: &Value,
     fetch: Option<FetchState>,
+    request: Option<&Value>,
     context: Context,
     limits: Limits,
     libraries: Option<Libraries>,
@@ -207,6 +282,8 @@ fn run_inner(
         slots,
         settings,
         fetch,
+        request,
+        response: None,
         libraries,
         library_source: String::new(),
         encoded: Vec::new(),
@@ -241,7 +318,8 @@ fn run_inner(
         );
     }
     let error = unsafe { CStr::from_ptr(result.error.as_ptr()) }.to_string_lossy().into_owned();
-    let fetched = run.fetch.take().map(|state| FetchResult { data: state.data, requests: state.requests });
+    let response = run.response.take();
+    let fetched = run.fetch.take().map(|state| FetchResult { data: state.data, requests: state.requests, response });
     let outcome = Outcome {
         ok: result.ok != 0,
         error,
@@ -570,6 +648,22 @@ unsafe fn put_err(err: *mut c_char, msg: &str) {
     let n = msg.len().min(127);
     core::ptr::copy_nonoverlapping(msg.as_ptr(), err as *mut u8, n);
     *err.add(n) = 0;
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_request(ctx: *mut c_void, data: *mut *const u8, len: *mut usize) -> c_int {
+    let run = run_of(ctx);
+    let Some(request) = run.request else { return -1 };
+    run.encoded.clear();
+    encode(request, &mut run.encoded);
+    *data = run.encoded.as_ptr();
+    *len = run.encoded.len();
+    0
+}
+
+#[no_mangle]
+unsafe extern "C" fn ot_response(ctx: *mut c_void, json: *const c_char, len: usize) {
+    run_of(ctx).response = Some(String::from_utf8_lossy(bytes(json, len)).into_owned());
 }
 
 #[no_mangle]
@@ -914,6 +1008,20 @@ pub fn api_markdown() -> String {
     }
     out.push_str(
         "\nA name is 1 to 32 of a-z, 0-9 and _; one starting with _ stays with the source (widgets never get it).\n",
+    );
+    out.push_str(
+        "\n## Request runs (page apps)\n\nA source whose manifest has `\"pages\": true` defines `handle(req, ctx)`; it is \
+         run for each request to `/apps/ID/...`, one at a time. It has `data` (its own data set, changed only if the \
+         run returns normally) and `ctx` as in a fetch run, but no `http`: it cannot reach the network. \
+         `\"fetch\": false` in the manifest says the source has no `fetch(ctx)`. 1 s, 1 MB, 5 million instructions.\n\n\
+         `req` is a table: `method` (`GET` or `POST`), `base` (`/apps/ID`, to build links with), `path` (below the \
+         app, `/` for its root, no `..`), `query` and `form` (tables of text; up to 32 fields; `form` only for a \
+         posted form), `body` (up to 16 KB) and `json` (the body decoded, if it was sent as JSON).\n\n\
+         `handle` returns a table with exactly one of `html` (the body of a page, up to 64 KB; the host adds the \
+         head, a bar naming the app and some style), `json` (any value) or `redirect` (a path in the app, such as \
+         `\"/\"`; the browser is sent there with 303), and optionally `status` (200, 400, 403, 404, 405, 409, 422, \
+         429 or 500). Every page is sent with a policy that blocks scripts and anything loaded from elsewhere: use \
+         plain HTML and forms, and escape what people typed (`layouts/lib/html.lua` has `esc`).\n",
     );
     out.push_str(
         "\nFonts: `sans18`, `sans24`, `bold24`, `bold32`, `bold48`, `digits128` (`digits128` has only digits \

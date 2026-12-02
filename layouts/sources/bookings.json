@@ -1,0 +1,9 @@
+{
+  "provides": "bookings/1",
+  "fetch": false,
+  "pages": true,
+  "title": "Meeting room",
+  "settings": [
+    { "key": "max_minutes", "label": "Longest booking (minutes)", "type": "number", "min": 15, "max": 720, "default": 240 }
+  ]
+}

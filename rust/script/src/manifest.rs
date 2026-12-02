@@ -16,6 +16,9 @@
 //! A `site` is an `https://` address you choose (empty until you do). Its host is
 //! added to the hosts a source may contact, as if the manifest listed it.
 //!
+//! A source that serves pages (a page app: `"pages": true`, a `handle(req)` in its
+//! script, shown under `/apps/ID/`) has a `"title"` for the bar on its pages; one that
+//! never fetches says `"fetch": false` and is not scheduled.
 //! A source (a widget's `fetch`) also says how often it wants to run, `"every_minutes":
 //! 60` (5 to 1440) and how far from that a fetch may move to share a Wi-Fi session
 //! with another, `"tolerance_minutes": 15` (0 up to every_minutes); the lists the hosts
@@ -94,6 +97,12 @@ pub struct Manifest {
     /// For a source: about how often it runs, and how far a run may move to join another.
     pub every_minutes: u32,
     pub tolerance_minutes: u32,
+    /// For a source: whether it has a `fetch(ctx)` to run on a schedule.
+    pub fetch: bool,
+    /// For a source: whether it serves pages under `/apps/ID/` (a `handle(req)`).
+    pub pages: bool,
+    /// For a source that serves pages: the name on the bar of its pages.
+    pub title: Option<String>,
     /// For a widget: the data sets it draws.
     pub inputs: Vec<Input>,
 }
@@ -107,6 +116,9 @@ impl Default for Manifest {
             provides: None,
             every_minutes: DEFAULT_EVERY_MINUTES,
             tolerance_minutes: DEFAULT_TOLERANCE_MINUTES,
+            fetch: true,
+            pages: false,
+            title: None,
             inputs: Vec::new(),
         }
     }
@@ -334,6 +346,22 @@ impl Manifest {
         if manifest.tolerance_minutes > manifest.every_minutes {
             return Err("\"tolerance_minutes\" cannot be more than \"every_minutes\"".into());
         }
+        for (key, field) in [("fetch", &mut manifest.fetch), ("pages", &mut manifest.pages)] {
+            match value.get(key) {
+                None => {}
+                Some(Value::Bool(b)) => *field = *b,
+                Some(_) => return Err(format!("\"{key}\" is true or false")),
+            }
+        }
+        if let Some(title) = value.get("title") {
+            match title.as_str() {
+                Some(t) if !t.is_empty() && plain(t, MAX_LABEL) => manifest.title = Some(t.to_string()),
+                _ => return Err(format!("\"title\" is 1 to {MAX_LABEL} plain characters")),
+            }
+        }
+        if !manifest.fetch && !manifest.pages {
+            return Err("a source that does not fetch must serve pages".into());
+        }
         if let Some(kind) = value.get("provides") {
             match kind.as_str() {
                 Some(k) if valid_kind(k) => manifest.provides = Some(k.to_string()),
@@ -522,6 +550,25 @@ mod tests {
         let many: Vec<String> =
             (0..9).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
         assert!(Manifest::parse(&format!(r#"{{"settings":[{}]}}"#, many.join(","))).is_err());
+    }
+
+    #[test]
+    fn reads_pages_and_fetch() {
+        let m = Manifest::parse(r#"{"pages":true,"fetch":false,"title":"Meeting room"}"#).unwrap();
+        assert_eq!((m.pages, m.fetch, m.title.as_deref()), (true, false, Some("Meeting room")));
+        let none = Manifest::parse("{}").unwrap();
+        assert_eq!((none.pages, none.fetch, none.title), (false, true, None));
+        assert!(Manifest::parse(r#"{"pages":true}"#).unwrap().fetch, "a page app can fetch too");
+        for bad in [
+            r#"{"pages":"yes"}"#,
+            r#"{"fetch":1}"#,
+            r#"{"fetch":false}"#,
+            r#"{"title":""}"#,
+            r#"{"title":5}"#,
+            r#"{"pages":true,"title":"a\nb"}"#,
+        ] {
+            assert!(Manifest::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

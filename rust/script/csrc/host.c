@@ -56,6 +56,10 @@ int ot_qr_encode(void *ctx, const char *s, size_t len, char level, const unsigne
 int ot_xml_valid(const char *s, size_t len);
 int ot_xml_next(void *ctx, const char *s, size_t len, size_t *pos, size_t *depth, char pending[65],
                 const unsigned char **data, size_t *data_len, char err[128]);
+/* Request runs: the request as a value in the encoding read by push_value (0 if given),
+ * and the answer the script returned, as JSON text. */
+int ot_request(void *ctx, const unsigned char **data, size_t *len);
+void ot_response(void *ctx, const char *json, size_t len);
 /* Fetch runs only: the source's own data set, and HTTP GET. Each returns 0 on
  * success. ot_data_get: -1 when there is no such value. ot_data_set takes the value
  * as JSON ("null" removes it); nonzero with a message in err. ot_http_get: 1 for a
@@ -99,7 +103,7 @@ typedef struct {
     size_t source_len;
     const char *name;
     int libraries; /* whether require() is offered */
-    int mode;      /* OT_RUN_DRAW or OT_RUN_FETCH */
+    int mode;      /* OT_RUN_DRAW, OT_RUN_FETCH or OT_RUN_REQUEST */
     size_t memory, peak_memory;
     long instructions;
     uint32_t started;
@@ -1089,13 +1093,16 @@ static void open_sandbox(lua_State *L) {
     lua_newtable(L);
     lua_setfield(L, LUA_REGISTRYINDEX, LIBRARIES_KEY);
     lua_register(L, "require", api_require);
-    if (run_of(L)->mode == OT_RUN_FETCH) {
-        /* A fetch run cannot draw or read slots: it has its own data set and HTTP. */
+    if (run_of(L)->mode != OT_RUN_DRAW) {
+        /* A fetch or request run cannot draw or read slots: it has its own data set. A fetch run
+         * also has HTTP; a request run, which answers someone on the network, has none. */
         lua_register(L, "print", api_print);
         luaL_newlib(L, DATA_API);
         lua_setglobal(L, "data");
-        luaL_newlib(L, HTTP_API);
-        lua_setglobal(L, "http");
+        if (run_of(L)->mode == OT_RUN_FETCH) {
+            luaL_newlib(L, HTTP_API);
+            lua_setglobal(L, "http");
+        }
         return;
     }
     for (const luaL_Reg *e = DRAW_API; e->name; e++) lua_register(L, e->name, e->func);
@@ -1144,9 +1151,20 @@ static int protected_run(lua_State *L) {
     lua_sethook(L, hook, LUA_MASKCOUNT, HOOK_STEP);
     if (luaL_loadbufferx(L, run->source, run->source_len, run->name, "t") != LUA_OK) return lua_error(L);
     lua_call(L, 0, 0);
-    const char *entry = run->mode == OT_RUN_FETCH ? "fetch" : "render";
-    if (lua_getglobal(L, entry) != LUA_TFUNCTION) return luaL_error(L, "script has no %s(ctx) function", entry);
+    const char *entry = run->mode == OT_RUN_FETCH ? "fetch" : run->mode == OT_RUN_REQUEST ? "handle" : "render";
+    const char *shape = run->mode == OT_RUN_REQUEST ? "(req, ctx)" : "(ctx)";
+    if (lua_getglobal(L, entry) != LUA_TFUNCTION) return luaL_error(L, "script has no %s%s function", entry, shape);
     lock_globals(L);
+    if (run->mode == OT_RUN_REQUEST) {
+        const unsigned char *request;
+        size_t request_len;
+        if (ot_request(run->ctx, &request, &request_len) == 0) {
+            reader_t r = {request, request + request_len};
+            push_value(L, &r);
+        } else {
+            lua_newtable(L);
+        }
+    }
     lua_createtable(L, 0, 3);
     lua_pushcfunction(L, ctx_time);
     lua_setfield(L, -2, "time");
@@ -1161,7 +1179,18 @@ static int protected_run(lua_State *L) {
         lua_newtable(L);
     }
     lua_setfield(L, -2, "settings");
-    lua_call(L, 1, 0);
+    if (run->mode != OT_RUN_REQUEST) {
+        lua_call(L, 1, 0);
+        return 0;
+    }
+    lua_call(L, 2, 1);
+    if (!lua_istable(L, -1)) return luaL_error(L, "handle(req, ctx) must return a table");
+    lua_pushcfunction(L, json_encode); /* the answer as JSON, with json.encode's rules */
+    lua_insert(L, -2);
+    lua_call(L, 1, 1);
+    size_t json_len;
+    const char *json = lua_tolstring(L, -1, &json_len);
+    ot_response(run->ctx, json, json_len);
     return 0;
 }
 

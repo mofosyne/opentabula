@@ -36,6 +36,7 @@
 //!   --hours N        simulate: how long to run, from --time (default 24)
 //!   --down A-B       simulate: no network from hour A to hour B after the start (repeatable)
 
+mod apps;
 mod editor;
 mod fetch;
 mod simulate;
@@ -240,6 +241,10 @@ fn slots(options: &Options) -> Result<Value, String> {
 }
 
 fn draw(options: &Options, slots: &Value) -> Result<(Vec<u8>, Outcome), String> {
+    draw_live(options, slots, &Value::map())
+}
+
+fn draw_live(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>, Outcome), String> {
     let mut frame = vec![0xFF; FRAME_BYTES];
     if options.settings {
         let info = SettingsInfo {
@@ -259,7 +264,7 @@ fn draw(options: &Options, slots: &Value) -> Result<(Vec<u8>, Outcome), String> 
         return Ok((frame, Outcome { ok: true, ..Default::default() }));
     }
     if options.layout.extension().is_some_and(|e| e == "json") {
-        return draw_scene(options, slots);
+        return draw_scene(options, slots, live);
     }
     let outcome = run_file(&options.layout, options, slots, &mut frame, 800, 480)?;
     Ok((frame, outcome))
@@ -327,11 +332,11 @@ fn context(options: &Options, width: i32, height: i32) -> Context {
 /// A scene file: {"widgets": [{"script": "clock.lua", "at": [0, 0], "size": [2, 1]}, ...]},
 /// paths relative to the scene file. Each widget draws in its own box, sees that
 /// box as WIDTH x HEIGHT with (0, 0) at its corner, and is clipped to it.
-fn draw_scene(options: &Options, slots: &Value) -> Result<(Vec<u8>, Outcome), String> {
+fn draw_scene(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>, Outcome), String> {
     let path = &options.layout;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let scene = from_json(&text).ok_or(format!("{}: not JSON", path.display()))?;
-    draw_scene_value(&scene, path.parent().unwrap_or(Path::new(".")), options, slots)
+    draw_scene_live(&scene, path.parent().unwrap_or(Path::new(".")), options, slots, live)
 }
 
 /// Draws a scene already parsed; script paths are relative to `base`.
@@ -341,6 +346,18 @@ fn draw_scene_value(
     options: &Options,
     slots: &Value,
 ) -> Result<(Vec<u8>, Outcome), String> {
+    draw_scene_live(scene, base, options, slots, &Value::map())
+}
+
+/// As [`draw_scene_value`], with data sets a page app has changed since the files were
+/// read: `live` maps a source's id to its data set and wins over the file.
+fn draw_scene_live(
+    scene: &Value,
+    base: &Path,
+    options: &Options,
+    slots: &Value,
+    live: &Value,
+) -> Result<(Vec<u8>, Outcome), String> {
     if !options.set.is_empty() {
         return Err("--set is for a single widget; put settings in the scene file".into());
     }
@@ -349,7 +366,12 @@ fn draw_scene_value(
     // Strict here: a typo in a setting, a box smaller than the widget allows, or an input
     // linked to the wrong kind of data is an error.
     let (sources, placed) = scene::validate_scene(&scene::parse_sources(scene)?, &scene::parse(scene)?, &manifests)?;
-    let data = load_data_sets(&sources, &options.data_dir())?;
+    let mut data = load_data_sets(&sources, &options.data_dir())?;
+    if let Value::Map(entries) = live {
+        for (id, set) in entries {
+            data.set(id, set.clone());
+        }
+    }
     let mut frame = vec![0xFF; FRAME_BYTES];
     // The host has already checked the name: it cannot leave the folder.
     let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
@@ -466,17 +488,103 @@ fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) {
     let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(body));
 }
 
-/// The device's read-only web API, redrawing from the files on each request.
+/// What a client sent: the request line, the two headers a page app needs, and the body.
+struct Request {
+    method: String,
+    target: String,
+    content_type: String,
+    body: Vec<u8>,
+}
+
+/// Reads one request; `Err` is the status to answer with.
+fn read_request(stream: &TcpStream) -> Result<Request, &'static str> {
+    use std::io::Read;
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).map_err(|_| "400 Bad Request")?;
+    let mut parts = line.split_whitespace();
+    let (method, target) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("/").to_string());
+    let (mut length, mut content_type) = (0usize, String::new());
+    for _ in 0..64 {
+        let mut header = String::new();
+        reader.read_line(&mut header).map_err(|_| "400 Bad Request")?;
+        let header = header.trim_end();
+        if header.is_empty() {
+            let mut body = Vec::new();
+            if length > opentabula_script::pages::BODY_LIMIT {
+                return Err("413 Content Too Large");
+            }
+            reader.take(length as u64).read_to_end(&mut body).map_err(|_| "400 Bad Request")?;
+            return Ok(Request { method, target, content_type, body });
+        }
+        if let Some((name, value)) = header.split_once(':') {
+            match name.trim().to_ascii_lowercase().as_str() {
+                "content-length" => length = value.trim().parse().map_err(|_| "400 Bad Request")?,
+                "content-type" => content_type = value.trim().to_string(),
+                _ => {}
+            }
+        }
+    }
+    Err("431 Request Header Fields Too Large")
+}
+
+fn respond_page(stream: &mut TcpStream, reply: &opentabula_script::pages::Reply) {
+    let status = match reply.status {
+        200 => "200 OK",
+        303 => "303 See Other",
+        400 => "400 Bad Request",
+        403 => "403 Forbidden",
+        404 => "404 Not Found",
+        405 => "405 Method Not Allowed",
+        409 => "409 Conflict",
+        413 => "413 Content Too Large",
+        422 => "422 Unprocessable Content",
+        429 => "429 Too Many Requests",
+        _ => "500 Internal Server Error",
+    };
+    let mut head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {}\r\n",
+        reply.content_type,
+        reply.body.len()
+    );
+    for (name, value) in opentabula_script::pages::Reply::headers() {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if let Some(location) = &reply.location {
+        head.push_str(&format!("Location: {location}\r\n"));
+    }
+    head.push_str("Connection: close\r\n\r\n");
+    let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&reply.body));
+}
+
+/// The device's web API, redrawing from the files on each request, and the page apps of
+/// the scene under `/apps/`.
 fn serve(options: &Options) -> Result<bool, String> {
     let listener = TcpListener::bind(("127.0.0.1", options.port)).map_err(|e| e.to_string())?;
+    let mut apps = apps::Apps::load(options)?;
     println!("serving http://127.0.0.1:{}/ (Ctrl+C stops)", options.port);
+    if !apps.is_empty() {
+        println!("page apps at http://127.0.0.1:{}/apps/ (their data lives in memory)", options.port);
+    }
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
-        let mut line = String::new();
-        if BufReader::new(&stream).read_line(&mut line).is_err() {
+        let request = match read_request(&stream) {
+            Ok(request) => request,
+            Err(status) => {
+                respond(&mut stream, status, "text/plain", status.as_bytes());
+                continue;
+            }
+        };
+        let path = request.target.split('?').next().unwrap_or("/").to_string();
+        if path == "/apps" || path.starts_with("/apps/") {
+            let reply = apps.answer(options, &request.method, &request.target, &request.content_type, &request.body);
+            respond_page(&mut stream, &reply);
             continue;
         }
-        let path = line.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/").to_string();
+        if request.method != "GET" {
+            respond(&mut stream, "405 Method Not Allowed", "text/plain", b"read only");
+            continue;
+        }
         let slots = match slots(options) {
             Ok(slots) => slots,
             Err(e) => {
@@ -486,7 +594,7 @@ fn serve(options: &Options) -> Result<bool, String> {
         };
         match path.as_str() {
             "/" => respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE.as_bytes()),
-            "/screen.png" | "/status.json" => match draw(options, &slots) {
+            "/screen.png" | "/status.json" => match draw_live(options, &slots, &apps.live) {
                 Ok((frame, outcome)) if path == "/screen.png" => {
                     respond(&mut stream, "200 OK", "image/png", &encode_png(&frame));
                     let _ = outcome;

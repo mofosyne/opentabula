@@ -172,7 +172,12 @@ fn fetch_scene(options: &Options) -> Result<bool, String> {
         let file = dir.join(format!("{}.json", source.id));
         let data = read_data(&file)?;
         let script = base.join(&source.script);
-        let settings = match manifest_beside(&script)? {
+        let manifest = manifest_beside(&script)?;
+        if manifest.as_ref().is_some_and(|m| !m.fetch) {
+            println!("{}: serves pages, has no fetch", source.id);
+            continue;
+        }
+        let settings = match manifest {
             Some(manifest) => manifest.resolve(&source.settings),
             None => Value::map(),
         };

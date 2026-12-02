@@ -3,7 +3,7 @@ use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
 use opentabula_script::fetch::{FetchEnv, FetchOutcome, HttpReply};
-use opentabula_script::{run, run_fetch, run_widget, run_with_libraries, Context, Limits};
+use opentabula_script::{run, run_fetch, run_request, run_widget, run_with_libraries, Context, Limits};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
 const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
@@ -658,4 +658,80 @@ fn http_get_gives_a_few_response_headers() {
         &|_, _| reply(200, "x"),
     );
     assert!(out.outcome.ok, "{}", out.outcome.error);
+}
+
+fn request_with(script: &str, data: &Value, req: &Value) -> opentabula_script::RequestOutcome {
+    run_request(script, "app", data, &Value::map(), req, context(), Limits::request(), None)
+}
+
+fn get_request() -> Value {
+    let mut req = Value::map();
+    req.set("method", "GET").set("path", "/").set("query", Value::map()).set("form", Value::map()).set("body", "");
+    req
+}
+
+#[test]
+fn a_request_run_answers_with_a_table() {
+    let mut data = Value::map();
+    data.set("count", 2);
+    let mut req = get_request();
+    req.set("path", "/book");
+    let out = request_with(
+        "function handle(req, ctx) data.set('count', data.get('count') + 1) \
+           return { html = '<p>' .. req.method .. ' ' .. req.path .. ' ' .. data.get('count') .. '</p>' } end",
+        &data,
+        &req,
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    assert_eq!(out.response.as_deref(), Some(r#"{"html":"<p>GET /book 3</p>"}"#));
+    assert_eq!(out.data.get("count"), Some(&Value::from(3)));
+}
+
+#[test]
+fn a_request_run_has_data_but_neither_network_nor_drawing() {
+    let out = request_with(
+        "function handle() for _, name in ipairs({'http','clear','rect','text','slot','WIDTH'}) do \
+           assert(rawget(_G, name) == nil, name) end \
+           assert(type(data) == 'table' and type(print) == 'function') return {json = {}} end",
+        &Value::map(),
+        &get_request(),
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+}
+
+#[test]
+fn a_failed_request_run_changes_nothing() {
+    let mut data = Value::map();
+    data.set("kept", "from before");
+    for script in [
+        "function handle() data.set('kept', 'changed') error('boom') end",
+        "function handle() data.set('kept', 'changed') return 5 end",
+        "function handle() data.set('kept', 'changed') return 'text' end",
+        "function handle() data.set('kept', 'changed') while true do end end",
+        "function render() end",
+    ] {
+        let out = request_with(script, &data, &get_request());
+        assert!(!out.outcome.ok, "{script}");
+        assert_eq!((out.data == data, out.response), (true, None), "{script}");
+    }
+    let out = request_with("function handle() return 1 end", &data, &get_request());
+    assert!(out.outcome.error.contains("must return a table"), "{}", out.outcome.error);
+    let out = request_with("function render() end", &data, &get_request());
+    assert!(out.outcome.error.contains("no handle(req, ctx) function"), "{}", out.outcome.error);
+}
+
+#[test]
+fn the_request_reaches_the_script_as_tables() {
+    let mut req = get_request();
+    let mut form = Value::map();
+    form.set("title", "Stand-up").set("start", "09:00");
+    req.set("method", "POST").set("form", form);
+    let out = request_with(
+        "function handle(req) return { json = { m = req.method, t = req.form.title, s = req.form.start, \
+           q = next(req.query) == nil } } end",
+        &Value::map(),
+        &req,
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    assert_eq!(out.response.as_deref(), Some(r#"{"json":{"m":"POST","q":true,"s":"09:00","t":"Stand-up"}}"#));
 }
