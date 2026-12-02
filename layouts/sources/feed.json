@@ -1,0 +1,7 @@
+{
+  "provides": "feed-items/1",
+  "settings": [
+    { "key": "url", "label": "Feed address", "type": "site", "default": "" },
+    { "key": "count", "label": "Items kept", "type": "number", "min": 1, "max": 20, "default": 10 }
+  ]
+}

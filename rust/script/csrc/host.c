@@ -48,6 +48,14 @@ int ot_font_height(const char *font); /* -1 for an unknown font */
  * row by row, one byte (0 or 1) each; valid until the next call. Nonzero if
  * the text does not fit. */
 int ot_qr_encode(void *ctx, const char *s, size_t len, char level, const unsigned char **modules, int *size);
+/* xml/1. ot_xml_valid: 0 if the text is UTF-8 (checked once, when the iterator is made).
+ * ot_xml_next reads the next event, moving pos and depth (the open tags) on and keeping
+ * the name of a tag that closed itself in `pending` (64 characters and a NUL); 0 for an
+ * event (a list: kind, value, attributes, in the encoding read by push_value), 1 at the
+ * end, 2 for an error with a sentence in err. */
+int ot_xml_valid(const char *s, size_t len);
+int ot_xml_next(void *ctx, const char *s, size_t len, size_t *pos, size_t *depth, char pending[65],
+                const unsigned char **data, size_t *data_len, char err[128]);
 /* Fetch runs only: the source's own data set, and HTTP GET. Each returns 0 on
  * success. ot_data_get: -1 when there is no such value. ot_data_set takes the value
  * as JSON ("null" removes it); nonzero with a message in err. ot_http_get: 1 for a
@@ -72,6 +80,7 @@ enum {
     TEXT_LIMIT = 1024,
     WRAP_LIMIT = 4096,
     JSON_LIMIT = 256 * 1024,
+    XML_LIMIT = 512 * 1024,
     JSON_DEPTH = 32,
     LIBRARY_NAME_LIMIT = 32,
     BLACK = 0,
@@ -820,6 +829,57 @@ static int qr_draw(lua_State *L) {
 
 static const luaL_Reg QR_API[] = {{"encode", qr_encode}, {"draw", qr_draw}, {NULL, NULL}};
 
+/* xml/1: events(text) returns an iterator: `for kind, value, attributes in xml.events(text)`
+ * gives "start", the tag's name and a table of its attributes; "end" and the name; "text" and
+ * the text. A document that is not well formed is an error at the point it is found. */
+
+static int xml_step(lua_State *L) {
+    size_t len;
+    const char *s = lua_tolstring(L, lua_upvalueindex(1), &len);
+    size_t pos = (size_t)lua_tointeger(L, lua_upvalueindex(2));
+    size_t depth = (size_t)lua_tointeger(L, lua_upvalueindex(3));
+    char pending[65] = "";
+    if (lua_isstring(L, lua_upvalueindex(4))) snprintf(pending, sizeof pending, "%s", lua_tostring(L, lua_upvalueindex(4)));
+    const unsigned char *data = NULL;
+    size_t data_len = 0;
+    char err[128] = "";
+    int rc = ot_xml_next(ctx_of(L), s, len, &pos, &depth, pending, &data, &data_len, err);
+    if (rc == 2) return luaL_error(L, "xml: %s", err);
+    lua_pushinteger(L, (lua_Integer)pos);
+    lua_replace(L, lua_upvalueindex(2));
+    lua_pushinteger(L, (lua_Integer)depth);
+    lua_replace(L, lua_upvalueindex(3));
+    if (pending[0]) lua_pushstring(L, pending);
+    else lua_pushboolean(L, 0);
+    lua_replace(L, lua_upvalueindex(4));
+    if (rc == 1) {
+        lua_pushnil(L);
+        return 1;
+    }
+    luaL_checkstack(L, 6, "xml event");
+    reader_t r = {data, data + data_len};
+    push_value(L, &r); /* {kind, value, attributes} */
+    lua_geti(L, -1, 1);
+    lua_geti(L, -2, 2);
+    lua_geti(L, -3, 3);
+    return 3;
+}
+
+static int xml_events(lua_State *L) {
+    size_t len;
+    const char *s = luaL_checklstring(L, 1, &len);
+    luaL_argcheck(L, len <= XML_LIMIT, 1, "text too long");
+    if (ot_xml_valid(s, len) != 0) return luaL_error(L, "xml: the text is not valid UTF-8");
+    lua_settop(L, 1);
+    lua_pushinteger(L, 0); /* position */
+    lua_pushinteger(L, 0); /* tags open */
+    lua_pushboolean(L, 0); /* the end of a tag that closed itself, if one is due */
+    lua_pushcclosure(L, xml_step, 4);
+    return 1;
+}
+
+static const luaL_Reg XML_API[] = {{"events", xml_events}, {NULL, NULL}};
+
 /* ------------------------------------------------------------ fetch runs */
 
 /* A data name: 1 to 32 of a-z, 0-9 and _, with an optional leading _ for values
@@ -913,7 +973,7 @@ static const luaL_Reg HTTP_API[] = {{"get", http_get}, {NULL, NULL}};
 static const struct {
     const char *name;
     const luaL_Reg *functions;
-} MODULES[] = {{"time/1", TIME_API}, {"text/1", TEXT_API}, {"json/1", JSON_API}, {"qr/1", QR_API}};
+} MODULES[] = {{"time/1", TIME_API}, {"text/1", TEXT_API}, {"json/1", JSON_API}, {"qr/1", QR_API}, {"xml/1", XML_API}};
 
 static int open_module(lua_State *L, const char *name) {
     for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++) {

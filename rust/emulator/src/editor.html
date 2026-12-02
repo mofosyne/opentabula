@@ -57,6 +57,8 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 #status.ok { color: var(--muted); }
 #sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 #sources li { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+#sources li { cursor: pointer; }
+#sources li.selected { outline: 2px solid var(--accent); }
 #sources li b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #sources li span { color: var(--muted); font-size: 12.5px; }
 #sources button { padding: 0 8px; }
@@ -69,7 +71,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 #settings .note { color: var(--muted); font-size: 13px; margin: 0 0 6px; }
 #settings .setting { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 5px 0; }
 @media (max-width: 520px) { #settings .setting { grid-template-columns: minmax(0, 1fr); } }
-#settings input[type=number], #settings input[type=text], #settings select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); max-width: 100%; }
+#settings input[type=number], #settings input[type=text], #settings input[type=url], #settings select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); max-width: 100%; }
 #settings input[type=number] { width: 6em; }
 #settings input:invalid { outline: 2px solid var(--bad); }
 #settings input[type=checkbox] { width: 18px; height: 18px; justify-self: start; }
@@ -103,7 +105,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
         <button id="add-source-button">Add</button>
       </div>
       <p class="hint">A source fetches data for widgets. Click a widget to choose which data it shows.
-        A source's own settings are in the scene file.</p>
+        Click a source to change its settings.</p>
     </div>
     <p class="hint">Drag a widget onto the grid. Drag a box to move it, its corner to resize it. Click a box
       to change its settings.
@@ -131,6 +133,7 @@ let sources = [];       // the scene's sources: { id, script, settings }
 let builtinData = [{ id: "weather", kind: "weather/1" }, { id: "cal", kind: "calendar/1" }, { id: "room", kind: "room/1" }];
 const minSize = name => (info[name] && info[name].min_size) || [1, 1];
 let selected = -1;
+let selectedSource = -1;  // a source whose settings are shown instead of a widget's
 let dirty = false;
 let previewTimer = null;
 let previewSeq = 0;
@@ -215,8 +218,10 @@ function renderSources() {
   box.hidden = available.length === 0 && sources.length === 0;
   const list = document.getElementById("sources");
   list.replaceChildren();
-  for (const src of sources) {
+  sources.forEach((src, index) => {
     const li = document.createElement("li");
+    if (index === selectedSource) li.className = "selected";
+    li.addEventListener("click", () => selectSource(index));
     const name = document.createElement("b");
     name.textContent = src.id;
     const kind = document.createElement("span");
@@ -226,10 +231,10 @@ function renderSources() {
     gone.textContent = "×";
     gone.title = "Remove this source";
     gone.setAttribute("aria-label", `Remove source ${src.id}`);
-    gone.addEventListener("click", () => removeSource(src.id));
+    gone.addEventListener("click", e => { e.stopPropagation(); removeSource(src.id); });
     li.append(name, kind, gone);
     list.append(li);
-  }
+  });
   const choose = document.getElementById("add-source");
   choose.replaceChildren(...available.map(n => new Option(n, n)));
   document.getElementById("add-source-button").disabled = available.length === 0;
@@ -253,6 +258,7 @@ function addSource(name) {
 }
 
 function removeSource(id) {
+  selectedSource = -1;
   sources = sources.filter(s => s.id !== id);
   for (const p of placed) for (const [input, target] of Object.entries(p.inputs)) if (target === id) delete p.inputs[input];
   renderSources();
@@ -263,19 +269,105 @@ function removeSource(id) {
 // Selecting a box shows its settings; the panel is rebuilt only when the
 // selection changes, so typing in a field is not interrupted by redraws.
 function select(i) {
-  if (i !== selected) { selected = i; renderSettings(); }
+  if (i !== selected || selectedSource >= 0) { selected = i; selectedSource = -1; renderSources(); renderSettings(); }
   draw();
 }
 
-function setSetting(p, setting, value) {
-  if (value === setting.default) delete p.settings[setting.key];
-  else p.settings[setting.key] = value;
+function selectSource(i) {
+  selected = -1;
+  selectedSource = i;
+  renderSources();
+  renderSettings();
+  draw();
+}
+
+function setSetting(values, setting, value) {
+  if (value === setting.default) delete values[setting.key];
+  else values[setting.key] = value;
   changed();
+}
+
+// One setting's row: its label and a control for its type, editing `values`.
+function settingRow(setting, values) {
+  const row = document.createElement("label");
+  row.className = "setting";
+  const name = document.createElement("span");
+  name.textContent = setting.label;
+  row.append(name);
+  const current = setting.key in values ? values[setting.key] : setting.default;
+  let control;
+  if (setting.type === "bool") {
+    control = document.createElement("input");
+    control.type = "checkbox";
+    control.checked = current;
+    control.addEventListener("change", () => setSetting(values, setting, control.checked));
+  } else if (setting.type === "choice") {
+    control = document.createElement("select");
+    for (const option of setting.options) control.add(new Option(option, option, false, option === current));
+    control.addEventListener("change", () => setSetting(values, setting, control.value));
+  } else if (setting.type === "number") {
+    control = document.createElement("span");
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = setting.min;
+    input.max = setting.max;
+    input.step = 1;
+    input.value = current;
+    input.addEventListener("input", () => {
+      const v = Number(input.value);
+      if (input.value !== "" && Number.isInteger(v) && v >= setting.min && v <= setting.max) setSetting(values, setting, v);
+    });
+    const range = document.createElement("span");
+    range.className = "range";
+    range.textContent = `${setting.min} to ${setting.max}`;
+    control.append(input, range);
+  } else {
+    // text, or site: an https:// address whose host the source may then contact
+    control = document.createElement("input");
+    control.type = setting.type === "site" ? "url" : "text";
+    if (setting.type === "site") control.placeholder = "https://…";
+    control.maxLength = setting.max_len;
+    control.value = current;
+    control.addEventListener("input", () => setSetting(values, setting, control.value));
+  }
+  row.append(control);
+  return row;
+}
+
+function note(text) {
+  const p = document.createElement("p");
+  p.className = "note";
+  p.textContent = text;
+  return p;
+}
+
+function resetButton(onReset) {
+  const reset = document.createElement("button");
+  reset.className = "reset";
+  reset.textContent = "Reset to defaults";
+  reset.addEventListener("click", onReset);
+  return reset;
+}
+
+function renderSourceSettings(panel, src) {
+  const meta = sourceInfo[sourceNameOf(src.script)] || { settings: [] };
+  const heading = document.createElement("h2");
+  heading.textContent = `${src.id}: source`;
+  panel.append(heading);
+  if (meta.provides) panel.append(note(`Fills data of kind ${meta.provides}. Widgets choose it in their own settings.`));
+  if (!meta.settings.length) {
+    panel.append(note("This source has no settings."));
+    return;
+  }
+  for (const setting of meta.settings) panel.append(settingRow(setting, src.settings));
+  panel.append(resetButton(() => { src.settings = {}; renderSettings(); changed(); }));
 }
 
 function renderSettings() {
   const panel = document.getElementById("settings");
   panel.replaceChildren();
+  const src = sources[selectedSource];
+  if (src) { panel.hidden = false; renderSourceSettings(panel, src); return; }
   const p = placed[selected];
   if (!p) { panel.hidden = true; return; }
   panel.hidden = false;
@@ -284,12 +376,7 @@ function renderSettings() {
   heading.textContent = `${p.name}: settings`;
   panel.append(heading);
   const min = minSize(p.name);
-  if (min[0] > 1 || min[1] > 1) {
-    const note = document.createElement("p");
-    note.className = "note";
-    note.textContent = `Needs at least ${min[0]} × ${min[1]} cells.`;
-    panel.append(note);
-  }
+  if (min[0] > 1 || min[1] > 1) panel.append(note(`Needs at least ${min[0]} × ${min[1]} cells.`));
   for (const input of w.inputs || []) {
     const row = document.createElement("label");
     row.className = "setting";
@@ -307,62 +394,11 @@ function renderSettings() {
     panel.append(row);
   }
   if (!w.settings.length) {
-    if (!(w.inputs || []).length) {
-      const note = document.createElement("p");
-      note.className = "note";
-      note.textContent = "This widget has no settings.";
-      panel.append(note);
-    }
+    if (!(w.inputs || []).length) panel.append(note("This widget has no settings."));
     return;
   }
-  for (const setting of w.settings) {
-    const row = document.createElement("label");
-    row.className = "setting";
-    const name = document.createElement("span");
-    name.textContent = setting.label;
-    row.append(name);
-    const current = setting.key in p.settings ? p.settings[setting.key] : setting.default;
-    let control;
-    if (setting.type === "bool") {
-      control = document.createElement("input");
-      control.type = "checkbox";
-      control.checked = current;
-      control.addEventListener("change", () => setSetting(p, setting, control.checked));
-    } else if (setting.type === "choice") {
-      control = document.createElement("select");
-      for (const option of setting.options) control.add(new Option(option, option, false, option === current));
-      control.addEventListener("change", () => setSetting(p, setting, control.value));
-    } else if (setting.type === "number") {
-      control = document.createElement("span");
-      const input = document.createElement("input");
-      input.type = "number";
-      input.min = setting.min;
-      input.max = setting.max;
-      input.step = 1;
-      input.value = current;
-      input.addEventListener("input", () => {
-        const v = Number(input.value);
-        if (input.value !== "" && Number.isInteger(v) && v >= setting.min && v <= setting.max) setSetting(p, setting, v);
-      });
-      const range = document.createElement("span");
-      range.className = "range";
-      range.textContent = `${setting.min} to ${setting.max}`;
-      control.append(input, range);
-    } else {
-      control = document.createElement("input");
-      control.type = "text";
-      control.maxLength = setting.max_len;
-      control.value = current;
-      control.addEventListener("input", () => setSetting(p, setting, control.value));
-    }
-    row.append(control);
-    panel.append(row);
-  }
-  const reset = document.createElement("button");
-  reset.className = "reset";
-  reset.textContent = "Reset to defaults";
-  reset.addEventListener("click", () => { p.settings = {}; renderSettings(); changed(); });
-  panel.append(reset);
+  for (const setting of w.settings) panel.append(settingRow(setting, p.settings));
+  panel.append(resetButton(() => { p.settings = {}; renderSettings(); changed(); }));
 }
 
 function changed() {
@@ -485,6 +521,7 @@ function startAdd(e, name) {
       autoLink(added);
       placed.push(added);
       selected = placed.length - 1;
+      selectedSource = -1;
       renderSettings();
       changed();
     }
@@ -544,6 +581,7 @@ async function loadScene() {
   }));
   sources = (scene.sources || []).map(s => ({ id: s.id, script: s.script, settings: s.settings || {} }));
   selected = -1;
+  selectedSource = -1;
   renderSources();
   renderSettings();
   dirty = false;

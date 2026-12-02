@@ -55,7 +55,12 @@ fn run_source(
 ) -> Result<opentabula_script::fetch::FetchOutcome, String> {
     let source = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut hosts = manifest_beside(path)?.map(|m| m.hosts).unwrap_or_default();
+    // The manifest's hosts, those of its `site` settings, and any --allow.
+    let mut hosts = Vec::new();
+    if let Some(manifest) = manifest_beside(path)? {
+        hosts.extend(manifest.hosts.iter().cloned());
+        hosts.extend(manifest.site_hosts(settings));
+    }
     hosts.extend(options.allow.iter().map(|h| h.to_ascii_lowercase()));
     let fixtures: Vec<(String, u16, PathBuf)> =
         options.http.iter().map(|f| parse_fixture(f)).collect::<Result<_, _>>()?;
@@ -149,11 +154,15 @@ fn fetch_scene(options: &Options) -> Result<bool, String> {
 mod tests {
     use super::*;
 
-    fn options(extra: &[&str]) -> Options {
+    fn options_for(script: &str, extra: &[&str]) -> Options {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let mut args: Vec<String> = vec![format!("{root}/layouts/sources/inventory.lua")];
+        let mut args: Vec<String> = vec![format!("{root}/layouts/sources/{script}")];
         args.extend(extra.iter().map(|s| s.replace("ROOT", root)));
         super::super::parse_args(&args).unwrap()
+    }
+
+    fn options(extra: &[&str]) -> Options {
+        options_for("inventory.lua", extra)
     }
 
     #[test]
@@ -257,6 +266,172 @@ mod tests {
 
         // A setting that does not fit is refused before anything runs.
         assert!(fetch(&options(&["--set", "low_at=-1"])).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ------------------------------------------------------------ the feed source
+
+    const FEED_URL: &str = "https://news.example.com/feed.xml";
+
+    /// Runs the feed source on `data_file`, answering FEED_URL with `fixture` (a path,
+    /// optionally `STATUS:path`). Returns whether it ran, and the data set after.
+    fn run_feed(data_file: &Path, fixture: &str, extra: &[&str]) -> Result<(bool, Value), String> {
+        let http = format!("{FEED_URL}={fixture}");
+        let mut args = vec!["--set", "url=https://news.example.com/feed.xml", "--http", &http, "--data"];
+        let data_text = data_file.to_str().unwrap().to_string();
+        args.push(&data_text);
+        args.extend_from_slice(extra);
+        let ran = fetch(&options_for("feed.lua", &args))?;
+        Ok((ran, from_json(&std::fs::read_to_string(data_file).unwrap()).unwrap()))
+    }
+
+    fn feed_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ot-feed-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn titles(data: &Value) -> Vec<String> {
+        data.get("items")
+            .unwrap()
+            .items()
+            .iter()
+            .map(|i| i.get("title").and_then(Value::as_str).unwrap().into())
+            .collect()
+    }
+
+    fn field(data: &Value, index: usize, name: &str) -> String {
+        data.get("items").unwrap().items()[index].get(name).and_then(Value::as_str).unwrap().to_string()
+    }
+
+    #[test]
+    fn the_feed_source_reads_rss_atom_and_rdf() {
+        let dir = feed_dir("formats");
+        let cases = [
+            ("rss", "The Made-up Gazette", 4, "Council & library agree on longer opening hours", "2026-11-27"),
+            ("atom", "Made-up Atom Journal", 2, "Harbour ferry timetable changes", "2026-11-27"),
+            ("rdf", "Made-up RDF Weekly", 2, "Seed library opens on Main Street", "2026-11-26"),
+        ];
+        for (name, feed_title, count, first, date) in cases {
+            let data = dir.join(format!("{name}.json"));
+            let fixture = format!("ROOT/tests/fixtures/feeds/{name}.xml")
+                .replace("ROOT", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+            let (ran, got) = run_feed(&data, &fixture, &[]).unwrap();
+            assert!(ran, "{name}");
+            assert_eq!(got.get("title").and_then(Value::as_str), Some(feed_title), "{name}");
+            assert_eq!(titles(&got).len(), count, "{name}: {:?}", titles(&got));
+            assert_eq!((titles(&got)[0].as_str(), field(&got, 0, "date").as_str()), (first, date), "{name}");
+            assert!(got.get("error").is_none(), "{name}");
+        }
+        // The details that are easy to get wrong.
+        let rss = from_json(&std::fs::read_to_string(dir.join("rss.json")).unwrap()).unwrap();
+        assert_eq!(
+            field(&rss, 0, "summary"),
+            "The library will open until 8 pm on weekdays from January, after a vote on Thursday."
+        );
+        assert_eq!(field(&rss, 0, "link"), "https://news.example.com/2026/11/27/opening-hours");
+        assert_eq!(field(&rss, 1, "summary"), "Services run every ten minutes again \u{2014} first tram at 5:10 am.");
+        assert_eq!(field(&rss, 2, "date"), "", "an item without a date has an empty one");
+        assert_eq!(field(&rss, 3, "date"), "2026-11-24", "a date in GMT");
+        assert_eq!(titles(&rss)[3], "Cafe wins \"best flat white\"", "CDATA, tags dropped");
+        assert!(!to_json(&rss).contains("Long body"), "the full content is not kept");
+        assert!(!to_json(&rss).contains("Gazette logo"), "the image's title is not the feed's");
+        let atom = from_json(&std::fs::read_to_string(dir.join("atom.json")).unwrap()).unwrap();
+        assert_eq!(field(&atom, 0, "link"), "https://atom.example.org/2026/ferry", "the alternate link, not rel=self");
+        assert_eq!(field(&atom, 1, "summary"), "Only content, no summary: the first words are used.");
+        assert_eq!(field(&atom, 1, "date"), "2026-11-25");
+        let rdf = from_json(&std::fs::read_to_string(dir.join("rdf.json")).unwrap()).unwrap();
+        assert_eq!(field(&rdf, 1, "date"), "2026-11-20", "a date with no time");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_feed_source_keeps_old_items_when_things_go_wrong() {
+        let dir = feed_dir("failures");
+        let data = dir.join("news.json");
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let rss = format!("{root}/tests/fixtures/feeds/rss.xml");
+        run_feed(&data, &rss, &[]).unwrap();
+        let good = from_json(&std::fs::read_to_string(&data).unwrap()).unwrap();
+        let reason = |got: &Value| got.get("error").and_then(Value::as_str).unwrap_or("").to_string();
+
+        // The service answers 500.
+        let (_, got) = run_feed(&data, &format!("500:{rss}"), &[]).unwrap();
+        assert_eq!(reason(&got), "HTTP 500");
+        assert_eq!(got.get("items"), good.get("items"), "the items stay");
+        // It answers with a web page.
+        let page = dir.join("page.html");
+        std::fs::write(&page, "<html><body><p>Sign in</p></body></html>").unwrap();
+        let (_, got) = run_feed(&data, page.to_str().unwrap(), &[]).unwrap();
+        assert!(reason(&got).starts_with("not a feed: "), "{}", reason(&got));
+        assert_eq!(got.get("items"), good.get("items"));
+        // A feed cut off half way.
+        let cut = dir.join("cut.xml");
+        let text = std::fs::read_to_string(&rss).unwrap();
+        std::fs::write(&cut, &text[..text.len() / 2]).unwrap();
+        let (_, got) = run_feed(&data, cut.to_str().unwrap(), &[]).unwrap();
+        assert!(
+            reason(&got).starts_with("not a feed: ")
+                && (reason(&got).contains("ends with tags open") || reason(&got).contains("unterminated")),
+            "{}",
+            reason(&got)
+        );
+        assert_eq!(got.get("items"), good.get("items"));
+        // A hostile one: a DTD that tries to read a file and to blow up. Refused, nothing leaks.
+        let (_, got) = run_feed(&data, &format!("{root}/tests/fixtures/feeds/evil.xml"), &[]).unwrap();
+        assert!(reason(&got).contains("DTDs are not allowed"), "{}", reason(&got));
+        assert_eq!(got.get("items"), good.get("items"));
+        assert!(!to_json(&got).contains("root:"));
+        // No fixture at all: a failed request, recorded.
+        let (_, got) = run_feed(&data, "/no/such/file.xml", &[]).unwrap();
+        assert!(reason(&got).contains("No such file") || reason(&got).contains("no such file"), "{}", reason(&got));
+        // And a good answer clears the error.
+        let (_, got) = run_feed(&data, &rss, &[]).unwrap();
+        assert!(got.get("error").is_none());
+        assert_eq!(got.get("items"), good.get("items"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_feed_source_uses_its_settings() {
+        let dir = feed_dir("settings");
+        let data = dir.join("news.json");
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let rss = format!("{root}/tests/fixtures/feeds/rss.xml");
+        let (_, got) = run_feed(&data, &rss, &["--set", "count=2"]).unwrap();
+        assert_eq!(titles(&got).len(), 2);
+        // No address yet: nothing is fetched, and it says so.
+        let empty = dir.join("empty.json");
+        let args = ["--http", &format!("{FEED_URL}={rss}"), "--data", empty.to_str().unwrap()];
+        assert!(fetch(&options_for("feed.lua", &args)).unwrap());
+        let got = from_json(&std::fs::read_to_string(&empty).unwrap()).unwrap();
+        assert_eq!(got.get("error").and_then(Value::as_str), Some("no feed address set"));
+        // The source may contact only the host of its address: another address is refused
+        // at the setting, and a script cannot reach a host it was not given.
+        for bad in [
+            "url=http://news.example.com/feed.xml",
+            "url=https://127.0.0.1/feed.xml",
+            "url=https://news.example.com:8443/f",
+            "count=0",
+        ] {
+            assert!(fetch(&options_for("feed.lua", &["--set", bad])).is_err(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_news_sample_data_set_is_what_the_feed_source_makes() {
+        // tests/fixtures/data/news.json is what the news preview scene draws; regenerate it with
+        // opentabula-emu fetch layouts/sources/feed.lua --set url=https://news.example.com/feed.xml
+        // --http https://news.example.com/feed.xml=tests/fixtures/feeds/rss.xml --data tests/fixtures/data/news.json
+        let dir = feed_dir("sample");
+        let data = dir.join("news.json");
+        let rss = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/feeds/rss.xml");
+        let (_, made) = run_feed(&data, rss, &[]).unwrap();
+        let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/data/news.json");
+        let kept = from_json(&std::fs::read_to_string(sample).unwrap()).unwrap();
+        assert_eq!(made, kept, "tests/fixtures/data/news.json is out of date");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

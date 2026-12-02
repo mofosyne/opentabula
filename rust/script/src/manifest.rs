@@ -9,8 +9,12 @@
 //!     { "key": "days", "label": "Days shown", "type": "number", "min": 1, "max": 6, "default": 6 },
 //!     { "key": "icons", "label": "Weather icons", "type": "bool", "default": true },
 //!     { "key": "units", "label": "Units", "type": "choice", "options": ["C", "F"], "default": "C" },
-//!     { "key": "title", "label": "Title", "type": "text", "max_len": 24, "default": "" } ] }
+//!     { "key": "title", "label": "Title", "type": "text", "max_len": 24, "default": "" },
+//!     { "key": "url", "label": "Feed address", "type": "site", "default": "" } ] }
 //! ```
+//!
+//! A `site` is an `https://` address you choose (empty until you do). Its host is
+//! added to the hosts a source may contact, as if the manifest listed it.
 //!
 //! A source (a widget's `fetch`) also lists the hosts it may contact, exact lower
 //! case names: `"hosts": ["api.example.com"]`, and the kind of data it fills:
@@ -31,14 +35,31 @@ const MAX_KEY: usize = 24;
 const MAX_LABEL: usize = 40;
 const MAX_OPTION: usize = 24;
 const MAX_TEXT: usize = 80;
+const MAX_SITE: usize = 200;
 const DEFAULT_TEXT: usize = 40;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    Number { min: i64, max: i64, default: i64 },
-    Bool { default: bool },
-    Choice { options: Vec<String>, default: String },
-    Text { max_len: usize, default: String },
+    Number {
+        min: i64,
+        max: i64,
+        default: i64,
+    },
+    Bool {
+        default: bool,
+    },
+    Choice {
+        options: Vec<String>,
+        default: String,
+    },
+    Text {
+        max_len: usize,
+        default: String,
+    },
+    /// An `https://` address chosen by the user, or empty.
+    Site {
+        default: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +95,24 @@ impl Default for Manifest {
     fn default() -> Self {
         Manifest { min_size: (1, 1), settings: Vec::new(), hosts: Vec::new(), provides: None, inputs: Vec::new() }
     }
+}
+
+/// The host of a `site`: `https://HOST/...`, with HOST a name a source may be approved
+/// for (see `valid_host`), no login and no port. Returned in lower case.
+pub fn site_host(url: &str) -> Result<String, String> {
+    if url.len() > MAX_SITE || url.bytes().any(|b| b <= b' ' || b == 0x7F) {
+        return Err(format!("an https:// address of up to {MAX_SITE} characters, without spaces"));
+    }
+    let rest = url.strip_prefix("https://").ok_or("an address starting with https://")?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') || authority.contains(':') {
+        return Err("an address without a login or a port".into());
+    }
+    let host = authority.to_ascii_lowercase();
+    if !valid_host(&host) {
+        return Err("an address on a public host name (not an IP address, localhost or a .local name)".into());
+    }
+    Ok(host)
 }
 
 /// A kind of data: a name and a version, such as `inventory/1` or `feed-items/2`.
@@ -119,7 +158,9 @@ impl Setting {
         match &self.kind {
             Kind::Number { default, .. } => Value::Int(*default),
             Kind::Bool { default } => Value::Bool(*default),
-            Kind::Choice { default, .. } | Kind::Text { default, .. } => Value::Str(default.clone()),
+            Kind::Choice { default, .. } | Kind::Text { default, .. } | Kind::Site { default } => {
+                Value::Str(default.clone())
+            }
         }
     }
 
@@ -141,6 +182,9 @@ impl Setting {
             (Kind::Choice { options, .. }, _) => Err(wrong(&format!("one of {}", options.join(", ")))),
             (Kind::Text { max_len, .. }, Value::Str(s)) if plain(s, *max_len) => Ok(Value::Str(s.clone())),
             (Kind::Text { max_len, .. }, _) => Err(wrong(&format!("plain text up to {max_len} characters"))),
+            (Kind::Site { .. }, Value::Str(s)) if s.is_empty() => Ok(Value::Str(String::new())),
+            (Kind::Site { .. }, Value::Str(s)) => site_host(s).map(|_| Value::Str(s.clone())).map_err(|e| wrong(&e)),
+            (Kind::Site { .. }, _) => Err(wrong("an https:// address")),
         }
     }
 
@@ -161,6 +205,9 @@ impl Setting {
             }
             Kind::Text { max_len, default } => {
                 item.set("type", "text").set("max_len", *max_len as i64).set("default", default.as_str());
+            }
+            Kind::Site { default } => {
+                item.set("type", "site").set("max_len", MAX_SITE as i64).set("default", default.as_str());
             }
         }
         item
@@ -226,7 +273,14 @@ fn read_setting(item: &Value) -> Result<Setting, String> {
             }
             Kind::Text { max_len, default: default.to_string() }
         }
-        other => return Err(format!("{key}: unknown type \"{other}\" (number, bool, choice or text)")),
+        "site" => {
+            let default = text("default").ok_or(format!("{key}: no \"default\""))?;
+            if !default.is_empty() && site_host(default).is_err() {
+                return Err(format!("{key}: the default is empty or an https:// address"));
+            }
+            Kind::Site { default: default.to_string() }
+        }
+        other => return Err(format!("{key}: unknown type \"{other}\" (number, bool, choice, text or site)")),
     };
     Ok(Setting { key: key.to_string(), label: label.to_string(), kind })
 }
@@ -341,6 +395,22 @@ impl Manifest {
         Ok(out)
     }
 
+    /// The hosts of the `site` settings in `resolved` (a map as [`Manifest::resolve`]
+    /// gives it): what a source may contact besides the manifest's `hosts`.
+    pub fn site_hosts(&self, resolved: &Value) -> Vec<String> {
+        let mut hosts: Vec<String> = Vec::new();
+        for setting in &self.settings {
+            if let (Kind::Site { .. }, Some(Value::Str(url))) = (&setting.kind, resolved.get(&setting.key)) {
+                if let Ok(host) = site_host(url) {
+                    if !hosts.contains(&host) {
+                        hosts.push(host);
+                    }
+                }
+            }
+        }
+        hosts
+    }
+
     /// The settings as the editor reads them: a list of controls.
     pub fn describe(&self) -> Vec<Value> {
         self.settings.iter().map(Setting::describe).collect()
@@ -418,6 +488,50 @@ mod tests {
         let many: Vec<String> =
             (0..9).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
         assert!(Manifest::parse(&format!(r#"{{"settings":[{}]}}"#, many.join(","))).is_err());
+    }
+
+    #[test]
+    fn reads_sites() {
+        let m = Manifest::parse(
+            r#"{"settings":[
+                {"key":"url","label":"Feed","type":"site","default":""},
+                {"key":"other","label":"Other","type":"site","default":"https://News.Example.com/rss.xml"}]}"#,
+        )
+        .unwrap();
+        // Empty is allowed (not set yet); a good address is kept as given.
+        let kept = m.check(&map(r#"{"url":"https://feeds.example.org/a.xml?x=1","other":""}"#)).unwrap();
+        assert_eq!(to_string(&kept), r#"{"url":"https://feeds.example.org/a.xml?x=1","other":""}"#);
+        assert_eq!(m.check(&map(r#"{"url":""}"#)).unwrap(), Value::map(), "the default is dropped");
+        for bad in [
+            r#"{"url":"http://feeds.example.org/a.xml"}"#,
+            r#"{"url":"feeds.example.org"}"#,
+            r#"{"url":"https://127.0.0.1/a"}"#,
+            r#"{"url":"https://localhost/a"}"#,
+            r#"{"url":"https://printer.local/a"}"#,
+            r#"{"url":"https://example.com:8443/a"}"#,
+            r#"{"url":"https://user@example.com/a"}"#,
+            r#"{"url":"https://exam ple.com/a"}"#,
+            r#"{"url":"https://nodot/a"}"#,
+            r#"{"url":5}"#,
+        ] {
+            assert!(m.check(&map(bad)).is_err(), "{bad}");
+        }
+        assert!(m.check(&map(&format!(r#"{{"url":"https://example.com/{}"}}"#, "a".repeat(200)))).is_err());
+        // The hosts a source may contact come from its sites, lower case, once each.
+        let resolved = m.resolve(&map(r#"{"url":"https://Feeds.example.org/a.xml"}"#));
+        assert_eq!(m.site_hosts(&resolved), ["feeds.example.org", "news.example.com"]);
+        let same = m.resolve(&map(r#"{"url":"https://news.example.com/a","other":"https://news.example.com/b"}"#));
+        assert_eq!(m.site_hosts(&same), ["news.example.com"]);
+        assert!(m.site_hosts(&m.resolve(&map(r#"{"other":""}"#))).is_empty());
+        assert_eq!(m.describe()[0].get("type").and_then(Value::as_str), Some("site"));
+        // A bad default is refused when the manifest is read.
+        for bad in [
+            r#"{"settings":[{"key":"u","label":"U","type":"site","default":"http://x.example.com"}]}"#,
+            r#"{"settings":[{"key":"u","label":"U","type":"site"}]}"#,
+        ] {
+            assert!(Manifest::parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(site_host("https://A.b.example/x").unwrap(), "a.b.example");
     }
 
     #[test]

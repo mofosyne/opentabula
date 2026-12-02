@@ -165,6 +165,13 @@ calendar in a scene.
 
 ### 6. XML and feeds
 
+Started 2026-12-02 on the PC: `xml/1` (a Rust tokenizer in `rust/core`, a streaming
+Lua iterator, no DTDs), the `site` setting, the `feed` library and source for RSS
+2.0, Atom and RSS 1.0, the `headlines` and `latest` widgets, made-up feeds
+including a hostile one, all run without a network. Left: on the device (the
+fetch schedule, HTTPS, approving a feed's host), `http.get` response headers for
+conditional requests, measuring a large feed on the board.
+
 `xml` module and a `feed` package; headlines widget. Measure the Lua feed parser on
 a large feed; move it to Rust if it is too slow.
 **Done when** a headlines widget updates hourly within the limits.

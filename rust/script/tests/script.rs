@@ -507,3 +507,112 @@ fn fetch_runs_stay_inside_the_limits() {
     assert!(out.outcome.ok, "{}", out.outcome.error);
     assert_eq!(opentabula_core::json::to_json(&out.data), r#"{"d":"2026-11-28"}"#);
 }
+
+// ---------------------------------------------------------------- xml/1
+
+/// Runs `body` with `xml` and `log(text)` (which prints) defined, and returns the log.
+fn xml_run(body: &str) -> (opentabula_script::Outcome, String) {
+    let script =
+        format!("local xml = require('xml/1') local function log(...) print(...) end function render() {body} end");
+    let (outcome, _) = draw(&script);
+    let log = outcome.log.clone();
+    (outcome, log)
+}
+
+#[test]
+fn xml_events_come_one_at_a_time() {
+    let (outcome, log) = xml_run(
+        r#"local doc = '<?xml version="1.0"?><a x="1" y="&lt;2"><b>t &amp; u<![CDATA[<c>]]></b><d/><!-- no --></a>'
+           for kind, value, attributes in xml.events(doc) do
+             local extra = ''
+             if attributes then
+               local names = {}
+               for k in pairs(attributes) do names[#names + 1] = k .. '=' .. attributes[k] end
+               table.sort(names)
+               extra = ' ' .. table.concat(names, ',')
+             end
+             log(kind, value, extra)
+           end"#,
+    );
+    assert!(outcome.ok, "{}", outcome.error);
+    // print puts a space between its arguments; a start tag has an (empty) attribute table.
+    let expected =
+        ["start a  x=1,y=<2", "start b  ", "text t & u ", "text <c> ", "end b ", "start d  ", "end d ", "end a "];
+    assert_eq!(log, expected.join("\n") + "\n");
+}
+
+#[test]
+fn xml_refuses_what_it_should() {
+    for (doc, why) in [
+        ("<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><a>&x;</a>", "DTDs are not allowed"),
+        ("<a><b></a>", "ends with tags open"),
+        ("<a b=1/>", "quoted"),
+        ("</a>", "nothing open"),
+        ("<a>", "ends with tags open"),
+    ] {
+        let (outcome, _) = xml_run(&format!("for _ in xml.events([=[{doc}]=]) do end"));
+        assert!(!outcome.ok && outcome.error.contains(why), "{doc}: {}", outcome.error);
+        assert!(outcome.error.contains("xml: ") && outcome.error.contains("at byte"), "{}", outcome.error);
+    }
+    // Events before the problem are delivered, then the error is raised.
+    let (outcome, log) = xml_run("for kind, value in xml.events('<a><b>text</b><c d=1/></a>') do log(kind, value) end");
+    assert!(!outcome.ok && outcome.error.contains("quoted"), "{}", outcome.error);
+    assert_eq!(log, "start a\nstart b\ntext text\nend b\n");
+    // And a script can catch it.
+    let (outcome, _) = xml_run("local ok, why = pcall(function() for _ in xml.events('<a') do end end) assert(not ok and why:find('unterminated'))");
+    assert!(outcome.ok, "{}", outcome.error);
+    // Text that is not UTF-8, or too long, is refused at once; wrong types are errors.
+    for (body, why) in [
+        ("xml.events('\\255<a/>')", "not valid UTF-8"),
+        ("xml.events()", "string expected"),
+        ("xml.events({})", "string expected"),
+    ] {
+        let (outcome, _) = xml_run(body);
+        assert!(!outcome.ok && outcome.error.contains(why), "{body}: {}", outcome.error);
+    }
+}
+
+#[test]
+fn xml_iterators_are_independent_and_repeat_the_end() {
+    let (outcome, _) = xml_run(
+        "local a, b = xml.events('<x><y/></x>'), xml.events('<p/>') \
+         assert(a() == 'start' and b() == 'start' and a() == 'start' and b() == 'end') \
+         assert(b() == nil and b() == nil) \
+         assert(a() == 'end' and a() == 'end' and a() == nil and a() == nil)",
+    );
+    assert!(outcome.ok, "{}", outcome.error);
+}
+
+#[test]
+fn xml_reads_a_large_feed_within_the_limits() {
+    // 2500 items, about 250 KB: the events stream, so memory stays near the size of the
+    // text (the document itself is built twice over in Lua, once by rep and once by ..).
+    let (outcome, _) = xml_run(
+        r#"local item = '<item><title>Item &amp; more</title><link>https://example.com/x</link>' ..
+             '<description><![CDATA[<p>Some words about it</p>]]></description></item>'
+           local doc = '<rss><channel>' .. string.rep(item, 2500) .. '</channel></rss>'
+           assert(#doc > 250000 and #doc < 512 * 1024)
+           local items, titles = 0, 0
+           for kind, value in xml.events(doc) do
+             if kind == 'start' and value == 'item' then items = items + 1 end
+             if kind == 'text' and value == 'Item & more' then titles = titles + 1 end
+           end
+           assert(items == 2500 and titles == 2500)"#,
+    );
+    assert!(outcome.ok, "{}", outcome.error);
+    assert!(outcome.peak_memory < 900 * 1024, "{}", outcome.peak_memory);
+}
+
+#[test]
+fn xml_text_over_512_kb_is_refused() {
+    // A bigger memory budget, so the text can be built at all.
+    let limits = Limits { memory_bytes: 4 * 1024 * 1024, ..Limits::default() };
+    let run_with = |len: usize| {
+        let script = format!("local xml = require('xml/1') function render() xml.events(string.rep(' ', {len})) end");
+        let mut frame = vec![0u8; FRAME_BYTES];
+        run_with_libraries(&script, "test", &mut frame, &slots(), context(), limits, None)
+    };
+    assert!(run_with(512 * 1024).ok);
+    let over = run_with(512 * 1024 + 1);
+    assert!(!over.ok && over.error.contains("text too long"), "{}", over.error);
+}

@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!-- All made up: RSS 1.0, where the items sit beside the channel. -->
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://rdf.example.net/">
+    <title>Made-up RDF Weekly</title>
+    <link>https://rdf.example.net/</link>
+    <description>Invented</description>
+  </channel>
+  <item rdf:about="https://rdf.example.net/a">
+    <title>Seed library opens on Main Street</title>
+    <link>https://rdf.example.net/a</link>
+    <description>Borrow tomatoes, return seeds.</description>
+    <dc:date>2026-11-26T10:00:00+11:00</dc:date>
+  </item>
+  <item rdf:about="https://rdf.example.net/b">
+    <title>Quiz night raises funds</title>
+    <link>https://rdf.example.net/b</link>
+    <dc:date>2026-11-20</dc:date>
+  </item>
+</rdf:RDF>

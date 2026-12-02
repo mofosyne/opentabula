@@ -18,6 +18,9 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 | [widgets/clock.lua](widgets/clock.lua) | Day and date; the day of the month large from 2 × 2 (beside the weekday from 3 columns wide) | `big_date` |
 | [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit; icons when two rows high or more. At least 2 × 1 | `days`, `icons` |
 | [widgets/hourly.lua](widgets/hourly.lua) | Temperature over the next 24 hours, midnight marked; today from 00:00 without a clock; the title from 2 × 2 | `hours`, `title` |
+| [widgets/stock.lua](widgets/stock.lua) | Items and counts from an inventory source, low ones first and marked. Needs a source (see [Sources](#sources-preview)) | `only_low` |
+| [widgets/headlines.lua](widgets/headlines.lua) | The newest items of a feed with their dates, as many as fit. Needs a source | `lines`, `show_dates` |
+| [widgets/latest.lua](widgets/latest.lua) | The newest item of a feed, large, with its date and the start of its summary. Needs a source | `summary` |
 | [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | `rain` |
 
 ## Manifests and settings
@@ -44,6 +47,7 @@ local shown = math.min(#w.days - 1, ctx.settings.days)
 | `bool` | | `true` or `false` |
 | `choice` | `options`: 2 to 12 strings | one of the options |
 | `text` | `max_len` (at most 80, default 40) | plain text |
+| `site` | (default empty) | an `https://` address on a public host name, no login or port, up to 200 characters, or empty. A source may contact its host, as if its manifest listed it |
 
 At most 8 settings. A scene gives values in the widget's entry, and keeps only
 those that differ from the default:
@@ -84,6 +88,11 @@ also be linked to built-in data (`weather`, `cal`, `room`); a widget without
 declared inputs keeps reading the built-in slots by name, as before. A link must
 match kinds: the widget's `accepts` against the source's `provides`.
 
+A source's address is a `site` setting: the feed source (`sources/feed.lua`)
+has `url`, and may contact that host only. `tests/fixtures/feeds/` holds made-up
+RSS, Atom and RSS 1.0 feeds, and one hostile one (a DTD that tries to read a
+file) that must be refused; `preview/news.json` shows a feed in two widgets.
+
 Try it, with the network replaced by files (the emulator never uses the network):
 
 ```bash
@@ -119,7 +128,8 @@ whole degrees) and `temps`: 24 hourly temperatures to 0.1°, `temps[1]` at 00:00
 Built into the host, in Rust: `local time = require("time/1")` for dates and
 weekdays, `local text = require("text/1")` for wrapping, shortening and picking
 a font that fits, `local json = require("json/1")` for decoding and encoding
-JSON. Calls: [../docs/api.md](../docs/api.md). Available in the
+JSON, `local xml = require("xml/1")` for reading XML as a stream of events
+(no DTDs; see the API reference). Calls: [../docs/api.md](../docs/api.md). Available in the
 emulator and the Rust firmware.
 
 ## Libraries
@@ -132,6 +142,7 @@ emulator offers `require` for now: the device gets it with the module system
 | File | Gives |
 |---|---|
 | [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point, x axis `ticks`), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
+| [lib/feed.lua](lib/feed.lua) | `parse(text, limit)`: RSS 2.0, Atom or RSS 1.0 into `{ title, items = { { title, link, date, summary } } }`; an error for anything else. For sources |
 | [lib/icons.lua](lib/icons.lua) | `weather(code, x, y, size)`: the weather screen's icons at any size; `kind(code)`, `describe(code)` |
 
 ```lua

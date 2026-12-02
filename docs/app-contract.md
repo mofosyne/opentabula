@@ -742,9 +742,17 @@ refuse a scene that does not. `layouts/preview/inventory.json` is an example
 (`layouts/sources/inventory.lua` and `layouts/widgets/stock.lua`); data sets live
 in `--data-dir`, and `fetch SCENE.json` refreshes them all.
 
+Feeds, 2026-12-02: the `xml/1` module (a streaming reader, no DTDs, entities
+decoded, limits; `rust/core/src/xml.rs`), the `site` setting type (an `https://`
+address on a public host, whose host the source may contact), the `feed` library
+(RSS 2.0, Atom and RSS 1.0 into one item shape) and source (kind
+`feed-items/1`), the `headlines` and `latest` widgets, and made-up feeds as
+fixtures, one of them hostile. All in the Rust host and the emulator.
+
 Not yet: `blit` and `redraw_at`, chunked loading, the device's side of sources
 (running fetch runs on a schedule with its HTTPS client, due times and batching,
-data sets kept in flash, the settings of a source in the editor), pushes,
+data sets kept in flash, approving a new host on the device), conditional
+requests (`http.get` does not give response headers yet, so no ETag), pushes,
 packages and approval, shared values.
 
 The emulator's scene file is a simpler stand-in, a list of scripts placed on the

@@ -68,6 +68,7 @@ Loaded with `local time = require("time/1")`, `require("text/1")`, `require("jso
 | `text.shorten(str, max_w [, font])` | The text cut to fit, ending in an ellipsis when cut. |
 | `text.fit(str, max_w [, fonts])` | The first font, largest first, in which the text fits on one line, or nil. Default: bold48, bold32, bold24, sans24, sans18. |
 | `text.height(font)` | The font's line height in pixels. |
+| `xml.events(text)` | An iterator, `for kind, value, attributes in xml.events(text)`: "start", the tag's name and a table of its attributes; "end" and the name; "text" and the text (entities decoded; CDATA included). No tree: a feed costs no more memory than its largest text. Names are as written (`dc:creator`). A document with a DTD, or one that is not well formed, is an error where it is found. Up to 512 KB, 32 tags deep. |
 | `json.decode(text)` | A Lua value, or nil and a message if it is not valid JSON. null becomes nil. |
 | `json.encode(value)` | JSON text. Tables with keys 1 to n become lists, others objects with sorted string keys; an empty table becomes {}. |
 | `qr.encode(text [, level])` | A QR code: its size in modules and a string of "1" (dark) and "0", row by row; nil if the text does not fit. Level "L", "M" (default), "Q" or "H" (more survives damage, less fits). |

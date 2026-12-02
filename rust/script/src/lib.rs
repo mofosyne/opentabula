@@ -18,6 +18,7 @@ use opentabula_core::slots::Value;
 
 use crate::fetch::{FetchEnv, FetchOutcome, FetchResult, FetchState};
 use opentabula_core::text::{shorten, wrap};
+use opentabula_core::xml;
 
 /// What a script may read besides its slots.
 #[derive(Clone, Copy, Debug)]
@@ -682,6 +683,64 @@ unsafe extern "C" fn ot_http_get(
 }
 
 #[no_mangle]
+unsafe extern "C" fn ot_xml_valid(s: *const c_char, len: usize) -> c_int {
+    c_int::from(core::str::from_utf8(bytes(s, len)).is_err())
+}
+
+/// The next event of an XML text, as a list of kind, value and attributes (encoded for
+/// Lua). The text was checked as UTF-8 when the iterator was made, and a Lua string
+/// cannot change, so it is not checked again for every event (that would make a
+/// document of n events cost n times its size).
+#[no_mangle]
+unsafe extern "C" fn ot_xml_next(
+    ctx: *mut c_void,
+    s: *const c_char,
+    len: usize,
+    pos: *mut usize,
+    depth: *mut usize,
+    pending: *mut c_char,
+    data: *mut *const u8,
+    data_len: *mut usize,
+    err: *mut c_char,
+) -> c_int {
+    let run = run_of(ctx);
+    let text = core::str::from_utf8_unchecked(bytes(s, len));
+    let pending_name = CStr::from_ptr(pending).to_string_lossy().into_owned();
+    let mut state =
+        xml::State { pos: *pos, depth: *depth, pending_end: (!pending_name.is_empty()).then_some(pending_name) };
+    let event = match xml::next(text, &mut state) {
+        Ok(Some(event)) => event,
+        Ok(None) => return 1,
+        Err(e) => {
+            put_err(err, &format!("{} at byte {}", e.message, e.at));
+            return 2;
+        }
+    };
+    *pos = state.pos;
+    *depth = state.depth;
+    // A name is at most 64 bytes, so it fits the 65-byte buffer with its NUL.
+    let name = state.pending_end.unwrap_or_default();
+    core::ptr::copy_nonoverlapping(name.as_ptr(), pending as *mut u8, name.len());
+    *pending.add(name.len()) = 0;
+    let item = match event {
+        xml::Event::Start { name, attributes } => {
+            let mut map = Value::map();
+            for (key, value) in attributes {
+                map.set(&key, value);
+            }
+            vec![Value::from("start"), Value::from(name), map]
+        }
+        xml::Event::End { name } => vec![Value::from("end"), Value::from(name), Value::Nil],
+        xml::Event::Text(text) => vec![Value::from("text"), Value::from(text), Value::Nil],
+    };
+    run.encoded.clear();
+    encode(&Value::List(item), &mut run.encoded);
+    *data = run.encoded.as_ptr();
+    *data_len = run.encoded.len();
+    0
+}
+
+#[no_mangle]
 unsafe extern "C" fn ot_font_height(font: *const c_char) -> c_int {
     find_font(&CStr::from_ptr(font).to_string_lossy()).map_or(-1, |f| f.line_height)
 }
@@ -755,7 +814,7 @@ pub fn api_markdown() -> String {
              Empty for a full-screen layout.",
         ),
     ];
-    let modules: [(&str, &str); 16] = [
+    let modules: [(&str, &str); 17] = [
         ("time.now()", "Local time in seconds since 1970, or nil if the clock is not set."),
         ("time.today()", "Today as \"YYYY-MM-DD\", or nil if the clock is not set."),
         ("time.date(seconds)", "The date of a time, as \"YYYY-MM-DD\"."),
@@ -775,6 +834,14 @@ pub fn api_markdown() -> String {
              bold32, bold24, sans24, sans18.",
         ),
         ("text.height(font)", "The font's line height in pixels."),
+        (
+            "xml.events(text)",
+            "An iterator, `for kind, value, attributes in xml.events(text)`: \"start\", the tag's name and a table of \
+             its attributes; \"end\" and the name; \"text\" and the text (entities decoded; CDATA included). No \
+             tree: a feed costs no more memory than its largest text. Names are as written (`dc:creator`). A \
+             document with a DTD, or one that is not well formed, is an error where it is found. Up to 512 KB, \
+             32 tags deep.",
+        ),
         ("json.decode(text)", "A Lua value, or nil and a message if it is not valid JSON. null becomes nil."),
         (
             "json.encode(value)",

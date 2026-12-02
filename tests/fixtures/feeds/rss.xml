@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- All made up: a sample feed for tests, not a real publication. -->
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>The Made-up Gazette</title>
+    <link>https://news.example.com/</link>
+    <description>Invented stories for testing</description>
+    <image>
+      <title>Gazette logo</title>
+      <url>https://news.example.com/logo.png</url>
+    </image>
+    <item>
+      <title>Council &amp; library agree on longer opening hours</title>
+      <link>https://news.example.com/2026/11/27/opening-hours</link>
+      <guid isPermaLink="true">https://news.example.com/2026/11/27/opening-hours</guid>
+      <pubDate>Fri, 27 Nov 2026 08:30:00 +1100</pubDate>
+      <dc:creator>A. Writer</dc:creator>
+      <description><![CDATA[<p>The <b>library</b> will open until 8&nbsp;pm on weekdays from <a href="https://news.example.com/x">January</a>, after a vote on Thursday.</p>]]></description>
+      <content:encoded><![CDATA[<p>Long body that should never be copied into the data set.</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>Tram line 12 reopens after track works</title>
+      <link>https://news.example.com/2026/11/26/tram-12</link>
+      <pubDate>Thu, 26 Nov 2026 17:05:00 +1100</pubDate>
+      <description>Services run every ten minutes again &#8212; first tram at 5:10&#160;am.</description>
+    </item>
+    <item>
+      <title>Weekend market moves to the car park</title>
+      <link>https://news.example.com/2026/11/25/market</link>
+      <description>No date on this one.</description>
+    </item>
+    <item>
+      <title><![CDATA[Cafe wins "best flat white" <again>]]></title>
+      <link>https://news.example.com/2026/11/24/cafe</link>
+      <pubDate>Tue, 24 Nov 2026 07:45:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>
