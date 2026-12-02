@@ -104,6 +104,10 @@ Xtensa, PlatformIO's ESP-IDF).
 ./flash.sh        # after that: the app only; settings and kept data stay
 ```
 
+`./build.sh` builds without flashing. Do not use plain `cargo build`: it does not
+notice changes in our C files (the Lua host) and links old C code, which crashed
+the board on 2026-12-02.
+
 Back to the C++ firmware: `pio run -d ../../firmware -e opentabula -t upload`.
 That writes its own partition table; the settings stay, kept data is lost.
 

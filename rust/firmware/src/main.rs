@@ -967,7 +967,12 @@ fn main() {
         peers: Vec::new(),
         battery: None,
         chosen_name: (!config.name.is_empty()).then(|| config.name.clone()),
-        scene: from_json(&config.scene).and_then(|v| check_scene(&v).ok()).unwrap_or_default(),
+        // A saved scene was checked when it was saved. Newer firmware may be
+        // stricter (a larger smallest size): keep it and draw what it can,
+        // rather than drop every widget. Saving it again checks it in full.
+        scene: from_json(&config.scene)
+            .and_then(|v| scene::parse(&v).map_err(|e| info!("scene: {e}")).ok())
+            .unwrap_or_default(),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();

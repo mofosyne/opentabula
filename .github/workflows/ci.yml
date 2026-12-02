@@ -142,7 +142,7 @@ jobs:
         run: |
           . rust-trial/env.sh
           cd rust/firmware
-          cargo build --release
+          ./build.sh
           cargo clippy --release -- -D warnings
 
       - name: Check the image fits its app slot (4 MB, partitions.csv)

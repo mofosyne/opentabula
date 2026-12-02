@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 . ../../rust-trial/env.sh
 port=${PORT:-/dev/ttyACM0}
 idf=${IDF_PATH:-$HOME/.platformio/packages/framework-espidf}
-cargo build --release
+./build.sh
 out=target/xtensa-esp32s3-espidf/release
 esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB -o target/opentabula.bin "$out/opentabula"
 if [ "${1:-}" = full ]; then
