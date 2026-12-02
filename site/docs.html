@@ -69,7 +69,16 @@ and variables are global unless declared <code>local</code>.</p>
 and save. The device asks you to hold its top button to allow the new address; after that it fetches the feed on its
 own schedule.</p>
 
-<h2>The device's web API</h2>
+<h2>Trying a package</h2>
+<p>A made-up package, a widget that draws a greeting and sends nothing anywhere, is at
+<code>https://mofosyne.github.io/opentabula/packages/hello.zip</code>. On the device's USB console type
+<code>package add https://mofosyne.github.io/opentabula/packages/hello.zip</code> (or use the package route in
+<a href="#the-devices-web-api">the web API</a>). The device downloads it, then shows its name, where it came from, the
+start of its hash and what it asks for. <strong>Hold the top button</strong> to keep it; any other button says no.
+Then add <em>pkg:hello</em> to a scene in the editor. The same file can be built from
+<code>layouts/packages/hello</code> with <code>opentabula-emu package build</code>.</p>
+
+<h2 id="the-devices-web-api">The device's web API</h2>
 <table>
 <tr><th>GET</th><th>Returns</th></tr>
 <tr><td><code>/</code></td><td>Web page: the current screen, status and settings.</td></tr>
