@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up. A sample feed for trying OpenTabula's feed source and headline widgets:
+     https://mofosyne.github.io/opentabula/feeds/sample.xml . Nothing in it is real news. -->
+<rss version="2.0">
+  <channel>
+    <title>OpenTabula sample feed (made up)</title>
+    <link>https://mofosyne.github.io/opentabula/</link>
+    <description>Invented items for trying a feed on your display</description>
+    <item>
+      <title>Your display fetched its first feed</title>
+      <link>https://mofosyne.github.io/opentabula/docs.html</link>
+      <pubDate>Wed, 02 Dec 2026 09:00:00 GMT</pubDate>
+      <description>If you can read this on the panel, the address was approved, fetched over HTTPS and drawn by a widget.</description>
+    </item>
+    <item>
+      <title>Sources run on their own schedule</title>
+      <link>https://mofosyne.github.io/opentabula/docs.html</link>
+      <pubDate>Tue, 01 Dec 2026 18:30:00 GMT</pubDate>
+      <description>Each source says how often it wants to run; failures retry sooner, then back off.</description>
+    </item>
+    <item>
+      <title>Only approved addresses are fetched</title>
+      <link>https://mofosyne.github.io/opentabula/docs.html</link>
+      <pubDate>Tue, 01 Dec 2026 12:15:00 GMT</pubDate>
+      <description>A new address waits until you hold the top button on the device.</description>
+    </item>
+    <item>
+      <title>The last good data is kept in flash</title>
+      <link>https://mofosyne.github.io/opentabula/docs.html</link>
+      <pubDate>Mon, 30 Nov 2026 21:00:00 GMT</pubDate>
+      <description>After a restart the screen is drawn again without Wi-Fi.</description>
+    </item>
+    <item>
+      <title>Headlines, with a date when there is room</title>
+      <link>https://mofosyne.github.io/opentabula/docs.html</link>
+      <pubDate>Sun, 29 Nov 2026 07:45:00 GMT</pubDate>
+      <description>The headlines widget fits as many lines as its box allows.</description>
+    </item>
+  </channel>
+</rss>

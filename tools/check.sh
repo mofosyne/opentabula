@@ -29,4 +29,9 @@ done
 echo "== docs/api.md matches the Rust host"
 "$emu" api | diff -u docs/api.md - || { echo "docs/api.md is out of date: run $emu api > docs/api.md"; exit 1; }
 
+echo "== the sample feed on the website still reads"
+"$emu" fetch layouts/sources/feed.lua --set url=https://mofosyne.github.io/opentabula/feeds/sample.xml \
+  --http https://mofosyne.github.io/opentabula/feeds/sample.xml=site/feeds/sample.xml | grep -q '"items":\[{' \
+  || { echo "site/feeds/sample.xml does not read as a feed"; exit 1; }
+
 echo "all checks passed"

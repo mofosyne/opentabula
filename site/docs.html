@@ -61,6 +61,14 @@ both, with your current script, into any LLM and describe what you want. Lua dif
 a few places worth telling it: indexes start at 1, "not equal" is <code>~=</code>, text joins with <code>..</code>,
 and variables are global unless declared <code>local</code>.</p>
 
+<h2>Trying a feed</h2>
+<p>A made-up RSS feed for testing is at
+<code>https://mofosyne.github.io/opentabula/feeds/sample.xml</code>. In the scene editor
+(<code>http://opentabula.local/editor</code> or the device's address followed by <code>/editor</code>) add the
+<em>feed</em> source, paste that address into its setting, link a <em>headlines</em> or <em>latest</em> widget to it
+and save. The device asks you to hold its top button to allow the new address; after that it fetches the feed on its
+own schedule.</p>
+
 <h2>The device's web API</h2>
 <table>
 <tr><th>GET</th><th>Returns</th></tr>
