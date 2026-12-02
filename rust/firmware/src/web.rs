@@ -107,11 +107,12 @@ fn screen(shared: &Mutex<Shared>, code: &str) -> Result<Vec<u8>, Reply> {
         // With the code, the main screen as it would be drawn now: the panel
         // itself shows the settings page for as long as the code works.
         let slots = s.slots_for_drawing();
+        let data = s.data.clone();
         let context = s.context();
         let placed = s.scene.clone();
         drop(s);
         let mut frame = vec![0xFF; FRAME_BYTES];
-        render_main(&mut frame, &slots, context, &placed);
+        render_main(&mut frame, &slots, &data, context, &placed);
         return Ok(encode_png(&frame));
     }
     let mut copy = s.shown.clone();
@@ -216,19 +217,43 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                     opentabula_script::scene::widget_info(name, source, manifest.as_deref())
                 })
                 .collect();
+            // Only sources that fetch: page apps and pushes are not on the device yet.
+            let sources: Vec<Value> = crate::builtin::source_names()
+                .filter_map(|(name, source)| {
+                    let manifest = crate::builtin::manifest(&format!("../sources/{name}.lua"));
+                    let parsed = opentabula_script::manifest::Manifest::parse(manifest.as_deref().unwrap_or("")).ok()?;
+                    parsed.fetch.then(|| opentabula_script::scene::source_info(name, source, manifest.as_deref()))
+                })
+                .collect();
+            let builtin: Vec<Value> = opentabula_script::scene::BUILTIN_SLOTS
+                .iter()
+                .filter(|(id, _)| *id != "room") // no room sensor yet
+                .map(|(id, kind)| {
+                    let mut item = Value::map();
+                    item.set("id", *id).set("kind", *kind);
+                    item
+                })
+                .collect();
             let mut out = Value::map();
-            out.set("widgets", Value::from(list)).set("scene", "on this device").set("needs_code", true);
+            out.set("widgets", Value::from(list))
+                .set("sources", Value::from(sources))
+                .set("builtin", Value::from(builtin))
+                .set("scene", "on this device")
+                .set("needs_code", true);
             reply(request, 200, route.content_type, to_json(&out).as_bytes())
         }
         Endpoint::SceneData => {
-            let json = opentabula_script::scene::format(&shared.lock().unwrap().scene);
+            let json = {
+                let s = shared.lock().unwrap();
+                opentabula_script::scene::format_scene(&s.sources, &s.scene)
+            };
             reply(request, 200, route.content_type, json.as_bytes())
         }
         Endpoint::Preview => {
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };
-            let (slots, context) = {
+            let (slots, data, context) = {
                 let mut s = shared.lock().unwrap();
                 let private = s.private_data();
                 // The preview draws the current data, so private data needs the code.
@@ -236,15 +261,16 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                     drop(s);
                     return refuse(request, refusal);
                 }
-                (s.slots_for_drawing(), s.context())
+                (s.slots_for_drawing(), s.data.clone(), s.context())
             };
             let checked = from_json(&body).ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
+            // A source new to the scene has fetched nothing yet: its widgets say so.
             let placed = match checked {
-                Ok(placed) => placed,
+                Ok((_, placed)) => placed,
                 Err(e) => return reply(request, 400, "text/plain; charset=utf-8", e.as_bytes()),
             };
             let mut frame = vec![0xFF; FRAME_BYTES];
-            let status = render_main(&mut frame, &slots, context, &placed);
+            let status = render_main(&mut frame, &slots, &data, context, &placed);
             let mut out = Value::map();
             out.set("image", format!("data:image/png;base64,{}", base64(&encode_png(&frame))))
                 .set("ok", status.starts_with("ok"))
@@ -262,11 +288,16 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             }
             let checked = from_json(&body).ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
             match checked {
-                Ok(placed) => {
-                    s.pending = Some(Change::Scene(opentabula_script::scene::format(&placed)));
+                Ok((sources, placed)) => {
+                    let waiting = crate::new_hosts(&sources, &s.approved_hosts).len();
+                    s.pending = Some(Change::Scene(opentabula_script::scene::format_scene(&sources, &placed)));
                     drop(s);
                     log::info!("web: scene accepted, {} widgets", placed.len());
-                    let message = "Saved. It shows when the settings page on the device is closed.\n";
+                    let message = if waiting > 0 {
+                        "Accepted. It uses an address not allowed yet: hold the top button on the device to allow it.\n"
+                    } else {
+                        "Saved. It shows when the settings page on the device is closed.\n"
+                    };
                     reply(request, 202, route.content_type, message.as_bytes())
                 }
                 Err(e) => {

@@ -104,3 +104,23 @@ pub fn remove(name: &str) {
         }
     }
 }
+
+/// The kept data sets as the scheduler's store (`opentabula_core::schedule`).
+/// The time it keeps is the wall clock when that is set, 0 before, whatever the
+/// scheduler's own steady clock says.
+pub struct Store;
+
+impl opentabula_core::schedule::DataStore for Store {
+    fn load(&self, key: &str) -> Option<(Value, i64)> {
+        load(key)
+    }
+
+    fn save(&mut self, key: &str, value: &Value, _steady: i64) -> Result<bool, String> {
+        let now = crate::net::unix_time() as i64;
+        save(key, value, if now > 1_700_000_000 { now } else { 0 })
+    }
+
+    fn remove(&mut self, key: &str) {
+        remove(key)
+    }
+}

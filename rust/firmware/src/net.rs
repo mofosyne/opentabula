@@ -207,3 +207,67 @@ pub fn https_get(url: &str, limit: usize) -> Result<String, Error> {
     https_read(url, limit, |piece| body.extend_from_slice(piece))?;
     String::from_utf8(body).map_err(|_| "answer is not text".into())
 }
+
+/// What a script's HTTP GET came back with, for `http/1`.
+pub fn http_get(
+    url: &str,
+    headers: &[(String, String)],
+    hosts: &[String],
+    limit: usize,
+) -> Result<opentabula_script::fetch::HttpReply, String> {
+    use esp_idf_svc::http::client::FollowRedirectsPolicy;
+    let mut url = url.to_string();
+    // A redirect is followed only to another approved host, never elsewhere.
+    for _ in 0..4 {
+        let mut http = EspHttpConnection::new(&HttpConfig {
+            crt_bundle_attach: Some(sys::esp_crt_bundle_attach),
+            timeout: Some(Duration::from_secs(15)),
+            buffer_size: Some(4096),
+            buffer_size_tx: Some(2048),
+            follow_redirects_policy: FollowRedirectsPolicy::FollowNone,
+            ..Default::default()
+        })
+        .map_err(|e| format!("cannot start ({})", e.code()))?;
+        let sent: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        // Error codes only: they never contain the address.
+        http.initiate_request(Method::Get, &url, &sent).map_err(|e| format!("cannot connect ({})", e.code()))?;
+        http.initiate_response().map_err(|e| format!("no response ({})", e.code()))?;
+        let status = http.status();
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let location = http.header("Location").ok_or("a redirect without a place")?.to_string();
+            let next = if location.starts_with('/') {
+                let authority_end = url[8..].find('/').map_or(url.len(), |i| i + 8);
+                format!("{}{location}", &url[..authority_end])
+            } else {
+                location
+            };
+            opentabula_script::fetch::check_url(&next, hosts).map_err(|e| format!("redirect refused: {e}"))?;
+            url = next;
+            continue;
+        }
+        let mut reply_headers = Vec::new();
+        for name in ["etag", "last-modified", "content-type", "retry-after"] {
+            if let Some(value) = http.header(name) {
+                reply_headers.push((name.to_string(), value.to_string()));
+            }
+        }
+        let started = std::time::Instant::now();
+        let mut body = Vec::new();
+        let mut chunk = [0u8; 1024];
+        loop {
+            let n = http.read(&mut chunk).map_err(|_| "answer cut short".to_string())?;
+            if n == 0 {
+                break;
+            }
+            if body.len() + n > limit {
+                return Err("answer too large".into());
+            }
+            if started.elapsed() > Duration::from_secs(60) {
+                return Err("answer too slow".into());
+            }
+            body.extend_from_slice(&chunk[..n]);
+        }
+        return Ok(opentabula_script::fetch::HttpReply { status, body, headers: reply_headers });
+    }
+    Err("too many redirects".into())
+}

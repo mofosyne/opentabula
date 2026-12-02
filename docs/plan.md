@@ -95,8 +95,9 @@ page and API, settings with the access code, access point, USB console, its
 own mDNS (names, service advertisement, a list of other devices), QR codes
 (`rust/core/src/qr.rs`), battery reading, calendar fetch into the private slot,
 a chosen device name, the forecast kept in flash. Left before it replaces the
-C++ firmware on the board: trying the buttons and a phone on the access point,
-and the website installing it.
+C++ firmware on the board: a full check of the buttons, and the website
+installing it. A phone on the access point works (reported by the owner,
+2026-12-02).
 
 
 Port from the C++ firmware: panel, buttons, Wi-Fi, access point, `.local` name,
@@ -137,12 +138,15 @@ sources and links widget inputs to them or to built-in data (kinds must match),
 data (`layouts/preview/inventory.json`, the `stock` widget). The schedule,
 2026-12-02: the scheduler and store logic are portable (`rust/core/src/schedule.rs`:
 due times, batching, retries, write only on change) and `opentabula-emu simulate`
-runs a scene's sources through it on a fake clock. Next: the firmware calls it with
-its real clock, HTTPS client and flash (`keep.rs`), then packages by URL and hash
+runs a scene's sources through it on a fake clock. On the board since 2026-12-02: the
+firmware runs the scene's sources on that schedule with its real clock, an HTTPS
+client that follows redirects only to approved hosts, and flash (`keep.rs`); a new
+address from a `site` setting waits for the top button to be held (approved hosts
+are remembered; console: `hosts`, `hosts forget`). Next: packages by URL and hash
 with approval. Packages on the PC, 2026-12-02: SHA-256, a strict stored-ZIP reader and
 writer, the package manifest check, the library with its approval rules, and
 `opentabula-emu package build|check`. Left: download by URL, storage, running a package's
-Lua from the library, and the approval screen on the device.
+Lua from the library, and the approval screen for packages on the device.
 
 Package list with URL and SHA-256, approval by holding the top button, settings
 forms drawn by the host, fetch runs with `http`, `publish`, `results`, waking and

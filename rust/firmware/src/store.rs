@@ -19,6 +19,9 @@ pub struct Config {
     pub name: String,
     /// The scene as JSON; empty for the full-screen layout.
     pub scene: String,
+    /// Addresses (host names) a source's `site` setting may use, each approved
+    /// on the device. Sources built into the firmware list their own hosts.
+    pub hosts: Vec<String>,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -74,6 +77,7 @@ pub fn load() -> Config {
         calendar: get(c"cal").unwrap_or_default(),
         name: get(c"name").unwrap_or_default(),
         scene: get(c"scene").unwrap_or_default(),
+        hosts: get(c"hosts").unwrap_or_default().split(',').filter(|h| !h.is_empty()).map(String::from).collect(),
     }
 }
 
@@ -96,5 +100,6 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"cal", &config.calendar)?;
     text(c"name", &config.name)?;
     text(c"scene", &config.scene)?;
+    text(c"hosts", &config.hosts.join(","))?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

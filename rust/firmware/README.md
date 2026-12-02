@@ -36,6 +36,13 @@ one until this one matches it.
   `scene home` on the USB console. With no scene, the full-screen
   `weather.lua`. Tried: the home scene drawn in about 320 ms, kept across a
   restart; saving refused without the code.
+- Sources in scenes: the built-in `feed` and `inventory` sources fetch on their
+  own schedule (the shared scheduler in `rust/core/src/schedule.rs`), with
+  failures retried sooner and then backed off, and their data kept in flash. A
+  source reaches only its manifest's hosts and the addresses of its `site`
+  settings that you approved; a new one waits until you hold the top button
+  (console: `scene approve|deny`, `hosts`, `hosts forget`). Page apps and
+  pushes are not on the device yet.
 - The forecast kept in flash ([Flash layout](#flash-layout)): after a restart
   without Wi-Fi the screen shows it, marked out of date unless the clock says
   it is under 2 hours old.
@@ -57,6 +64,9 @@ one until this one matches it.
 - Top or bottom, otherwise: refresh, at most once a minute.
 
 **Tried on the board:**
+- Sources: a scene with the feed source waited for the top button, applied,
+  asked github.com for a feed and got HTTP 404 (a private repository): reported
+  as such, nothing stored, retried later. A fetch that succeeds: see below.
 - Console `status`, `settings`, `ap`.
 - Closing the access point, and rejoining afterwards.
 - The web page, status and API.
@@ -70,11 +80,13 @@ one until this one matches it.
 
 **Not yet tried:**
 - A change with the right code.
-- Joining the access point from a phone.
 - Changing Wi-Fi from the web.
 - The buttons.
 
 **Also tried on the board (2026-12-01):**
+- The access point from a phone: the owner reports joining it and opening the
+  page (2026-12-02, with captive DNS; the first try without it failed). The
+  device's log of that visit was not seen.
 - The new partition table: settings carried over from the C++ firmware.
 - The forecast kept and drawn again offline (a build made with
   `OT_TEST_OFFLINE=1`, which never goes online).

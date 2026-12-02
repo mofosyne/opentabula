@@ -247,6 +247,23 @@ pub fn validate_scene(
     Ok((checked_sources, out))
 }
 
+/// The hosts the sources' `site` settings would contact that are not in
+/// `approved` and not among the manifest's own `hosts` (those are part of the
+/// source itself), as (source id, host), each host once. Sources whose manifest
+/// does not read are skipped: validation reports them.
+pub fn new_hosts(sources: &[SourceSpec], approved: &[String], manifests: Manifests) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for s in sources {
+        let Some(Ok(manifest)) = manifests(&s.script).map(|text| Manifest::parse(&text)) else { continue };
+        for host in manifest.site_hosts(&manifest.resolve(&s.settings)) {
+            if !approved.contains(&host) && !manifest.hosts.contains(&host) && !out.iter().any(|(_, h)| *h == host) {
+                out.push((s.id.clone(), host));
+            }
+        }
+    }
+    out
+}
+
 /// What the editor shows about a widget: its name, what it does, the smallest
 /// size and the controls for its settings. A manifest that does not read is
 /// reported in `problem` and the widget has no settings.
@@ -771,5 +788,38 @@ mod tests {
             None,
         );
         assert!(outcome.ok, "{}", outcome.error);
+    }
+
+    #[test]
+    fn finds_addresses_that_need_approval() {
+        let manifests = |script: &str| match script {
+            "../sources/feed.lua" => Some(r#"{ "provides": "feed-items/1", "fetch": true,
+                "settings": [ { "key": "url", "label": "Feed", "type": "site", "default": "" } ] }"#.to_string()),
+            "../sources/own.lua" => Some(r#"{ "provides": "x/1", "fetch": true, "hosts": ["api.example.com"] }"#.to_string()),
+            _ => None,
+        };
+        let sources = parse_sources(
+            &from_json(
+                r#"{"sources":[
+                {"id":"a","script":"../sources/feed.lua","settings":{"url":"https://news.example.com/feed.xml"}},
+                {"id":"b","script":"../sources/feed.lua","settings":{"url":"https://news.example.com/other.xml"}},
+                {"id":"c","script":"../sources/feed.lua","settings":{"url":"https://blog.example.org/rss"}},
+                {"id":"d","script":"../sources/feed.lua"},
+                {"id":"e","script":"../sources/own.lua"}]}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let got = new_hosts(&sources, &[], &manifests);
+        assert_eq!(
+            got,
+            vec![("a".to_string(), "news.example.com".to_string()), ("c".to_string(), "blog.example.org".to_string())],
+            "each host once, none for an unset address or a manifest's own hosts"
+        );
+        let approved = vec!["news.example.com".to_string()];
+        assert_eq!(new_hosts(&sources, &approved, &manifests), vec![("c".to_string(), "blog.example.org".to_string())]);
+        let all = vec!["news.example.com".to_string(), "blog.example.org".to_string()];
+        assert!(new_hosts(&sources, &all, &manifests).is_empty());
+        assert!(new_hosts(&sources, &[], &|_| Some("not a manifest".to_string())).is_empty());
     }
 }

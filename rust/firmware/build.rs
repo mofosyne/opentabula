@@ -33,6 +33,8 @@ fn main() {
     let mut out = String::new();
     table(&layouts.join("widgets"), "lua", "WIDGETS", &mut out);
     table(&layouts.join("widgets"), "json", "MANIFESTS", &mut out);
+    table(&layouts.join("sources"), "lua", "SOURCES", &mut out);
+    table(&layouts.join("sources"), "json", "SOURCE_MANIFESTS", &mut out);
     table(&layouts.join("lib"), "lua", "LIBRARIES", &mut out);
     table(&layouts.join("scenes"), "json", "SCENES", &mut out);
     let file = Path::new(&std::env::var("OUT_DIR").unwrap()).join("builtin.rs");

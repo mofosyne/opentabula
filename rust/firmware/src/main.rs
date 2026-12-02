@@ -39,8 +39,11 @@ use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode,
 use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
 use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
-use opentabula_script::scene::{self, Placed};
-use opentabula_script::{run, Context, Limits};
+use opentabula_core::schedule::{self, Job, Plan};
+use opentabula_script::fetch::{FetchEnv, MAX_BODY};
+use opentabula_script::manifest::Manifest;
+use opentabula_script::scene::{self, Placed, SourceSpec};
+use opentabula_script::{run, run_fetch, Context, Limits};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
 /// The name every device answers to; each also has its own, `opentabula-XXXX`.
@@ -56,6 +59,10 @@ const AP_IDLE_MINUTES: u32 = 10;
 const AP_PASSWORD_LENGTH: usize = 10;
 const CLOCK_SET_AFTER: i64 = 1_700_000_000;
 const CALENDAR_MAX_BYTES: usize = 8 * 1024 * 1024;
+/// The most sources fetched in one go.
+const MAX_BATCH: usize = 4;
+/// An unanswered request to approve a new address lapses after this long.
+const APPROVAL_LAPSES: Duration = Duration::from_secs(10 * 60);
 
 /// What the web copy of the panel must hide.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,6 +109,14 @@ pub struct Shared {
     pub chosen_name: Option<String>,
     /// The scene on the screen; empty for the full-screen layout.
     pub scene: Vec<Placed>,
+    /// The sources of the scene, and the data sets they have filled by id
+    /// (including values starting with `_`, which widgets never see).
+    pub sources: Vec<SourceSpec>,
+    pub data: Value,
+    /// How each source's last run went, by id.
+    pub source_status: Value,
+    /// Hosts a source's `site` setting may use, approved on the device.
+    pub approved_hosts: Vec<String>,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
     /// "in use by another device".
     pub name_state: String,
@@ -163,6 +178,7 @@ impl Shared {
             .set("stale", self.stale)
             .set("script", script)
             .set("calendar", self.last_calendar.as_str())
+            .set("sources", self.source_status.clone())
             .set("private", self.private_data())
             .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
@@ -174,10 +190,10 @@ impl Shared {
 
 /// Draws the layout script's picture of `slots`; on an error, a screen saying
 /// so. Returns the summary for the status page.
-pub fn render_main(frame: &mut [u8], slots: &Value, context: Context, placed: &[Placed]) -> String {
+pub fn render_main(frame: &mut [u8], slots: &Value, data: &Value, context: Context, placed: &[Placed]) -> String {
     if !placed.is_empty() {
         // A widget that fails shows its error in its own box; the rest draw.
-        let outcome = draw_scene(placed, frame, slots, context);
+        let outcome = draw_scene(placed, frame, slots, data, context);
         return if outcome.ok {
             format!("ok, {} widgets, {} ms, {} bytes", placed.len(), outcome.milliseconds, outcome.peak_memory)
         } else {
@@ -197,22 +213,54 @@ pub fn render_main(frame: &mut [u8], slots: &Value, context: Context, placed: &[
 }
 
 /// Draws a scene of built-in widgets.
-pub fn draw_scene(placed: &[Placed], frame: &mut [u8], slots: &Value, context: Context) -> opentabula_script::Outcome {
+pub fn draw_scene(
+    placed: &[Placed],
+    frame: &mut [u8],
+    slots: &Value,
+    data: &Value,
+    context: Context,
+) -> opentabula_script::Outcome {
     let library = |name: &str| builtin::library(name);
-    // The device has no sources yet: widgets linked to built-in data read that, others read nil.
-    scene::draw(placed, frame, slots, &Value::map(), context, Limits::default(), &builtin::widget, &builtin::manifest, Some(&library))
+    scene::draw(placed, frame, slots, data, context, Limits::default(), &builtin::widget, &builtin::manifest, Some(&library))
 }
 
-/// Checks a scene: inside the grid, no overlap, built-in widgets only, each at
-/// least its smallest size, with settings that fit its manifest.
-pub fn check_scene(scene_value: &Value) -> Result<Vec<Placed>, String> {
+/// Checks a scene: inside the grid, no overlap, built-in widgets and sources
+/// only, each widget at least its smallest size, settings that fit the
+/// manifests, inputs linked to data of the kind they accept. Sources that
+/// serve pages or take pushes are not on this device yet.
+pub fn check_scene(scene_value: &Value) -> Result<(Vec<SourceSpec>, Vec<Placed>), String> {
     let placed = scene::parse(scene_value)?;
     for p in &placed {
         if builtin::widget(&p.script).is_none() {
             return Err(format!("{} is not a widget on this device", p.script));
         }
     }
-    scene::validate(&placed, &builtin::manifest)
+    let sources = scene::parse_sources(scene_value)?;
+    for s in &sources {
+        if builtin::source(&s.script).is_none() {
+            return Err(format!("{} is not a source on this device", s.script));
+        }
+        let manifest = Manifest::parse(&builtin::manifest(&s.script).unwrap_or_default())?;
+        if !manifest.fetch {
+            return Err(format!("{}: fetches nothing; page apps and pushes are not on this device yet", s.script));
+        }
+    }
+    scene::validate_scene(&sources, &placed, &builtin::manifest)
+}
+
+/// The hosts a scene's sources would contact through `site` settings that are
+/// not approved yet, as (source id, host).
+pub fn new_hosts(sources: &[SourceSpec], approved: &[String]) -> Vec<(String, String)> {
+    scene::new_hosts(sources, approved, &builtin::manifest)
+}
+
+/// A request to let a scene's sources contact addresses, held until the owner
+/// holds the top button.
+struct Approval {
+    /// The scene to apply, as JSON.
+    scene: String,
+    hosts: Vec<(String, String)>,
+    since: Instant,
 }
 
 /// A QR code for the firmware's own pages; none if the text is too long.
@@ -277,6 +325,12 @@ struct Device {
     show_settings: bool,
     ap: Option<AccessPoint>,
     next_update: Instant,
+    /// The sources that fetch, with when each ran (`opentabula_core::schedule`).
+    jobs: Vec<Job>,
+    /// The schedule's steady clock starts here.
+    epoch: Instant,
+    next_sources: Option<Instant>,
+    approval: Option<Approval>,
 }
 
 impl Device {
@@ -308,13 +362,13 @@ impl Device {
         let stale = self.stale();
         let calendar_stale = self.calendar_stale();
         self.drawn_stale = stale || calendar_stale;
-        let (slots, context, placed) = {
+        let (slots, data, context, placed) = {
             let mut s = self.shared();
             s.stale = stale;
             s.calendar_stale = calendar_stale;
-            (s.slots_for_drawing(), s.context(), s.scene.clone())
+            (s.slots_for_drawing(), s.data.clone(), s.context(), s.scene.clone())
         };
-        let summary = render_main(&mut self.frame, &slots, context, &placed);
+        let summary = render_main(&mut self.frame, &slots, &data, context, &placed);
         info!("script: {summary}");
         let mut s = self.shared();
         s.script = summary;
@@ -376,7 +430,9 @@ impl Device {
     /// Draws the current page and refreshes the panel if the picture changed.
     fn show(&mut self) {
         self.read_battery();
-        if self.ap.is_some() {
+        if self.approval.is_some() {
+            self.draw_approval_page();
+        } else if self.ap.is_some() {
             self.draw_access_point_page();
         } else if self.show_settings {
             self.draw_settings_page();
@@ -665,24 +721,223 @@ impl Device {
         }
     }
 
-    /// A checked scene as JSON; no widgets means the full-screen layout. Shown
-    /// at once, or when the settings page closes.
+    /// A checked scene as JSON; no widgets means the full-screen layout. A
+    /// source asking for an address not yet approved waits for the owner to
+    /// hold the top button. Shown at once, or when the settings page closes.
     fn set_scene(&mut self, json: &str) {
-        let placed = from_json(json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v));
-        let placed = match placed {
-            Ok(placed) => placed,
+        let checked = from_json(json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v));
+        let (sources, placed) = match checked {
+            Ok(checked) => checked,
             Err(e) => {
                 println!("scene: {e}");
                 return;
             }
         };
-        self.config.scene = if placed.is_empty() { String::new() } else { scene::format(&placed) };
+        let text = if placed.is_empty() && sources.is_empty() { String::new() } else { scene::format_scene(&sources, &placed) };
+        let hosts = new_hosts(&sources, &self.config.hosts);
+        if hosts.is_empty() {
+            self.commit_scene(text, sources, placed, Vec::new());
+            return;
+        }
+        println!("scene: waiting for the owner to allow {} new address(es): hold the top button", hosts.len());
+        self.approval = Some(Approval { scene: text, hosts, since: Instant::now() });
+        self.show();
+    }
+
+    /// Applies a scene, with the addresses just approved.
+    fn commit_scene(&mut self, text: String, sources: Vec<SourceSpec>, placed: Vec<Placed>, allow: Vec<String>) {
+        // What a source that is gone had kept is not needed any more.
+        let gone: Vec<String> = {
+            let s = self.shared();
+            s.sources.iter().filter(|old| !sources.iter().any(|n| n.id == old.id)).map(|o| o.id.clone()).collect()
+        };
+        for id in &gone {
+            keep::remove(&schedule::store_key(id));
+        }
+        for host in allow {
+            if !self.config.hosts.contains(&host) {
+                self.config.hosts.push(host);
+            }
+        }
+        self.config.scene = text;
+        self.shared().approved_hosts = self.config.hosts.clone();
         self.save();
-        println!("scene: {}", if placed.is_empty() { "full-screen layout".into() } else { format!("{} widgets", placed.len()) });
-        self.shared().scene = placed;
+        println!(
+            "scene: {}",
+            if placed.is_empty() { "full-screen layout".into() } else { format!("{} widgets, {} sources", placed.len(), sources.len()) }
+        );
+        {
+            let mut s = self.shared();
+            s.scene = placed;
+            s.sources = sources;
+            s.data = Value::map();
+            s.source_status = Value::map();
+        }
+        self.plan_sources();
         if !self.show_settings {
             self.show();
         }
+    }
+
+    fn approve(&mut self) {
+        let Some(approval) = self.approval.take() else { return };
+        let Ok((sources, placed)) = from_json(&approval.scene).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v)) else {
+            return;
+        };
+        println!("scene: new address(es) allowed");
+        let allow = approval.hosts.into_iter().map(|(_, host)| host).collect();
+        self.commit_scene(approval.scene, sources, placed, allow);
+        if self.show_settings {
+            self.show(); // the panel still shows the question
+        }
+    }
+
+    fn cancel_approval(&mut self) {
+        if self.approval.take().is_some() {
+            println!("scene: not allowed, unchanged");
+            self.show();
+        }
+    }
+
+    fn draw_approval_page(&mut self) {
+        let Some(approval) = &self.approval else { return };
+        let mut canvas = Canvas::new(&mut self.frame);
+        canvas.clear(White);
+        let font = |name: &str| find_font(name).unwrap();
+        canvas.text(font("bold32"), 32, 24, "Allow a new address?", Black, Align::Left, 736);
+        canvas.fill_rect(32, 70, 736, 2, Black);
+        let mut y = 90;
+        for (id, host) in approval.hosts.iter().take(4) {
+            canvas.text(font("sans18"), 32, y, &format!("\"{id}\" will fetch from"), Black, Align::Left, 736);
+            canvas.text(font("bold24"), 32, y + 26, host, Black, Align::Left, 736);
+            y += 78;
+        }
+        if approval.hosts.len() > 4 {
+            canvas.text(font("sans18"), 32, y, &format!("and {} more", approval.hosts.len() - 4), Black, Align::Left, 736);
+        }
+        canvas.fill_rect(32, 400, 736, 1, Black);
+        canvas.text(font("sans18"), 32, 416, "Hold the top button to allow it. Any other button says no.", Black, Align::Left, 736);
+        let mut s = self.shared();
+        s.page = "settings";
+        s.secrets = Secrets::None;
+    }
+
+    // ------------------------------------------------------------ sources
+
+    /// The schedule's steady clock, in seconds.
+    fn clock(&self) -> i64 {
+        self.epoch.elapsed().as_secs() as i64
+    }
+
+    /// Starts the schedule for the scene's sources: loads what was kept, and
+    /// counts a kept data set that is recent as already fetched.
+    fn plan_sources(&mut self) {
+        let sources = self.shared().sources.clone();
+        let (now, wall) = (self.clock(), net::unix_time() as i64);
+        let mut jobs = Vec::new();
+        let mut data = Value::map();
+        for spec in &sources {
+            let Ok(manifest) = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()) else { continue };
+            let key = schedule::store_key(&spec.id);
+            let kept = keep::load(&key);
+            if let Some((set, _)) = &kept {
+                data.set(&spec.id, set.clone());
+            }
+            if !manifest.fetch {
+                continue;
+            }
+            let mut job = Job::new(&spec.id, Plan::from_minutes(manifest.every_minutes, manifest.tolerance_minutes));
+            if let Some((_, at)) = kept {
+                let age = wall - at;
+                if at > 0 && wall > CLOCK_SET_AFTER && (0..job.plan.every).contains(&age) {
+                    job.status.record(now - age, true);
+                }
+            }
+            jobs.push(job);
+        }
+        self.shared().data = data;
+        self.next_sources = (!jobs.is_empty()).then(Instant::now);
+        self.jobs = jobs;
+    }
+
+    /// Runs the sources that are due (and those about to be), keeps what they
+    /// fetched, and redraws if it changed. Joins the network first if need be.
+    fn run_sources(&mut self) {
+        if self.jobs.is_empty() {
+            self.next_sources = None;
+            return;
+        }
+        let retry = Some(Instant::now() + RETRY_EVERY);
+        if self.ap.is_some() || self.approval.is_some() {
+            self.next_sources = retry; // joining a network would end the access point
+            return;
+        }
+        let online = (|| -> Result<(), net::Error> {
+            if self.config.ssid.is_empty() || option_env!("OT_TEST_OFFLINE").is_some() {
+                return Err("no network".into());
+            }
+            let net = self.net.as_mut().ok_or("no Wi-Fi radio")?;
+            net.join(&self.config.ssid, &self.config.password)?;
+            net.power_save(!self.show_settings);
+            net.sync_clock()
+        })();
+        if let Err(e) = online {
+            info!("sources: no network ({e})");
+            self.next_sources = retry;
+            return;
+        }
+        self.note_network();
+        let (specs, context) = {
+            let s = self.shared();
+            (s.sources.clone(), s.context())
+        };
+        let approved = self.config.hosts.clone();
+        let now = self.clock();
+        let mut store = keep::Store;
+        let (reports, next) = schedule::run_wake(&mut self.jobs, now, &mut store, MAX_BATCH, |id, current, _| {
+            let spec = specs.iter().find(|s| s.id == id).ok_or("unknown source")?;
+            let lua = builtin::source(&spec.script).ok_or("no such source")?;
+            let manifest = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default())?;
+            let settings = manifest.resolve(&spec.settings);
+            // What a source may contact: its manifest's hosts, and the addresses
+            // of its `site` settings that the owner approved.
+            let mut hosts = manifest.hosts.clone();
+            hosts.extend(manifest.site_hosts(&settings).into_iter().filter(|h| approved.contains(h)));
+            let http = |url: &str, headers: &[(String, String)]| net::http_get(url, headers, &hosts, MAX_BODY);
+            let env = FetchEnv { hosts: &hosts, http: &http };
+            let library = |name: &str| builtin::library(name);
+            let ctx = Context { width: 0, height: 0, ..context };
+            let out = run_fetch(&lua, &spec.script, current, &settings, &env, ctx, Limits::fetch(), Some(&library));
+            info!("source {id}: {} requests, {} ms", out.requests, out.outcome.milliseconds);
+            if out.outcome.ok {
+                Ok(out.data)
+            } else {
+                Err(out.outcome.error)
+            }
+        });
+        let mut changed = false;
+        for report in &reports {
+            use schedule::Outcome::*;
+            let kept = keep::load(&schedule::store_key(&report.id)).map(|(set, _)| set);
+            let (text, did_change) = match &report.outcome {
+                Fetched { changed } => ("ok".to_string(), *changed),
+                ServiceFailed { changed } => {
+                    // The source says why in its `error` value (no addresses in it).
+                    let why = kept.as_ref().and_then(|set| set.get("error")).and_then(Value::as_str);
+                    (why.unwrap_or("the service did not answer").to_string(), *changed)
+                }
+                Failed(why) => (why.clone(), false),
+            };
+            info!("source {}: {text}", report.id);
+            changed |= did_change;
+            let mut s = self.shared();
+            s.source_status.set(&report.id, text);
+            if let Some(set) = kept {
+                s.data.set(&report.id, set);
+            }
+        }
+        self.next_sources = next.map(|at| Instant::now() + Duration::from_secs((at - now).max(0) as u64));
+        self.show_main_if_due(changed);
     }
 
     /// `None` goes back to the device's own name only.
@@ -852,15 +1107,38 @@ impl Device {
             "scene" => {
                 if rest.is_empty() {
                     let s = self.shared();
-                    println!("scene: {}", if s.scene.is_empty() { "full-screen layout".into() } else { scene::format(&s.scene) });
+                    println!(
+                        "scene: {}",
+                        if s.scene.is_empty() { "full-screen layout".into() } else { scene::format_scene(&s.sources, &s.scene) }
+                    );
                     let names: Vec<&str> = builtin::SCENES.iter().map(|(n, _)| *n).collect();
                     println!("built in: {} (scene NAME), or: scene off", names.join(", "));
                 } else if rest == "off" {
                     self.set_scene("{\"widgets\": []}");
+                } else if rest == "approve" || rest == "deny" {
+                    // From the USB console, which needs the board in hand, as the button does.
+                    if rest == "approve" {
+                        self.approve()
+                    } else {
+                        self.cancel_approval()
+                    }
+                } else if rest.starts_with('{') {
+                    self.set_scene(rest); // a whole scene as JSON, on one line
                 } else if let Some(json) = builtin::scene(rest) {
                     self.set_scene(json);
                 } else {
-                    println!("usage: scene, scene NAME (a built-in scene), or: scene off");
+                    println!("usage: scene, scene NAME (a built-in scene), scene {{JSON}}, scene approve|deny, or: scene off");
+                }
+            }
+            "hosts" => {
+                // The addresses sources' site settings may use, each approved on the device.
+                if rest == "forget" {
+                    self.config.hosts.clear();
+                    self.save();
+                    self.shared().approved_hosts.clear();
+                    println!("hosts: all forgotten; a source asks again before using an address");
+                } else {
+                    println!("hosts: {}", if self.config.hosts.is_empty() { "none approved".into() } else { self.config.hosts.join(", ") });
                 }
             }
             "fetch" => self.update(),
@@ -890,7 +1168,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], fetch, redraw, settings, ap, forget"
+                 scene [NAME|off], hosts [forget], fetch, redraw, settings, ap, forget"
             ),
         }
     }
@@ -938,6 +1216,7 @@ fn main() {
     let suffix = format!("{:02x}{:02x}", mac[4], mac[5]);
     let hostname = format!("{SHARED_NAME}-{suffix}");
 
+    let saved_scene = from_json(&config.scene);
     let shared = Arc::new(Mutex::new(Shared {
         shown: vec![0xFF; FRAME_BYTES],
         secrets: Secrets::None,
@@ -970,9 +1249,11 @@ fn main() {
         // A saved scene was checked when it was saved. Newer firmware may be
         // stricter (a larger smallest size): keep it and draw what it can,
         // rather than drop every widget. Saving it again checks it in full.
-        scene: from_json(&config.scene)
-            .and_then(|v| scene::parse(&v).map_err(|e| info!("scene: {e}")).ok())
-            .unwrap_or_default(),
+        scene: saved_scene.as_ref().and_then(|v| scene::parse(v).map_err(|e| info!("scene: {e}")).ok()).unwrap_or_default(),
+        sources: saved_scene.as_ref().and_then(|v| scene::parse_sources(v).ok()).unwrap_or_default(),
+        data: Value::map(),
+        source_status: Value::map(),
+        approved_hosts: config.hosts.clone(),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
@@ -1005,7 +1286,12 @@ fn main() {
         show_settings: false,
         ap: None,
         next_update: Instant::now(),
+        jobs: Vec::new(),
+        epoch: Instant::now(),
+        next_sources: None,
+        approval: None,
     };
+    device.plan_sources();
 
     let mut last_refresh = Instant::now() - REFRESH_AT_MOST;
     let mut presses = [Press::default(); 3];
@@ -1019,7 +1305,17 @@ fn main() {
         let now_ms = start.elapsed().as_millis() as u32;
         let down = [top.is_low(), middle.is_low(), bottom.is_low()];
         let events: Vec<_> = (0..3).map(|i| presses[i].sample(down[i], now_ms)).collect();
+        if device.approval.as_ref().is_some_and(|a| a.since.elapsed() >= APPROVAL_LAPSES) {
+            device.cancel_approval();
+        }
+        // While a new address waits to be allowed, the buttons answer only that.
         match (events[0], events[1], events[2]) {
+            (Some(PressEvent::Hold), _, _) if device.approval.is_some() => device.approve(),
+            (_, Some(PressEvent::Short), _) | (_, _, Some(PressEvent::Short)) | (Some(PressEvent::Short), _, _)
+                if device.approval.is_some() =>
+            {
+                device.cancel_approval()
+            }
             (_, Some(PressEvent::Hold), _) => device.open_access_point(),
             (_, Some(PressEvent::Short), _) => {
                 if device.show_settings {
@@ -1047,6 +1343,9 @@ fn main() {
             device.update();
         } else {
             device.show_main_if_due(false);
+        }
+        if device.next_sources.is_some_and(|at| Instant::now() >= at) {
+            device.run_sources();
         }
         FreeRtos::delay_ms(20);
     }

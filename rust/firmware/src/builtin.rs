@@ -12,10 +12,19 @@ pub fn widget(script: &str) -> Option<String> {
     opentabula_script::scene::widget_name(script).and_then(|name| find(WIDGETS, name)).map(String::from)
 }
 
-/// A widget's manifest (`layouts/widgets/NAME.json`) by its script path in a
-/// scene; none for a widget without one.
+/// A source's Lua by its script path in a scene, "../sources/NAME.lua".
+pub fn source(script: &str) -> Option<String> {
+    opentabula_script::scene::source_name(script).and_then(|name| find(SOURCES, name)).map(String::from)
+}
+
+/// A widget's or source's manifest (`layouts/widgets/NAME.json`, or in
+/// `sources/`) by its script path in a scene; none for one without a manifest.
 pub fn manifest(script: &str) -> Option<String> {
-    opentabula_script::scene::widget_name(script).and_then(|name| find(MANIFESTS, name)).map(String::from)
+    use opentabula_script::scene::{source_name, widget_name};
+    if let Some(name) = widget_name(script) {
+        return find(MANIFESTS, name).map(String::from);
+    }
+    source_name(script).and_then(|name| find(SOURCE_MANIFESTS, name)).map(String::from)
 }
 
 /// A library for `require(name)`.
@@ -30,4 +39,8 @@ pub fn scene(name: &str) -> Option<&'static str> {
 
 pub fn widget_names() -> impl Iterator<Item = (&'static str, &'static str)> {
     WIDGETS.iter().copied()
+}
+
+pub fn source_names() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SOURCES.iter().copied()
 }
