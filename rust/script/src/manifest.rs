@@ -18,7 +18,8 @@
 //!
 //! A source that serves pages (a page app: `"pages": true`, a `handle(req)` in its
 //! script, shown under `/apps/ID/`) has a `"title"` for the bar on its pages; one that
-//! never fetches says `"fetch": false` and is not scheduled.
+//! never fetches says `"fetch": false` and is not scheduled. `"push": true` lets a system
+//! of yours send it data (`POST /data/ID` with the source's key).
 //! A source (a widget's `fetch`) also says how often it wants to run, `"every_minutes":
 //! 60` (5 to 1440) and how far from that a fetch may move to share a Wi-Fi session
 //! with another, `"tolerance_minutes": 15` (0 up to every_minutes); the lists the hosts
@@ -101,6 +102,8 @@ pub struct Manifest {
     pub fetch: bool,
     /// For a source: whether it serves pages under `/apps/ID/` (a `handle(req)`).
     pub pages: bool,
+    /// For a source: whether data may be pushed to it (`POST /data/ID`, with its key).
+    pub push: bool,
     /// For a source that serves pages: the name on the bar of its pages.
     pub title: Option<String>,
     /// For a widget: the data sets it draws.
@@ -118,6 +121,7 @@ impl Default for Manifest {
             tolerance_minutes: DEFAULT_TOLERANCE_MINUTES,
             fetch: true,
             pages: false,
+            push: false,
             title: None,
             inputs: Vec::new(),
         }
@@ -346,7 +350,9 @@ impl Manifest {
         if manifest.tolerance_minutes > manifest.every_minutes {
             return Err("\"tolerance_minutes\" cannot be more than \"every_minutes\"".into());
         }
-        for (key, field) in [("fetch", &mut manifest.fetch), ("pages", &mut manifest.pages)] {
+        for (key, field) in
+            [("fetch", &mut manifest.fetch), ("pages", &mut manifest.pages), ("push", &mut manifest.push)]
+        {
             match value.get(key) {
                 None => {}
                 Some(Value::Bool(b)) => *field = *b,
@@ -359,8 +365,8 @@ impl Manifest {
                 _ => return Err(format!("\"title\" is 1 to {MAX_LABEL} plain characters")),
             }
         }
-        if !manifest.fetch && !manifest.pages {
-            return Err("a source that does not fetch must serve pages".into());
+        if !manifest.fetch && !manifest.pages && !manifest.push {
+            return Err("a source that does not fetch must serve pages or take pushes".into());
         }
         if let Some(kind) = value.get("provides") {
             match kind.as_str() {
@@ -563,6 +569,7 @@ mod tests {
             r#"{"pages":"yes"}"#,
             r#"{"fetch":1}"#,
             r#"{"fetch":false}"#,
+            r#"{"push":1}"#,
             r#"{"title":""}"#,
             r#"{"title":5}"#,
             r#"{"pages":true,"title":"a\nb"}"#,

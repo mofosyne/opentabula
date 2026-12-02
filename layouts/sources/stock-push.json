@@ -1,0 +1,6 @@
+{
+  "provides": "inventory/1",
+  "fetch": false,
+  "push": true,
+  "settings": []
+}

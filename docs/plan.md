@@ -192,7 +192,7 @@ a phone.
 PC part done (2026-12-02): request runs in the Lua host (`handle(req, ctx)`, no network,
 a failed run changes nothing), `rust/script/src/pages.rs` (request and answer checks, page
 wrapper, content policy), `serve` answers `/apps/ID/...` in the emulator, and a first app:
-`layouts/sources/bookings.lua` with the `room` widget. Not done: the device's web server
+`layouts/sources/bookings.lua` with the `room` widget. Pushes too: `POST /data/ID` with a key (`pages::push`, emulator route). Not done: the device's web server
 side, the `.local` name, server mode and the page widget, access codes, export and import,
 local feeds, a sticky-note-only package.
 **Done when** a note left from a phone shows on the device, a room booking app

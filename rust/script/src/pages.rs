@@ -267,6 +267,40 @@ pub fn reply(id: &str, title: &str, answer: &str) -> Result<Reply, String> {
     }
 }
 
+/// A push: `body` (JSON, an object) sent with `given` as the key, for a source whose key is
+/// `key`. The values in the body replace the same names in `data`; `null` removes one; other
+/// values stay. Returns the new data set, or the status and a sentence. Nothing changes on an
+/// error. A name starting with `_` is the source's own and cannot be pushed.
+pub fn push(data: &Value, key: &str, given: Option<&str>, body: &[u8]) -> Result<Value, (u16, String)> {
+    // Compared without stopping at the first difference.
+    let same = given.is_some_and(|g| {
+        g.len() == key.len()
+            && !key.is_empty()
+            && g.bytes().zip(key.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
+    });
+    if !same {
+        return Err((403, "the key is missing or wrong".into()));
+    }
+    if body.len() > crate::fetch::MAX_DATA_BYTES {
+        return Err((413, "the data is too large".into()));
+    }
+    let text = std::str::from_utf8(body).map_err(|_| (400, "the body is not UTF-8".to_string()))?;
+    let Some(Value::Map(entries)) = from_json(text) else {
+        return Err((400, "the body is a JSON object".into()));
+    };
+    let mut out = data.clone();
+    for (name, value) in entries {
+        let valid = (1..=32).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            && !name.starts_with('_');
+        if !valid {
+            return Err((422, format!("{name:?} is not a name a push can set")));
+        }
+        crate::fetch::set_value(&mut out, &name, value).map_err(|e| (413, e))?;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,5 +458,35 @@ mod tests {
         let text = String::from_utf8(failed.body).unwrap();
         assert_eq!(failed.status, 500);
         assert!(text.contains("&lt;script&gt;") && !text.contains("<script>"), "{text}");
+    }
+
+    #[test]
+    fn pushes_replace_values_with_the_right_key() {
+        let mut data = Value::map();
+        data.set("items", from_json("[1]").unwrap()).set("_secret", "mine").set("keep", 1);
+        let new = push(&data, "k3y", Some("k3y"), br#"{"items":[1,2],"extra":"x","keep":null}"#).unwrap();
+        assert_eq!(to_json(&new), r#"{"items":[1,2],"_secret":"mine","extra":"x"}"#);
+        assert_eq!(push(&data, "k", Some("k"), b"{}").unwrap(), data);
+        for (key, given, body, status) in [
+            ("k3y", None, &br#"{}"#[..], 403),
+            ("k3y", Some("wrong"), br#"{}"#, 403),
+            ("k3y", Some("k3"), br#"{}"#, 403),
+            ("", Some(""), br#"{}"#, 403),
+            ("k3y", Some("k3y"), b"nope", 400),
+            ("k3y", Some("k3y"), b"[1]", 400),
+            ("k3y", Some("k3y"), &[0xFF][..], 400),
+            ("k3y", Some("k3y"), br#"{"_secret":"x"}"#, 422),
+            ("k3y", Some("k3y"), br#"{"Bad":1}"#, 422),
+            ("k3y", Some("k3y"), br#"{"":1}"#, 422),
+        ] {
+            let err = push(&data, key, given, body).unwrap_err();
+            assert_eq!(err.0, status, "{key} {given:?} {}: {}", String::from_utf8_lossy(body), err.1);
+        }
+        let big = vec![b' '; crate::fetch::MAX_DATA_BYTES + 1];
+        assert_eq!(push(&data, "k", Some("k"), &big).unwrap_err().0, 413);
+        let huge = format!(r#"{{"a":"{}"}}"#, "x".repeat(crate::fetch::MAX_DATA_BYTES));
+        assert_eq!(push(&data, "k", Some("k"), huge.as_bytes()).unwrap_err().0, 413);
+        // One bad name in the body: nothing is applied.
+        assert!(push(&data, "k", Some("k"), br#"{"ok":1,"Bad":2}"#).is_err());
     }
 }

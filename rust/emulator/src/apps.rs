@@ -24,6 +24,8 @@ struct App {
 pub struct Apps {
     apps: Vec<App>,
     base: std::path::PathBuf,
+    /// Sources that take pushes.
+    pushable: Vec<String>,
     /// Each page app's data set, by source id.
     pub live: Value,
 }
@@ -33,7 +35,7 @@ impl Apps {
     pub fn load(options: &Options) -> Result<Apps, String> {
         let path = &options.layout;
         let base = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-        let mut apps = Apps { apps: Vec::new(), base: base.clone(), live: Value::map() };
+        let mut apps = Apps { apps: Vec::new(), base: base.clone(), pushable: Vec::new(), live: Value::map() };
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             return Ok(apps);
         }
@@ -44,7 +46,7 @@ impl Apps {
         for source in sources {
             let manifest_text = manifests(&source.script).unwrap_or_default();
             let manifest = Manifest::parse(&manifest_text).map_err(|e| format!("{}: {e}", source.script))?;
-            if !manifest.pages {
+            if !manifest.pages && !manifest.push {
                 continue;
             }
             let data_path = options.data_dir().join(format!("{}.json", source.id));
@@ -55,6 +57,12 @@ impl Apps {
                 Err(_) => Value::map(),
             };
             apps.live.set(&source.id, data);
+            if manifest.push {
+                apps.pushable.push(source.id.clone());
+            }
+            if !manifest.pages {
+                continue;
+            }
             apps.apps.push(App {
                 title: manifest.title.clone().unwrap_or_else(|| source.id.clone()),
                 settings: manifest.resolve(&source.settings),
@@ -67,6 +75,30 @@ impl Apps {
 
     pub fn is_empty(&self) -> bool {
         self.apps.is_empty()
+    }
+
+    /// `POST /data/ID`: data pushed to a source that takes it (see [`pages::push`]).
+    pub fn push(&mut self, options: &Options, post: bool, id: &str, key: Option<&str>, body: &[u8]) -> Reply {
+        let plain = |status: u16, message: &str| Reply {
+            status,
+            content_type: "text/plain; charset=utf-8",
+            location: None,
+            body: message.as_bytes().to_vec(),
+        };
+        if !post {
+            return plain(405, "push is a POST");
+        }
+        if !self.pushable.iter().any(|p| p == id) {
+            return plain(404, "no such source takes pushes");
+        }
+        let data = self.live.get(id).cloned().unwrap_or_else(Value::map);
+        match pages::push(&data, &options.push_key, key, body) {
+            Ok(new) => {
+                self.live.set(id, new);
+                plain(200, "ok")
+            }
+            Err((status, why)) => plain(status, &why),
+        }
     }
 
     /// The list of apps at `/apps/`.
@@ -284,5 +316,29 @@ mod tests {
         assert!(Apps::load(&options).unwrap().is_empty());
         let scene = super::super::parse_args(&[format!("{root}/layouts/preview/inventory.json")]).unwrap();
         assert!(Apps::load(&scene).unwrap().is_empty(), "sources that only fetch are not apps");
+    }
+
+    #[test]
+    fn takes_pushes_with_the_key() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let args = [format!("{root}/layouts/preview/push.json"), "--push-key".into(), "secret".into()];
+        let options = super::super::parse_args(&args).unwrap();
+        let mut apps = Apps::load(&options).unwrap();
+        assert!(apps.is_empty(), "no pages, but it takes pushes");
+        let body = br#"{"items":[{"name":"Toner","count":1}],"low":["Toner"]}"#;
+        assert_eq!(apps.push(&options, true, "stock", Some("wrong"), body).status, 403);
+        assert_eq!(apps.push(&options, true, "stock", None, body).status, 403);
+        assert_eq!(apps.push(&options, false, "stock", Some("secret"), body).status, 405);
+        assert_eq!(apps.push(&options, true, "nope", Some("secret"), body).status, 404);
+        assert_eq!(apps.push(&options, true, "stock", Some("secret"), b"nope").status, 400);
+        assert_eq!(apps.live.get("stock").unwrap(), &Value::map(), "refused pushes change nothing");
+        assert_eq!(apps.push(&options, true, "stock", Some("secret"), body).status, 200);
+        assert_eq!(opentabula_core::json::to_json(apps.live.get("stock").unwrap()), String::from_utf8_lossy(body));
+        // A source that only fetches takes no pushes.
+        let inventory = super::super::parse_args(&[format!("{root}/layouts/preview/inventory.json")]).unwrap();
+        assert_eq!(
+            Apps::load(&inventory).unwrap().push(&inventory, true, "inventory", Some("emulator"), b"{}").status,
+            404
+        );
     }
 }

@@ -1,0 +1,9 @@
+{
+  "sources": [
+    { "id": "stock", "script": "../sources/stock-push.lua" }
+  ],
+  "widgets": [
+    { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+    { "script": "../widgets/stock.lua", "at": [0, 1], "size": [2, 3], "inputs": { "stock": "stock" } }
+  ]
+}

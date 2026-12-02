@@ -559,6 +559,15 @@ hardware). What differs from the sketch above:
 - The emulator keeps a page app's data set in memory, starting from the data directory,
   so trying it never changes the sample files.
 
+**Pushes (PC):** `"push": true` in a source's manifest lets `POST /data/ID` replace values in its
+data set. The key goes in `X-Key` and is compared without stopping at the first difference;
+the body is a JSON object, up to 256 KB; a name is 1 to 32 of a-z, 0-9 and `_`, and one
+starting with `_` cannot be pushed; `null` removes a value; other values stay. A wrong or missing
+key is 403, a bad body 400, a bad name 422, too much data 413, and a refused push changes
+nothing. The emulator takes one key for every source (`serve --push-key KEY`, default
+`emulator`); keys made and shown once on the admin page, and the device's route, are not built.
+Sample: `layouts/sources/stock-push.json` and `layouts/preview/push.json`.
+
 First app: `layouts/sources/bookings.lua` with the `room` widget (`layouts/preview/room.json`).
 
 ### Server mode

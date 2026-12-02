@@ -1,0 +1,4 @@
+-- Stock list pushed from your own system: no code runs. Send the data set (kind
+-- inventory/1: items, low, updated) with POST /data/ID and the source's key in X-Key:
+--   curl -H "X-Key: KEY" -d '{"items":[{"name":"Toner","count":1}],"low":["Toner"]}' http://DEVICE/data/stock
+-- Try it: opentabula-emu serve layouts/preview/push.json --push-key secret

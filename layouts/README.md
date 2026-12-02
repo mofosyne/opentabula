@@ -160,7 +160,11 @@ $E serve layouts/preview/room.json --time 2026-11-28T10:40 --port 8080
 # open http://127.0.0.1:8080/apps/bookings/ on a phone or PC; /screen.png shows the display
 ```
 
-This is checked on the PC only. The device does not serve `/apps/` yet.
+A source can also take pushes from your own system: `"push": true` in its manifest, then
+`POST /data/ID` with the key in `X-Key` (see `sources/stock-push.lua`, `preview/push.json`;
+`serve --push-key KEY`).
+
+This is checked on the PC only. The device does not serve `/apps/` or `/data/` yet.
 
 ## Weather data
 

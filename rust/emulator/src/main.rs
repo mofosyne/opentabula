@@ -3,7 +3,7 @@
 //!
 //!   opentabula-emu render LAYOUT.lua [-o OUT.png] [options]
 //!   opentabula-emu check LAYOUT.lua [options]
-//!   opentabula-emu serve LAYOUT.lua [--port 8080] [options]
+//!   opentabula-emu serve LAYOUT.lua [--port 8080] [--push-key KEY] [options]
 //!   opentabula-emu fetch SOURCE.lua [--data FILE] [--http URL=FILE]... [options]
 //!                                    run a source's fetch(ctx) once; the network is files
 //!   opentabula-emu simulate SCENE.json [--hours 24] [--down A-B]... [--http URL=FILE]...
@@ -78,6 +78,8 @@ struct Options {
     stale: bool,
     settings: bool,
     port: u16,
+    /// The key `POST /data/ID` must carry in `X-Key` (the same for every source here).
+    push_key: String,
     lib: PathBuf,
     /// `--set KEY=VALUE`, for a single widget or source.
     set: Vec<(String, String)>,
@@ -144,6 +146,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         stale: false,
         settings: false,
         port: 8080,
+        push_key: "emulator".to_string(),
         lib: PathBuf::from(DEFAULT_LIB),
         set: Vec::new(),
         data: None,
@@ -194,6 +197,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 let (key, text) = pair.split_once('=').ok_or("--set needs KEY=VALUE")?;
                 options.set.push((key.to_string(), text.to_string()));
             }
+            "--push-key" => options.push_key = value()?,
             "--port" => options.port = value()?.parse().map_err(|_| "bad --port")?,
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             other => options.layout = other.into(),
@@ -493,6 +497,7 @@ struct Request {
     method: String,
     target: String,
     content_type: String,
+    key: Option<String>,
     body: Vec<u8>,
 }
 
@@ -504,7 +509,7 @@ fn read_request(stream: &TcpStream) -> Result<Request, &'static str> {
     reader.read_line(&mut line).map_err(|_| "400 Bad Request")?;
     let mut parts = line.split_whitespace();
     let (method, target) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("/").to_string());
-    let (mut length, mut content_type) = (0usize, String::new());
+    let (mut length, mut content_type, mut key) = (0usize, String::new(), None);
     for _ in 0..64 {
         let mut header = String::new();
         reader.read_line(&mut header).map_err(|_| "400 Bad Request")?;
@@ -515,12 +520,13 @@ fn read_request(stream: &TcpStream) -> Result<Request, &'static str> {
                 return Err("413 Content Too Large");
             }
             reader.take(length as u64).read_to_end(&mut body).map_err(|_| "400 Bad Request")?;
-            return Ok(Request { method, target, content_type, body });
+            return Ok(Request { method, target, content_type, key, body });
         }
         if let Some((name, value)) = header.split_once(':') {
             match name.trim().to_ascii_lowercase().as_str() {
                 "content-length" => length = value.trim().parse().map_err(|_| "400 Bad Request")?,
                 "content-type" => content_type = value.trim().to_string(),
+                "x-key" => key = Some(value.trim().to_string()),
                 _ => {}
             }
         }
@@ -578,6 +584,11 @@ fn serve(options: &Options) -> Result<bool, String> {
         let path = request.target.split('?').next().unwrap_or("/").to_string();
         if path == "/apps" || path.starts_with("/apps/") {
             let reply = apps.answer(options, &request.method, &request.target, &request.content_type, &request.body);
+            respond_page(&mut stream, &reply);
+            continue;
+        }
+        if let Some(id) = path.strip_prefix("/data/") {
+            let reply = apps.push(options, request.method == "POST", id, request.key.as_deref(), &request.body);
             respond_page(&mut stream, &reply);
             continue;
         }
