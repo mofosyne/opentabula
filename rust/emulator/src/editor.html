@@ -55,6 +55,15 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 #status { margin-top: 10px; font-size: 14px; min-height: 1.4em; white-space: pre-wrap; }
 #status.bad { color: var(--bad); }
 #status.ok { color: var(--muted); }
+#sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#sources li { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+#sources li b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#sources li span { color: var(--muted); font-size: 12.5px; }
+#sources button { padding: 0 8px; }
+.add-source { display: flex; gap: 6px; margin-top: 8px; }
+.add-source select { flex: 1; min-width: 0; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
+#sources-box { margin-top: 18px; }
+#settings select { max-width: 100%; }
 #settings { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); max-width: 800px; }
 #settings h2 { margin: 0 0 10px; text-transform: none; font-size: 15px; letter-spacing: 0; color: var(--fg); }
 #settings .note { color: var(--muted); font-size: 13px; margin: 0 0 6px; }
@@ -86,6 +95,16 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
   <aside id="palette">
     <h2>Widgets</h2>
     <ul id="widgets"></ul>
+    <div id="sources-box" hidden>
+      <h2>Sources</h2>
+      <ul id="sources"></ul>
+      <div class="add-source">
+        <select id="add-source" aria-label="Source to add"></select>
+        <button id="add-source-button">Add</button>
+      </div>
+      <p class="hint">A source fetches data for widgets. Click a widget to choose which data it shows.
+        A source's own settings are in the scene file.</p>
+    </div>
     <p class="hint">Drag a widget onto the grid. Drag a box to move it, its corner to resize it. Click a box
       to change its settings.
       Keys: arrows move the selected box, Shift+arrows resize it, Delete removes it.</p>
@@ -104,8 +123,12 @@ const stage = document.getElementById("stage");
 const preview = document.getElementById("preview");
 const statusLine = document.getElementById("status");
 const savedLabel = document.getElementById("saved");
-let placed = [];        // { name, at: [col, row], size: [cols, rows], settings: { key: value } }
-const info = {};        // widget name -> what /widgets.json says: about, min_size, settings
+let placed = [];        // { name, at: [col, row], size: [cols, rows], settings: { key: value }, inputs: { input: id } }
+const info = {};        // widget name -> what /widgets.json says: about, min_size, settings, inputs
+const sourceInfo = {};  // source name -> about, provides, settings
+let sources = [];       // the scene's sources: { id, script, settings }
+// Data a widget input can be linked to besides a source (the device sends none).
+let builtinData = [{ id: "weather", kind: "weather/1" }, { id: "cal", kind: "calendar/1" }, { id: "room", kind: "room/1" }];
 const minSize = name => (info[name] && info[name].min_size) || [1, 1];
 let selected = -1;
 let dirty = false;
@@ -164,6 +187,79 @@ function draw() {
   });
 }
 
+const sourceNameOf = s => s.replace(/^\.\.\/sources\//, "").replace(/\.lua$/, "");
+const sourceScript = name => `../sources/${name}.lua`;
+
+// What a widget input of this kind can show: built-in data and sources of the scene.
+function targetsFor(accepts) {
+  const out = builtinData.filter(b => b.kind === accepts).map(b => ({ id: b.id, label: `${b.id} (built in)` }));
+  for (const s of sources) {
+    const meta = sourceInfo[sourceNameOf(s.script)];
+    if (meta && meta.provides === accepts) out.push({ id: s.id, label: s.id });
+  }
+  return out;
+}
+
+// A new widget shows the one data set that fits each of its inputs, if only one does.
+function autoLink(p) {
+  const w = info[p.name];
+  for (const input of (w && w.inputs) || []) {
+    const targets = targetsFor(input.accepts);
+    if (targets.length === 1) p.inputs[input.name] = targets[0].id;
+  }
+}
+
+function renderSources() {
+  const box = document.getElementById("sources-box");
+  const available = Object.keys(sourceInfo).sort();
+  box.hidden = available.length === 0 && sources.length === 0;
+  const list = document.getElementById("sources");
+  list.replaceChildren();
+  for (const src of sources) {
+    const li = document.createElement("li");
+    const name = document.createElement("b");
+    name.textContent = src.id;
+    const kind = document.createElement("span");
+    const meta = sourceInfo[sourceNameOf(src.script)];
+    kind.textContent = meta && meta.provides ? meta.provides : sourceNameOf(src.script);
+    const gone = document.createElement("button");
+    gone.textContent = "×";
+    gone.title = "Remove this source";
+    gone.setAttribute("aria-label", `Remove source ${src.id}`);
+    gone.addEventListener("click", () => removeSource(src.id));
+    li.append(name, kind, gone);
+    list.append(li);
+  }
+  const choose = document.getElementById("add-source");
+  choose.replaceChildren(...available.map(n => new Option(n, n)));
+  document.getElementById("add-source-button").disabled = available.length === 0;
+}
+
+function addSource(name) {
+  let id = name.replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "s");
+  const base = id.slice(0, 22);
+  for (let n = 2; sources.some(s => s.id === id); n++) id = base + n;
+  sources.push({ id, script: sourceScript(name), settings: {} });
+  // Widgets that now have exactly one data set to show for an input link to it.
+  for (const p of placed) {
+    const w = info[p.name];
+    for (const input of (w && w.inputs) || []) {
+      if (!(input.name in p.inputs) && targetsFor(input.accepts).length === 1) p.inputs[input.name] = targetsFor(input.accepts)[0].id;
+    }
+  }
+  renderSources();
+  renderSettings();
+  changed();
+}
+
+function removeSource(id) {
+  sources = sources.filter(s => s.id !== id);
+  for (const p of placed) for (const [input, target] of Object.entries(p.inputs)) if (target === id) delete p.inputs[input];
+  renderSources();
+  renderSettings();
+  changed();
+}
+
 // Selecting a box shows its settings; the panel is rebuilt only when the
 // selection changes, so typing in a field is not interrupted by redraws.
 function select(i) {
@@ -194,11 +290,29 @@ function renderSettings() {
     note.textContent = `Needs at least ${min[0]} × ${min[1]} cells.`;
     panel.append(note);
   }
+  for (const input of w.inputs || []) {
+    const row = document.createElement("label");
+    row.className = "setting";
+    const name = document.createElement("span");
+    name.textContent = input.label;
+    const choose = document.createElement("select");
+    choose.add(new Option("(nothing)", "", false, !p.inputs[input.name]));
+    for (const t of targetsFor(input.accepts)) choose.add(new Option(t.label, t.id, false, p.inputs[input.name] === t.id));
+    choose.addEventListener("change", () => {
+      if (choose.value) p.inputs[input.name] = choose.value;
+      else delete p.inputs[input.name];
+      changed();
+    });
+    row.append(name, choose);
+    panel.append(row);
+  }
   if (!w.settings.length) {
-    const note = document.createElement("p");
-    note.className = "note";
-    note.textContent = "This widget has no settings.";
-    panel.append(note);
+    if (!(w.inputs || []).length) {
+      const note = document.createElement("p");
+      note.className = "note";
+      note.textContent = "This widget has no settings.";
+      panel.append(note);
+    }
     return;
   }
   for (const setting of w.settings) {
@@ -267,13 +381,16 @@ function remove(i) {
 }
 
 function sceneJson() {
-  return JSON.stringify({
+  const scene = {
     widgets: placed.map(p => {
       const w = { script: script(p.name), at: p.at, size: p.size };
+      if (Object.keys(p.inputs).length) w.inputs = p.inputs;
       if (Object.keys(p.settings).length) w.settings = p.settings;
       return w;
     }),
-  });
+  };
+  if (sources.length) scene.sources = sources;
+  return JSON.stringify(scene);
 }
 
 function schedulePreview() {
@@ -364,7 +481,9 @@ function startAdd(e, name) {
     ghost(c, size, fits(c, size, -1));
   }, () => {
     if (target && fits(target.at, target.size, -1)) {
-      placed.push({ name, at: target.at, size: target.size, settings: {} });
+      const added = { name, at: target.at, size: target.size, settings: {}, inputs: {} };
+      autoLink(added);
+      placed.push(added);
       selected = placed.length - 1;
       renderSettings();
       changed();
@@ -421,9 +540,11 @@ window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); })
 async function loadScene() {
   const scene = await (await fetch("/scene.json")).json();
   placed = (scene.widgets || []).map(w => ({
-    name: nameOf(w.script), at: w.at, size: w.size, settings: w.settings || {},
+    name: nameOf(w.script), at: w.at, size: w.size, settings: w.settings || {}, inputs: w.inputs || {},
   }));
+  sources = (scene.sources || []).map(s => ({ id: s.id, script: s.script, settings: s.settings || {} }));
   selected = -1;
+  renderSources();
   renderSettings();
   dirty = false;
   savedLabel.textContent = "Saved";
@@ -449,6 +570,12 @@ async function start() {
     }
   }
   const list = document.getElementById("widgets");
+  if (widgets.builtin) builtinData = widgets.builtin;
+  for (const s of widgets.sources || []) sourceInfo[s.name] = s;
+  document.getElementById("add-source-button").addEventListener("click", () => {
+    const name = document.getElementById("add-source").value;
+    if (name) addSource(name);
+  });
   for (const w of widgets.widgets) {
     info[w.name] = w;
     const li = document.createElement("li");

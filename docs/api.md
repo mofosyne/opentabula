@@ -44,7 +44,7 @@ A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colour
 | `polygon({x1,y1, x2,y2, ...} [, {color=}])` | Filled polygon, 3 to 32 points. |
 | `text(x, y, value [, {font=, align=, max_w=, color=}])` | Text with y at the top of the line. align is left, center or right about x. max_w cuts with an ellipsis. Returns the width drawn. |
 | `text_width(str [, font])` | Width of the text in pixels. |
-| `slot(name)` | Data from a connector, or nil when there is none. |
+| `slot(name)` | Data from a built-in connector, or the data set linked to this widget's input of that name (without a source's private values); nil when there is none. |
 | `print(...)` | Write to the device log. |
 | `ctx.time([format])` | Local time with strftime codes aAbBdeHIjmMpSyY%. Default "%H:%M". nil if the clock is not set. |
 | `ctx.battery()` | Returns percent, volts. nil if unknown. |

@@ -63,21 +63,47 @@ any size.
 ## Sources (preview)
 
 A source fetches data for widgets: `sources/NAME.lua` defines `fetch(ctx)`, with
-`NAME.json` beside it for its `hosts` (the only addresses it may contact) and
-settings. It has no drawing and no slots; it has `data` (its own data set) and
-`http.get`, and a run that fails changes nothing. This is the first step of
-[Phase 4](../docs/plan.md): sources run in the emulator and its tests, not yet
-in scenes or on the device. See [../docs/api.md](../docs/api.md#fetch-runs) and
-`sources/inventory.lua`:
+`NAME.json` beside it for the kind of data it fills (`provides`), its `hosts` (the
+only addresses it may contact) and settings. It has no drawing and no slots; it
+has `data` (its own data set) and `http.get`, and a run that fails changes
+nothing. See [../docs/api.md](../docs/api.md#fetch-runs) and `sources/inventory.lua`.
 
-```bash
-rust/emulator/target/release/opentabula-emu fetch layouts/sources/inventory.lua \
-  --http https://inventory.example.com/stock.json=tests/fixtures/stock.json --data /tmp/inventory.json
+A scene lists its sources, and links each data input of a widget to one:
+
+```json
+{ "sources": [ { "id": "inventory", "script": "../sources/inventory.lua", "settings": { "low_at": 3 } } ],
+  "widgets": [
+    { "script": "../widgets/stock.lua", "at": [0, 1], "size": [2, 3], "inputs": { "stock": "inventory" } } ] }
 ```
 
-`--http URL=FILE` answers a request from a file (`URL=503:FILE` for a status); any
-other request fails, since the emulator never uses the network. `--data FILE` is
-the data set, read first and written back after a successful run.
+The widget declares the input in its manifest, with the kind of data it accepts
+(`"inputs": [{ "name": "stock", "label": "Stock list", "accepts": "inventory/1" }]`),
+and reads it with `slot("stock")`: the data set of the source linked, without the
+values whose names start with `_`, or nil if there is no data yet. An input may
+also be linked to built-in data (`weather`, `cal`, `room`); a widget without
+declared inputs keeps reading the built-in slots by name, as before. A link must
+match kinds: the widget's `accepts` against the source's `provides`.
+
+Try it, with the network replaced by files (the emulator never uses the network):
+
+```bash
+E=rust/emulator/target/release/opentabula-emu
+$E fetch layouts/preview/inventory.json --data-dir /tmp/data \
+  --http https://inventory.example.com/stock.json=tests/fixtures/stock.json   # runs every source
+$E render layouts/preview/inventory.json --data-dir /tmp/data -o /tmp/inventory.png
+$E edit layouts/preview/inventory.json --data-dir /tmp/data   # add and remove sources, link inputs
+```
+
+`--data-dir DIR` holds one `ID.json` data set per source (default
+`tests/fixtures/data`, made up); a source with no file has no data yet.
+`--http URL=FILE` answers a request from a file (`URL=503:FILE` for a status).
+`fetch SOURCE.lua --data FILE` runs a single source on one data set.
+
+The scenes that need sources are in `preview/`, not `scenes/`: the device does not
+run sources yet, so it only embeds the scenes in `scenes/`, and a scene linked to
+a source would show "no data" there. The editor keeps a scene's sources when it
+saves, lets you add and remove them and link each widget's data; a source's own
+settings are edited in the scene file.
 
 ## Weather data
 

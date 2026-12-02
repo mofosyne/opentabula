@@ -13,14 +13,19 @@
 //! ```
 //!
 //! A source (a widget's `fetch`) also lists the hosts it may contact, exact lower
-//! case names: `"hosts": ["api.example.com"]`. Numbers are whole. Shared by the
-//! emulator and the firmware.
+//! case names: `"hosts": ["api.example.com"]`, and the kind of data it fills:
+//! `"provides": "inventory/1"`. A widget lists the data sets it draws, each with
+//! the kind it accepts: `"inputs": [{ "name": "stock", "label": "Stock list",
+//! "accepts": "inventory/1" }]`; the scene links each input to a source, and the
+//! widget reads it with `slot("stock")`. Numbers are whole. Shared by the emulator
+//! and the firmware.
 
 use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
 
 const MAX_SETTINGS: usize = 8;
 const MAX_HOSTS: usize = 8;
+const MAX_INPUTS: usize = 4;
 const MAX_OPTIONS: usize = 12;
 const MAX_KEY: usize = 24;
 const MAX_LABEL: usize = 40;
@@ -43,6 +48,15 @@ pub struct Setting {
     pub kind: Kind,
 }
 
+/// A data set a widget draws; the scene links it to a source.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Input {
+    pub name: String,
+    pub label: String,
+    /// The kind of data it accepts, such as `inventory/1`.
+    pub accepts: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
     /// Columns and rows of the smallest box the widget draws in.
@@ -50,12 +64,28 @@ pub struct Manifest {
     pub settings: Vec<Setting>,
     /// Hosts a fetch run may contact (exact, lower case); none by default.
     pub hosts: Vec<String>,
+    /// For a source: the kind of data it fills.
+    pub provides: Option<String>,
+    /// For a widget: the data sets it draws.
+    pub inputs: Vec<Input>,
 }
 
 impl Default for Manifest {
     fn default() -> Self {
-        Manifest { min_size: (1, 1), settings: Vec::new(), hosts: Vec::new() }
+        Manifest { min_size: (1, 1), settings: Vec::new(), hosts: Vec::new(), provides: None, inputs: Vec::new() }
     }
+}
+
+/// A kind of data: a name and a version, such as `inventory/1` or `feed-items/2`.
+pub fn valid_kind(kind: &str) -> bool {
+    let Some((name, version)) = kind.split_once('/') else { return false };
+    !name.is_empty()
+        && name.len() <= 24
+        && name.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !version.is_empty()
+        && version.len() <= 3
+        && version.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// A host name a source may be approved for: letters, digits, dots and hyphens in
@@ -216,6 +246,31 @@ impl Manifest {
             };
             manifest.min_size = (columns as usize, rows as usize);
         }
+        if let Some(kind) = value.get("provides") {
+            match kind.as_str() {
+                Some(k) if valid_kind(k) => manifest.provides = Some(k.to_string()),
+                _ => return Err("\"provides\" is a kind of data such as inventory/1".into()),
+            }
+        }
+        if let Some(list) = value.get("inputs") {
+            let items = list.items();
+            if !matches!(list, Value::List(_)) || items.len() > MAX_INPUTS {
+                return Err(format!("\"inputs\" is a list of at most {MAX_INPUTS}"));
+            }
+            for item in items {
+                let text = |name: &str| item.get(name).and_then(Value::as_str);
+                let name =
+                    text("name").filter(|n| valid_key(n)).ok_or("an input needs a \"name\" of a-z, 0-9 and _")?;
+                let label = text("label").filter(|l| !l.is_empty() && plain(l, MAX_LABEL));
+                let label = label.ok_or(format!("{name}: the label is 1 to {MAX_LABEL} plain characters"))?;
+                let accepts = text("accepts").filter(|k| valid_kind(k));
+                let accepts = accepts.ok_or(format!("{name}: \"accepts\" is a kind of data such as inventory/1"))?;
+                if manifest.inputs.iter().any(|i| i.name == name) {
+                    return Err(format!("{name}: listed twice"));
+                }
+                manifest.inputs.push(Input { name: name.into(), label: label.into(), accepts: accepts.into() });
+            }
+        }
         if let Some(list) = value.get("hosts") {
             let items = list.items();
             if !matches!(list, Value::List(_)) || items.len() > MAX_HOSTS {
@@ -289,6 +344,18 @@ impl Manifest {
     /// The settings as the editor reads them: a list of controls.
     pub fn describe(&self) -> Vec<Value> {
         self.settings.iter().map(Setting::describe).collect()
+    }
+
+    /// The inputs as the editor reads them.
+    pub fn describe_inputs(&self) -> Vec<Value> {
+        self.inputs
+            .iter()
+            .map(|i| {
+                let mut item = Value::map();
+                item.set("name", i.name.as_str()).set("label", i.label.as_str()).set("accepts", i.accepts.as_str());
+                item
+            })
+            .collect()
     }
 }
 
@@ -379,6 +446,38 @@ mod tests {
         }
         let nine: Vec<String> = (0..9).map(|i| format!(r#""h{i}.example.com""#)).collect();
         assert!(Manifest::parse(&format!(r#"{{"hosts":[{}]}}"#, nine.join(","))).is_err());
+    }
+
+    #[test]
+    fn reads_kinds_and_inputs() {
+        let m = Manifest::parse(
+            r#"{"provides":"inventory/1","inputs":[{"name":"stock","label":"Stock list","accepts":"inventory/1"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(m.provides.as_deref(), Some("inventory/1"));
+        assert_eq!(m.inputs[0].accepts, "inventory/1");
+        assert_eq!(m.describe_inputs()[0].get("name").and_then(Value::as_str), Some("stock"));
+        for ok in ["inventory/1", "feed-items/12", "a/0"] {
+            assert!(valid_kind(ok), "{ok}");
+        }
+        for bad in ["inventory", "/1", "Inventory/1", "1a/1", "a/", "a/x", "a/1234", "a b/1", "a/1/2", ""] {
+            assert!(!valid_kind(bad), "{bad}");
+        }
+        for bad in [
+            r#"{"provides":"inventory"}"#,
+            r#"{"provides":5}"#,
+            r#"{"inputs":"x"}"#,
+            r#"{"inputs":[{"label":"L","accepts":"a/1"}]}"#,
+            r#"{"inputs":[{"name":"Bad","label":"L","accepts":"a/1"}]}"#,
+            r#"{"inputs":[{"name":"a","accepts":"a/1"}]}"#,
+            r#"{"inputs":[{"name":"a","label":"L"}]}"#,
+            r#"{"inputs":[{"name":"a","label":"L","accepts":"nope"}]}"#,
+            r#"{"inputs":[{"name":"a","label":"L","accepts":"a/1"},{"name":"a","label":"M","accepts":"b/1"}]}"#,
+        ] {
+            assert!(Manifest::parse(bad).is_err(), "{bad}");
+        }
+        let five: Vec<String> = (0..5).map(|i| format!(r#"{{"name":"i{i}","label":"L","accepts":"a/1"}}"#)).collect();
+        assert!(Manifest::parse(&format!(r#"{{"inputs":[{}]}}"#, five.join(","))).is_err());
     }
 
     #[test]

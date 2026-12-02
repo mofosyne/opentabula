@@ -732,10 +732,20 @@ or port, 4 requests, 512 KB a response), no drawing and no slots, 20 s.
 replaced by files; `layouts/sources/inventory.lua` is an example. The manifest of
 a source is `NAME.json` beside it, with `hosts` and `settings`.
 
-Not yet: `blit` and `redraw_at`, chunked loading, sources in scenes and widgets
-reading their data sets (linking), the device's side of fetch runs (its HTTPS
-client, due times, kept data in flash), pushes, packages and approval, shared
-values.
+Sources in scenes, 2026-12-02, in the emulator (and the scene code the firmware
+shares, which draws widgets linked to built-in data only): a scene lists
+`sources` (`id`, `script`, `settings`) and links each widget `inputs` entry to a
+source id or to built-in data; `slot(input)` reads the data set (without `_`
+values) or nil. The manifests carry `provides` (source) and `inputs` with the kind
+each accepts (widget); a link must match kinds, and the emulator and the editor
+refuse a scene that does not. `layouts/preview/inventory.json` is an example
+(`layouts/sources/inventory.lua` and `layouts/widgets/stock.lua`); data sets live
+in `--data-dir`, and `fetch SCENE.json` refreshes them all.
+
+Not yet: `blit` and `redraw_at`, chunked loading, the device's side of sources
+(running fetch runs on a schedule with its HTTPS client, due times and batching,
+data sets kept in flash, the settings of a source in the editor), pushes,
+packages and approval, shared values.
 
 The emulator's scene file is a simpler stand-in, a list of scripts placed on the
 grid (see [../layouts/README.md](../layouts/README.md)). It becomes the format

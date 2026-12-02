@@ -21,7 +21,7 @@ echo "== Rust Lua host (compared pixel for pixel with the C++ drawing)"
 echo "== Emulator"
 (cd rust/emulator && cargo build -q --release && cargo test -q && cargo clippy -q --all-targets -- -D warnings)
 emu=rust/emulator/target/release/opentabula-emu
-for layout in firmware/scripts/*.lua layouts/widgets/*.lua layouts/scenes/*.json; do
+for layout in firmware/scripts/*.lua layouts/widgets/*.lua layouts/scenes/*.json layouts/preview/*.json; do
   echo "-- $layout"
   "$emu" check "$layout"
 done

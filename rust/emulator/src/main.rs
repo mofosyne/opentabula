@@ -25,6 +25,8 @@
 //!   --set KEY=VALUE  a setting for the widget or source being run (repeatable); its
 //!                    manifest, NAME.json beside NAME.lua, says which exist
 //!   --data FILE      fetch: the source's data set (JSON), read first, written back on success
+//!   --data-dir DIR   scenes: where each source's data set is, DIR/ID.json (default:
+//!                    tests/fixtures/data, all made up); `fetch SCENE.json` writes there
 //!   --http URL=FILE  fetch: answer a GET for URL with the file (URL=404:FILE for a status)
 //!   --allow HOST     fetch: also let the source contact HOST
 
@@ -50,6 +52,7 @@ use opentabula_script::{api_markdown, run_widget, scene, Context, Limits, Outcom
 
 const DEFAULT_WEATHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/open-meteo.json");
 const DEFAULT_CALENDAR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/calendar.ics");
+const DEFAULT_DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/data");
 const DEFAULT_LIB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/lib");
 /// Saturday 28 November 2026, 09:00, the time the fixture tests use.
 const DEFAULT_TIME: i64 = 1_795_856_400;
@@ -72,6 +75,8 @@ struct Options {
     set: Vec<(String, String)>,
     /// `fetch`: the data set file, `--http` fixtures and extra `--allow` hosts.
     data: Option<PathBuf>,
+    /// `--data-dir`: the data sets of a scene's sources, one `ID.json` each.
+    data_dir: Option<PathBuf>,
     http: Vec<String>,
     allow: Vec<String>,
 }
@@ -130,6 +135,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         lib: PathBuf::from(DEFAULT_LIB),
         set: Vec::new(),
         data: None,
+        data_dir: None,
         http: Vec::new(),
         allow: Vec::new(),
     };
@@ -153,6 +159,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--settings" => options.settings = true,
             "--lib" => options.lib = value()?.into(),
             "--data" => options.data = Some(value()?.into()),
+            "--data-dir" => options.data_dir = Some(value()?.into()),
             "--http" => options.http.push(value()?),
             "--allow" => options.allow.push(value()?),
             "--set" => {
@@ -313,14 +320,44 @@ fn draw_scene_value(
     }
     let source = |script: &str| std::fs::read_to_string(base.join(script)).ok();
     let manifests = |script: &str| std::fs::read_to_string(base.join(script).with_extension("json")).ok();
-    // Strict here: a typo in a setting, or a box smaller than the widget allows, is an error.
-    let placed = scene::validate(&scene::parse(scene)?, &manifests)?;
+    // Strict here: a typo in a setting, a box smaller than the widget allows, or an input
+    // linked to the wrong kind of data is an error.
+    let (sources, placed) = scene::validate_scene(&scene::parse_sources(scene)?, &scene::parse(scene)?, &manifests)?;
+    let data = load_data_sets(&sources, &options.data_dir())?;
     let mut frame = vec![0xFF; FRAME_BYTES];
     // The host has already checked the name: it cannot leave the folder.
     let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
     let context = context(options, 800, 480);
-    let outcome = scene::draw(&placed, &mut frame, slots, context, Limits::default(), &source, &manifests, Some(&find));
+    let outcome =
+        scene::draw(&placed, &mut frame, slots, &data, context, Limits::default(), &source, &manifests, Some(&find));
     Ok((frame, outcome))
+}
+
+impl Options {
+    /// Where the data sets of a scene's sources are read from.
+    fn data_dir(&self) -> PathBuf {
+        self.data_dir.clone().unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR))
+    }
+}
+
+/// The data sets of the scene's sources: `DIR/ID.json` each. A source with no file
+/// has no data yet, and its widgets read nil.
+fn load_data_sets(sources: &[scene::SourceSpec], dir: &Path) -> Result<Value, String> {
+    let mut data = Value::map();
+    for source in sources {
+        let path = dir.join(format!("{}.json", source.id));
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match from_json(&text) {
+                Some(set @ Value::Map(_)) => {
+                    data.set(&source.id, set);
+                }
+                _ => return Err(format!("{}: not a JSON object", path.display())),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        }
+    }
+    Ok(data)
 }
 
 fn report(outcome: &Outcome) {

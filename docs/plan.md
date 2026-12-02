@@ -131,9 +131,12 @@ the weather). Left: widgets on the device (phase 5), then your own calendar.
 Started 2026-12-02 on the PC, in the Rust host and the emulator: fetch runs
 (`fetch(ctx)` with `data/1` and `http/1`, hosts from the manifest, the network
 replaced by files for tests), `opentabula-emu fetch`, an example source
-(`layouts/sources/inventory.lua`). Next: sources in scenes with widgets reading
-their data sets, then the device (its HTTPS client, kept data in flash, due
-times), then packages by URL and hash with approval.
+(`layouts/sources/inventory.lua`). Sources in scenes, 2026-12-02: a scene lists
+sources and links widget inputs to them or to built-in data (kinds must match),
+`slot(input)` reads the data set, the editor adds and removes sources and links
+data (`layouts/preview/inventory.json`, the `stock` widget). Next: the device
+(running fetch runs with its HTTPS client, kept data in flash, due times and
+batching), then packages by URL and hash with approval.
 
 Package list with URL and SHA-256, approval by holding the top button, settings
 forms drawn by the host, fetch runs with `http`, `publish`, `results`, waking and

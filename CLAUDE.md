@@ -44,6 +44,8 @@ $E serve layouts/scenes/example.json --port 8080   # the device's web API, redra
 $E edit layouts/scenes/example.json --port 8080    # scene editor in the browser: place, resize, save
 $E fetch layouts/sources/inventory.lua --http https://inventory.example.com/stock.json=tests/fixtures/stock.json
                                                    # a source's fetch(ctx); the network is files
+$E render layouts/preview/inventory.json -o /tmp/p.png   # a scene with sources; data sets in
+                                                   # --data-dir (default tests/fixtures/data)
 $E api > docs/api.md                               # regenerate the API reference
 ```
 

@@ -738,7 +738,11 @@ pub fn api_markdown() -> String {
              ellipsis. Returns the width drawn.",
         ),
         ("text_width(str [, font])", "Width of the text in pixels."),
-        ("slot(name)", "Data from a connector, or nil when there is none."),
+        (
+            "slot(name)",
+            "Data from a built-in connector, or the data set linked to this widget's input of that name (without \
+             a source's private values); nil when there is none.",
+        ),
         ("print(...)", "Write to the device log."),
         (
             "ctx.time([format])",

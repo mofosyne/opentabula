@@ -1,0 +1,12 @@
+{
+  "sources": [
+    { "id": "inventory", "script": "../sources/inventory.lua" }
+  ],
+  "widgets": [
+    { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+    { "script": "../widgets/stock.lua", "at": [0, 1], "size": [2, 3], "inputs": { "stock": "inventory" } },
+    { "script": "../widgets/days.lua", "at": [2, 0], "size": [2, 2] },
+    { "script": "../widgets/stock.lua", "at": [2, 2], "size": [2, 1], "inputs": { "stock": "inventory" }, "settings": { "only_low": true } },
+    { "script": "../widgets/agenda.lua", "at": [2, 3], "size": [2, 1] }
+  ]
+}

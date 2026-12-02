@@ -199,7 +199,8 @@ pub fn render_main(frame: &mut [u8], slots: &Value, context: Context, placed: &[
 /// Draws a scene of built-in widgets.
 pub fn draw_scene(placed: &[Placed], frame: &mut [u8], slots: &Value, context: Context) -> opentabula_script::Outcome {
     let library = |name: &str| builtin::library(name);
-    scene::draw(placed, frame, slots, context, Limits::default(), &builtin::widget, &builtin::manifest, Some(&library))
+    // The device has no sources yet: widgets linked to built-in data read that, others read nil.
+    scene::draw(placed, frame, slots, &Value::map(), context, Limits::default(), &builtin::widget, &builtin::manifest, Some(&library))
 }
 
 /// Checks a scene: inside the grid, no overlap, built-in widgets only, each at
