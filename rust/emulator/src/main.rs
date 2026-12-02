@@ -9,6 +9,7 @@
 //!   opentabula-emu simulate SCENE.json [--hours 24] [--down A-B]... [--http URL=FILE]...
 //!                                    run the scene's sources on a fake clock, as the device would
 //!   opentabula-emu edit SCENE.json [--port 8080] [options]   scene editor in the browser
+//!   opentabula-emu package build DIR [-o FILE.zip]   make a package; package check FILE.zip reads one
 //!   opentabula-emu api               the API reference, as in docs/api.md
 //!
 //! Options:
@@ -39,6 +40,7 @@
 mod apps;
 mod editor;
 mod fetch;
+mod package;
 mod simulate;
 
 use std::io::{BufRead, BufReader, Write};
@@ -646,6 +648,16 @@ fn main() -> ExitCode {
     if command == "api" {
         print!("{}", api_document(&api_markdown()));
         return ExitCode::SUCCESS;
+    }
+    if command == "package" {
+        return match package::run(rest) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
     }
     let options = match parse_args(rest) {
         Ok(o) => o,

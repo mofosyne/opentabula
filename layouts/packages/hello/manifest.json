@@ -1,0 +1,14 @@
+{
+  "kind": "widget",
+  "id": "hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "widget": {
+    "entry": "draw.lua",
+    "sizes": [[1, 1], [2, 1]],
+    "requires": ["core/1", "draw/1"],
+    "settings": [
+      { "key": "greeting", "label": "Greeting", "type": "text", "max_len": 24, "default": "Hello" }
+    ]
+  }
+}

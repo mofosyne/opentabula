@@ -4,7 +4,9 @@
 //! frame. It calls back into the `ot_*` functions here, which never raise.
 
 pub mod fetch;
+pub mod library;
 pub mod manifest;
+pub mod package;
 pub mod pages;
 pub mod scene;
 

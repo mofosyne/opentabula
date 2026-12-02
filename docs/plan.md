@@ -139,7 +139,10 @@ data (`layouts/preview/inventory.json`, the `stock` widget). The schedule,
 due times, batching, retries, write only on change) and `opentabula-emu simulate`
 runs a scene's sources through it on a fake clock. Next: the firmware calls it with
 its real clock, HTTPS client and flash (`keep.rs`), then packages by URL and hash
-with approval.
+with approval. Packages on the PC, 2026-12-02: SHA-256, a strict stored-ZIP reader and
+writer, the package manifest check, the library with its approval rules, and
+`opentabula-emu package build|check`. Left: download by URL, storage, running a package's
+Lua from the library, and the approval screen on the device.
 
 Package list with URL and SHA-256, approval by holding the top button, settings
 forms drawn by the host, fetch runs with `http`, `publish`, `results`, waking and

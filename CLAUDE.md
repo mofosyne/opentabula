@@ -48,6 +48,8 @@ $E render layouts/preview/inventory.json -o /tmp/p.png   # a scene with sources;
                                                    # --data-dir (default tests/fixtures/data)
 $E simulate layouts/preview/office.json --hours 12 --down 3-8 --http https://inventory.example.com/stock.json=tests/fixtures/stock.json --http https://news.example.com/feed.xml=tests/fixtures/feeds/rss.xml
                                                    # the sources on a fake clock, with an outage
+$E package build layouts/packages/hello -o /tmp/hello.zip   # a package: stored ZIP, named by its SHA-256
+$E package check /tmp/hello.zip                    # what approving it would allow; refused if unsafe
 $E api > docs/api.md                               # regenerate the API reference
 ```
 

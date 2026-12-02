@@ -145,6 +145,26 @@ files and any static files. A package with a source and a widget:
   it.
 - Only source is accepted; Lua bytecode is refused.
 
+### As built on the PC
+
+Not on the device yet, and not tried on hardware. `rust/core` has `sha256` (checked
+against the published vectors, streaming) and `zip` (a reader that accepts only stored
+files and refuses compression, encryption, ZIP64, comments, split archives, unsafe or
+repeated names, overlapping files, bad checksums; at most 32 files, 128 KB each, 512 KB
+together; and a writer that makes the same bytes for the same files). `rust/script` has
+`package` (reads and checks `manifest.json` and the Lua files; unknown keys are refused;
+compiled Lua is refused; the source and widget halves go through the existing manifest
+reader; `permissions()` gives the lines for the approval screen) and `library` (the list
+of packages and approvals: a new hash cannot run until approved with the button held,
+an update needs a new approval, unloading keeps the approval, and `open` runs a package
+only when the stored bytes hash to the approved value). Differences from the sketch:
+a `site` setting needs a `default` (empty is fine), `pages` names the Lua file for the
+page app, and a source's `requires` must list `data/1` when it fetches or serves pages
+and `http/1` when it has hosts. `opentabula-emu package build DIR` and `package check
+FILE` try it (sample: `layouts/packages/hello`). Left: downloading by URL, storage,
+running a package's Lua from the library, the approval screen, libraries loaded by
+`uses`.
+
 ## Library and loading
 
 The device keeps a list of packages:
