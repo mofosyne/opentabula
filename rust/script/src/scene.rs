@@ -459,7 +459,9 @@ pub fn draw(
     for p in placed {
         let (box_w, box_h) = (p.size.0 * CELL_W, p.size.1 * CELL_H);
         own.fill(0xFF);
-        let name = p.script.rsplit('/').next().unwrap_or(&p.script).to_string();
+        // A package's widget is named by its package: "hello", not "widget".
+        let package = package_script(&p.script).map(|(id, _)| id.to_string());
+        let name = package.clone().unwrap_or_else(|| p.script.rsplit('/').next().unwrap_or(&p.script).to_string());
         let outcome = match source(&p.script) {
             Some(lua) => {
                 let context = Context { width: box_w as i32, height: box_h as i32, ..context };
@@ -470,7 +472,10 @@ pub fn draw(
                 let own_slots = slots_for(p, slots, data);
                 run_widget(&lua, &name, &mut own, &own_slots, &settings, context, limits, libraries)
             }
-            None => Outcome { error: "no such widget".into(), ..Default::default() },
+            None => Outcome {
+                error: if package.is_some() { "package not on this device" } else { "no such widget" }.into(),
+                ..Default::default()
+            },
         };
         if !outcome.ok {
             own.fill(0xFF);
@@ -910,5 +915,40 @@ mod tests {
         let long = format!(r#","settings":{{"greeting":"{}"}}"#, "x".repeat(25));
         assert!(validate(&parse(&scene("[1,1]", &long)).unwrap(), &manifests).is_err());
         assert!(validate(&parse(&scene("[1,1]", r#","settings":{"nope":1}"#)).unwrap(), &manifests).is_err());
+    }
+
+    #[test]
+    fn a_widget_that_is_not_there_says_so_in_its_own_box_and_the_rest_draw() {
+        let scene = from_json(
+            r#"{"widgets":[
+            {"script":"package:hello/widget","at":[0,0],"size":[1,1]},
+            {"script":"../widgets/nope.lua","at":[1,0],"size":[1,1]},
+            {"script":"../widgets/ok.lua","at":[2,0],"size":[1,1]}]}"#,
+        )
+        .unwrap();
+        let placed = parse(&scene).unwrap();
+        let mut frame = vec![0u8; FRAME_BYTES];
+        let source =
+            |script: &str| (script == "../widgets/ok.lua").then(|| "function render() clear(1) end".to_string());
+        let none = |_: &str| None;
+        let outcome = draw(
+            &placed,
+            &mut frame,
+            &Value::map(),
+            &Value::map(),
+            Context::default(),
+            Limits::default(),
+            &source,
+            &none,
+            None,
+        );
+        assert!(!outcome.ok);
+        assert!(outcome.error.contains("hello: package not on this device"), "{}", outcome.error);
+        assert!(outcome.error.contains("nope.lua: no such widget"), "{}", outcome.error);
+        // The third box was drawn white by its own widget; the first two hold an error frame.
+        let white = |col: usize| {
+            (0..CELL_H).all(|y| frame[y * 100 + col * 25..y * 100 + col * 25 + 25].iter().all(|&b| b == 0xFF))
+        };
+        assert!(!white(0) && !white(1) && white(2));
     }
 }

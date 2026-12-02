@@ -103,6 +103,19 @@ one until this one matches it.
 - QR codes: drawn in the emulator (`opentabula-emu render ... --settings`) and
   decoded there with OpenCV. Not yet scanned from the panel with a phone.
 
+- Packages (phase 4): added by address from the console (`package add URL`,
+  `package update ID`, `package remove ID`, `package`) or the web route with the
+  code. The panel shows what a package asks for and nothing is kept until the
+  top button is held. Kept in the `packages` partition (16 raw slots, 400 KB
+  each, header written last), checked against its approved hash at every start,
+  usable in scenes as `package:ID/widget` and `package:ID/source`.
+  Tried: the sample (`site/packages/hello.zip`): downloaded, approval screen,
+  held top button, kept, came back after a restart with the hash checked,
+  `pkg:hello` in the editor's list, drawn in a scene (a lapsed first question
+  stored nothing); `update` with nothing newer refused; `remove` left the
+  scene's box with an error and the other widgets drawing. A download that gave
+  HTTP 404 stored nothing.
+
 **Not yet:**
 - Deep sleep.
 - Turning server mode and page apps on (phase 6b).

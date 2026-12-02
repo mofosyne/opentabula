@@ -145,9 +145,10 @@ files and any static files. A package with a source and a widget:
   it.
 - Only source is accepted; Lua bytecode is refused.
 
-### As built on the PC
+### As built
 
-Not on the device yet, and not tried on hardware. `rust/core` has `sha256` (checked
+On the PC (`rust/core`, `rust/script`, the emulator) and, since 2026-12-03, on the
+device (see below). `rust/core` has `sha256` (checked
 against the published vectors, streaming) and `zip` (a reader that accepts only stored
 files and refuses compression, encryption, ZIP64, comments, split archives, unsafe or
 repeated names, overlapping files, bad checksums; at most 32 files, 128 KB each, 512 KB
@@ -161,9 +162,30 @@ only when the stored bytes hash to the approved value). Differences from the ske
 a `site` setting needs a `default` (empty is fine), `pages` names the Lua file for the
 page app, and a source's `requires` must list `data/1` when it fetches or serves pages
 and `http/1` when it has hosts. `opentabula-emu package build DIR` and `package check
-FILE` try it (sample: `layouts/packages/hello`). Left: downloading by URL, storage,
-running a package's Lua from the library, the approval screen, libraries loaded by
-`uses`.
+FILE` try it (sample: `layouts/packages/hello`).
+
+**On the device** (tried on the board with the sample at
+`https://mofosyne.github.io/opentabula/packages/hello.zip`): `package add URL`
+on the console, or `POST /settings/package` with the code and fields `action`
+(`add`, `update`, `remove`), `url` and `id`; `GET /packages.json` lists them (the
+host, never the address). The download is only shown: the panel gives name,
+version, where it came from, the start of the hash and `permissions()`, and the
+file is kept, the approval recorded and the package made usable only when the
+top button is held (any other button says no; a question left alone for 10
+minutes lapses). Files go in the `packages` partition in 16 raw slots of up to
+400 KB, header last; the library is kept in the data store; at start each
+approved file is read back and checked against its approved hash
+(`Library::open`). A scene names a package's halves `package:ID/widget` and
+`package:ID/source`; the editor shows them as `pkg:ID`. A package that `uses` a
+library that is not installed (same major version) shows that in its box
+instead of running; a library package is reached with `require("name")`, `_` in
+the name standing for `-` in the id, after the built-in libraries. Differences
+from the sketch: the host does not yet limit `require` to what a package's
+`uses` lists (it checks that those are installed); a package's `hosts` count as
+approved with the package, and its `site` settings ask for approval like any
+source's. Removing a package leaves scenes that use it with an error in the
+widget's box. Not yet: unload and load, updating several at once, packages
+reading data of other devices, page apps and pushes on the device.
 
 ## Library and loading
 

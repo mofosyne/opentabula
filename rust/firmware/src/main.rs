@@ -821,11 +821,16 @@ impl Device {
         }
     }
 
-    fn cancel_approval(&mut self) {
-        if self.approval.take().is_some() {
-            println!("scene: not allowed, unchanged");
-            self.show();
+    /// Drops the question without allowing it; `why` is for the status.
+    fn cancel_approval(&mut self, why: &str) {
+        let Some(approval) = self.approval.take() else { return };
+        match approval.question {
+            Question::Hosts { .. } => println!("scene: not allowed ({why}), unchanged"),
+            Question::Package { package, .. } => {
+                self.package_note(format!("{} {} not kept: {why}", package.name, package.version));
+            }
         }
+        self.show();
     }
 
     fn draw_approval_page(&mut self) {
@@ -1335,7 +1340,7 @@ impl Device {
                     if rest == "approve" {
                         self.approve()
                     } else {
-                        self.cancel_approval()
+                        self.cancel_approval("denied on the console")
                     }
                 } else if rest.starts_with('{') {
                     self.set_scene(rest); // a whole scene as JSON, on one line
@@ -1565,7 +1570,7 @@ fn main() {
         let down = [top.is_low(), middle.is_low(), bottom.is_low()];
         let events: Vec<_> = (0..3).map(|i| presses[i].sample(down[i], now_ms)).collect();
         if device.approval.as_ref().is_some_and(|a| a.since.elapsed() >= APPROVAL_LAPSES) {
-            device.cancel_approval();
+            device.cancel_approval("nobody held the top button within 10 minutes");
         }
         // While a new address waits to be allowed, the buttons answer only that.
         match (events[0], events[1], events[2]) {
@@ -1573,7 +1578,7 @@ fn main() {
             (_, Some(PressEvent::Short), _) | (_, _, Some(PressEvent::Short)) | (Some(PressEvent::Short), _, _)
                 if device.approval.is_some() =>
             {
-                device.cancel_approval()
+                device.cancel_approval("another button was pressed")
             }
             (_, Some(PressEvent::Hold), _) => device.open_access_point(),
             (_, Some(PressEvent::Short), _) => {

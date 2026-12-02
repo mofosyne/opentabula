@@ -145,8 +145,13 @@ address from a `site` setting waits for the top button to be held (approved host
 are remembered; console: `hosts`, `hosts forget`). Next: packages by URL and hash
 with approval. Packages on the PC, 2026-12-02: SHA-256, a strict stored-ZIP reader and
 writer, the package manifest check, the library with its approval rules, and
-`opentabula-emu package build|check`. Left: download by URL, storage, running a package's
-Lua from the library, and the approval screen for packages on the device.
+`opentabula-emu package build|check`. On the board since 2026-12-03: `package add URL` (or
+the web route, with the code) downloads, shows what the package asks for and keeps it only
+when the top button is held; packages are stored in raw slots of the `packages` partition,
+checked against their approved hash at every start, named in scenes as
+`package:ID/widget|source`, listed in the editor, updated (new hash, new approval) and
+removed; a sample at `site/packages/hello.zip`. Left: unload/load, limiting `require` to
+`uses`, signing, and page apps on the device (phase 6b).
 
 Package list with URL and SHA-256, approval by holding the top button, settings
 forms drawn by the host, fetch runs with `http`, `publish`, `results`, waking and
