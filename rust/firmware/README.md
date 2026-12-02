@@ -66,7 +66,11 @@ one until this one matches it.
 **Tried on the board:**
 - Sources: a scene with the feed source waited for the top button, applied,
   asked github.com for a feed and got HTTP 404 (a private repository): reported
-  as such, nothing stored, retried later. A fetch that succeeds: see below.
+  as such, nothing stored, retried later. Then the sample feed on the project's
+  site (`site/feeds/sample.xml`): approved with the top button, fetched in about
+  1 s over HTTPS, headlines and latest item drawn; after a restart the kept feed
+  was drawn with no new request; a forced second fetch got HTTP 304 (the feed
+  source sends the ETag) in 0.8 s, with nothing downloaded or redrawn.
 - Console `status`, `settings`, `ap`.
 - Closing the access point, and rejoining afterwards.
 - The web page, status and API.

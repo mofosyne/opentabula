@@ -245,6 +245,7 @@ pub fn http_get(
             url = next;
             continue;
         }
+        log::info!("http: status {status}");
         let mut reply_headers = Vec::new();
         for name in ["etag", "last-modified", "content-type", "retry-after"] {
             if let Some(value) = http.header(name) {

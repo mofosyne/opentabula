@@ -1141,7 +1141,14 @@ impl Device {
                     println!("hosts: {}", if self.config.hosts.is_empty() { "none approved".into() } else { self.config.hosts.join(", ") });
                 }
             }
-            "fetch" => self.update(),
+            "fetch" => {
+                self.update();
+                // The sources too, at once.
+                for job in &mut self.jobs {
+                    job.status = schedule::Status::default();
+                }
+                self.run_sources();
+            }
             "redraw" => self.show(),
             // Same as the middle button.
             "settings" => {
