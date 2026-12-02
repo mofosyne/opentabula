@@ -134,9 +134,12 @@ replaced by files for tests), `opentabula-emu fetch`, an example source
 (`layouts/sources/inventory.lua`). Sources in scenes, 2026-12-02: a scene lists
 sources and links widget inputs to them or to built-in data (kinds must match),
 `slot(input)` reads the data set, the editor adds and removes sources and links
-data (`layouts/preview/inventory.json`, the `stock` widget). Next: the device
-(running fetch runs with its HTTPS client, kept data in flash, due times and
-batching), then packages by URL and hash with approval.
+data (`layouts/preview/inventory.json`, the `stock` widget). The schedule,
+2026-12-02: the scheduler and store logic are portable (`rust/core/src/schedule.rs`:
+due times, batching, retries, write only on change) and `opentabula-emu simulate`
+runs a scene's sources through it on a fake clock. Next: the firmware calls it with
+its real clock, HTTPS client and flash (`keep.rs`), then packages by URL and hash
+with approval.
 
 Package list with URL and SHA-256, approval by holding the top button, settings
 forms drawn by the host, fetch runs with `http`, `publish`, `results`, waking and
@@ -169,8 +172,9 @@ Started 2026-12-02 on the PC: `xml/1` (a Rust tokenizer in `rust/core`, a stream
 Lua iterator, no DTDs), the `site` setting, the `feed` library and source for RSS
 2.0, Atom and RSS 1.0, the `headlines` and `latest` widgets, made-up feeds
 including a hostile one, all run without a network. Left: on the device (the
-fetch schedule, HTTPS, approving a feed's host), `http.get` response headers for
-conditional requests, measuring a large feed on the board.
+fetch schedule, HTTPS, approving a feed's host), measuring a large feed on the
+board. Conditional requests are done: `http.get` returns the response headers a
+script may see, and the feed source keeps the ETag.
 
 `xml` module and a `feed` package; headlines widget. Measure the Lua feed parser on
 a large feed; move it to Rust if it is too slow.

@@ -341,7 +341,12 @@ module.
 **Fetch.** About every `every_minutes`, and on refresh. With `schedule/1` a run
 may choose the next time, never sooner than `min_minutes`. Fetches falling due
 within each other's `tolerance_minutes` share one Wi-Fi session, with the
-built-in connectors. Repeated failures are retried less often.
+built-in connectors. A failure is retried once after a quarter of the interval
+(at least 10 minutes), then at the usual interval, and then less often, doubling
+up to two hours or the interval if that is longer. A run failed if it did not run
+or its data set has an `error` value. Data sets are kept after every run and
+written only when they changed, so a source should move values such as `updated`
+only when its data changes.
 
 **Draw.** Only the shown scene, and only widgets whose inputs changed: a linked
 data set or shared value with different contents, the date, a `redraw_at` time,
@@ -749,10 +754,23 @@ address on a public host, whose host the source may contact), the `feed` library
 `feed-items/1`), the `headlines` and `latest` widgets, and made-up feeds as
 fixtures, one of them hostile. All in the Rust host and the emulator.
 
-Not yet: `blit` and `redraw_at`, chunked loading, the device's side of sources
-(running fetch runs on a schedule with its HTTPS client, due times and batching,
-data sets kept in flash, approving a new host on the device), conditional
-requests (`http.get` does not give response headers yet, so no ETag), pushes,
+The schedule, 2026-12-02: `every_minutes` and `tolerance_minutes` in a source's
+manifest, and the scheduler and the store interface in `rust/core/src/schedule.rs`
+(due times, batching into Wi-Fi sessions, the retry policy above, a `DataStore`
+trait with an in-memory version, one `run_wake` that fetches what is due and
+keeps the data). `opentabula-emu simulate` runs a scene's real sources through it on
+a fake clock with the network replaced by files. The firmware will supply the
+real clock, the HTTPS fetch and the flash store (`rust/firmware/src/keep.rs`).
+
+Conditional requests, 2026-12-02: `http.get` returns a third value, a table of the
+response headers a script may see (`etag`, `last-modified`, `content-type`,
+`retry-after`; nothing else, so no cookies), and the feed source asks with
+`If-None-Match`. `opentabula-emu --etag URL=VALUE` makes a fixture behave like a
+server that tags its answers.
+
+Not yet: `blit` and `redraw_at`, chunked loading, the firmware's side of sources
+(calling `run_wake` with its clock, HTTPS client and flash store; approving a new
+host on the device), pushes,
 packages and approval, shared values.
 
 The emulator's scene file is a simpler stand-in, a list of scripts placed on the

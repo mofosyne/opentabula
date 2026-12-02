@@ -103,9 +103,36 @@ $E render layouts/preview/inventory.json --data-dir /tmp/data -o /tmp/inventory.
 $E edit layouts/preview/inventory.json --data-dir /tmp/data   # add and remove sources, link inputs
 ```
 
+A source says in its manifest how often it wants to run: `"every_minutes": 60`
+(5 to 1440) and `"tolerance_minutes": 15`, how much earlier a run may come to share
+a Wi-Fi session with another source's run. After a failure it is retried once soon
+(a quarter of the interval, at least 10 minutes), then at the usual interval, then
+less often, up to two hours (or its interval, if longer). A run counts as failed if
+it did not run or its data set has an `error` value. To see this work without a
+device, run the scene's sources on a fake clock:
+
+```bash
+$E simulate layouts/preview/office.json --hours 12 --down 3-8 \
+  --http https://inventory.example.com/stock.json=tests/fixtures/stock.json \
+  --http https://news.example.com/feed.xml=tests/fixtures/feeds/rss.xml
+```
+
+It prints each wake (the sources that ran in that Wi-Fi session, and how each went)
+and the totals: runs, requests, sessions and writes to flash. `--hours N` is how
+long, from `--time`; `--down A-B` has no network from hour A to hour B. A source
+should change its data set only when what it fetched changed (for example,
+move an `updated` time only then), so a fetch that finds the same data writes
+nothing.
+
 `--data-dir DIR` holds one `ID.json` data set per source (default
 `tests/fixtures/data`, made up); a source with no file has no data yet.
 `--http URL=FILE` answers a request from a file (`URL=503:FILE` for a status).
+`--etag URL=VALUE` makes that URL a server that tags its answers: it sends `ETag:
+"VALUE"` and, to a request carrying that tag in `If-None-Match`, answers 304 with
+no body (the file is not even read). The feed source asks this way, keeping the
+tag in `_etag` (with the address in `_url`; values starting with `_` are the
+source's own and widgets never get them), so an unchanged feed costs a 304: no
+download, nothing to parse, nothing written.
 `fetch SOURCE.lua --data FILE` runs a single source on one data set.
 
 The scenes that need sources are in `preview/`, not `scenes/`: the device does not

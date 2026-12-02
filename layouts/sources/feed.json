@@ -1,5 +1,7 @@
 {
   "provides": "feed-items/1",
+  "every_minutes": 60,
+  "tolerance_minutes": 15,
   "settings": [
     { "key": "url", "label": "Feed address", "type": "site", "default": "" },
     { "key": "count", "label": "Items kept", "type": "number", "min": 1, "max": 20, "default": 10 }

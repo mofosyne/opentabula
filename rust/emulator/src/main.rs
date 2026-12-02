@@ -6,6 +6,8 @@
 //!   opentabula-emu serve LAYOUT.lua [--port 8080] [options]
 //!   opentabula-emu fetch SOURCE.lua [--data FILE] [--http URL=FILE]... [options]
 //!                                    run a source's fetch(ctx) once; the network is files
+//!   opentabula-emu simulate SCENE.json [--hours 24] [--down A-B]... [--http URL=FILE]...
+//!                                    run the scene's sources on a fake clock, as the device would
 //!   opentabula-emu edit SCENE.json [--port 8080] [options]   scene editor in the browser
 //!   opentabula-emu api               the API reference, as in docs/api.md
 //!
@@ -28,10 +30,15 @@
 //!   --data-dir DIR   scenes: where each source's data set is, DIR/ID.json (default:
 //!                    tests/fixtures/data, all made up); `fetch SCENE.json` writes there
 //!   --http URL=FILE  fetch: answer a GET for URL with the file (URL=404:FILE for a status)
+//!   --etag URL=VALUE fetch, simulate: URL answers with ETag "VALUE", and with 304 and no body
+//!                    to a request whose If-None-Match is that tag (a server that tags its answer)
 //!   --allow HOST     fetch: also let the source contact HOST
+//!   --hours N        simulate: how long to run, from --time (default 24)
+//!   --down A-B       simulate: no network from hour A to hour B after the start (repeatable)
 
 mod editor;
 mod fetch;
+mod simulate;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -78,7 +85,11 @@ struct Options {
     /// `--data-dir`: the data sets of a scene's sources, one `ID.json` each.
     data_dir: Option<PathBuf>,
     http: Vec<String>,
+    etag: Vec<String>,
     allow: Vec<String>,
+    /// `simulate`: hours to run, and the hours (from the start) with no network.
+    hours: u32,
+    down: Vec<(u32, u32)>,
 }
 
 fn usage() -> ExitCode {
@@ -137,7 +148,10 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         data: None,
         data_dir: None,
         http: Vec::new(),
+        etag: Vec::new(),
         allow: Vec::new(),
+        hours: 24,
+        down: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -161,7 +175,19 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--data" => options.data = Some(value()?.into()),
             "--data-dir" => options.data_dir = Some(value()?.into()),
             "--http" => options.http.push(value()?),
+            "--etag" => options.etag.push(value()?),
             "--allow" => options.allow.push(value()?),
+            "--hours" => {
+                options.hours =
+                    value()?.parse().ok().filter(|h| (1..=24 * 14).contains(h)).ok_or("--hours is 1 to 336")?
+            }
+            "--down" => {
+                let text = value()?;
+                let window = text.split_once('-').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)));
+                options
+                    .down
+                    .push(window.filter(|(a, b)| a < b).ok_or("--down is A-B, hours from the start, A before B")?);
+            }
             "--set" => {
                 let pair = value()?;
                 let (key, text) = pair.split_once('=').ok_or("--set needs KEY=VALUE")?;
@@ -515,6 +541,7 @@ fn main() -> ExitCode {
         "serve" => serve(&options),
         "edit" => editor::edit(&options),
         "fetch" => fetch::fetch(&options),
+        "simulate" => simulate::simulate(&options),
         _ => return usage(),
     };
     match result {

@@ -83,7 +83,7 @@ A source defines `fetch(ctx)` instead of `render(ctx)`, and is run when its data
 | `data.get(name)` | The value in the source's data set, or nil. |
 | `data.set(name, value)` | Sets a value (anything json.encode takes); nil removes it. Over 256 KB is an error. |
 | `data.keys()` | The names in the data set, sorted. |
-| `http.get(url [, headers])` | status, body of a GET; or nil and a reason when the request failed. Only https:// on the manifest's hosts (no login, no port): anything else is an error. headers: a table of strings. |
+| `http.get(url [, headers])` | status, body, response headers of a GET; or nil and a reason when the request failed. Only https:// on the manifest's hosts (no login, no port): anything else is an error. headers: a table of strings. The response headers are a table of the few a script may see, names in lower case: etag, last-modified, content-type, retry-after. Send `If-None-Match` with a kept etag to get 304 and no body when nothing changed. |
 | `print(...)` | Write to the device log. |
 
 A name is 1 to 32 of a-z, 0-9 and _; one starting with _ stays with the source (widgets never get it).

@@ -66,7 +66,8 @@ int ot_data_get(void *ctx, const char *name, const unsigned char **data, size_t 
 int ot_data_set(void *ctx, const char *name, const char *json, size_t len, char err[128]);
 int ot_data_keys(void *ctx, const unsigned char **data, size_t *len);
 int ot_http_get(void *ctx, const char *url, size_t url_len, const char *headers_json, size_t headers_len,
-                int *status, const unsigned char **body, size_t *body_len, char err[128]);
+                int *status, const unsigned char **body, size_t *body_len, const unsigned char **response_headers,
+                size_t *response_headers_len, char err[128]);
 /* The widget's settings (a map) in the encoding read by push_value; 0 if given. */
 int ot_settings(void *ctx, const unsigned char **data, size_t *len);
 /* JSON text to a value in the encoding read by push_value; nonzero if not JSON. */
@@ -933,8 +934,9 @@ static int data_keys(lua_State *L) {
 
 static const luaL_Reg DATA_API[] = {{"get", data_get}, {"set", data_set}, {"keys", data_keys}, {NULL, NULL}};
 
-/* http.get(url [, headers]) -> status, body; or nil and a message when the request
- * failed. A URL the host refuses (a host that is not approved, too many requests)
+/* http.get(url [, headers]) -> status, body, headers; or nil and a message when the request
+ * failed. `headers` is a table of the few response headers a script may see (etag,
+ * last-modified, content-type, retry-after), names in lower case. A URL the host refuses (a host that is not approved, too many requests)
  * is an error. */
 static int http_get(lua_State *L) {
     size_t url_len;
@@ -952,10 +954,11 @@ static int http_get(lua_State *L) {
         luaL_argcheck(L, headers_len <= HEADERS_LIMIT, 2, "headers too long");
     }
     int status = 0;
-    const unsigned char *body = NULL;
-    size_t body_len = 0;
+    const unsigned char *body = NULL, *response = NULL;
+    size_t body_len = 0, response_len = 0;
     char err[128] = "";
-    int rc = ot_http_get(ctx_of(L), url, url_len, headers, headers_len, &status, &body, &body_len, err);
+    int rc = ot_http_get(ctx_of(L), url, url_len, headers, headers_len, &status, &body, &body_len, &response,
+                         &response_len, err);
     if (rc == 2) return luaL_error(L, "%s", err);
     if (rc != 0) {
         lua_pushnil(L);
@@ -964,7 +967,10 @@ static int http_get(lua_State *L) {
     }
     lua_pushinteger(L, status);
     lua_pushlstring(L, (const char *)body, body_len);
-    return 2;
+    luaL_checkstack(L, 4, "http headers");
+    reader_t r = {response, response + response_len};
+    push_value(L, &r);
+    return 3;
 }
 
 static const luaL_Reg HTTP_API[] = {{"get", http_get}, {NULL, NULL}};

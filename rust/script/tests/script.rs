@@ -300,7 +300,7 @@ fn fetch_with(script: &str, data: &Value, answer: opentabula_script::fetch::Http
 }
 
 fn reply(status: u16, body: &str) -> Result<HttpReply, String> {
-    Ok(HttpReply { status, body: body.as_bytes().to_vec() })
+    Ok(HttpReply { status, body: body.as_bytes().to_vec(), headers: Vec::new() })
 }
 
 fn fetch(script: &str, data: &Value) -> FetchOutcome {
@@ -436,7 +436,9 @@ fn http_failures_come_back_to_the_script() {
         &|_, _| reply(404, "nothing here"),
     );
     assert!(out.outcome.ok, "{}", out.outcome.error);
-    let huge = |_: &str, _: &[(String, String)]| Ok(HttpReply { status: 200, body: vec![b'x'; 600 * 1024] });
+    let huge = |_: &str, _: &[(String, String)]| {
+        Ok(HttpReply { status: 200, body: vec![b'x'; 600 * 1024], headers: Vec::new() })
+    };
     let out = fetch_with(
         "function fetch() local status, why = http.get('https://api.example.com/') assert(status == nil and why:find('too large')) end",
         &Value::map(),
@@ -615,4 +617,45 @@ fn xml_text_over_512_kb_is_refused() {
     assert!(run_with(512 * 1024).ok);
     let over = run_with(512 * 1024 + 1);
     assert!(!over.ok && over.error.contains("text too long"), "{}", over.error);
+}
+
+#[test]
+fn http_get_gives_a_few_response_headers() {
+    let answer = |_: &str, sent: &[(String, String)]| {
+        let tagged = sent.iter().any(|(n, v)| n == "If-None-Match" && v == "\"v1\"");
+        Ok(HttpReply {
+            status: if tagged { 304 } else { 200 },
+            body: if tagged { Vec::new() } else { b"feed".to_vec() },
+            headers: vec![
+                ("ETag".to_string(), "\"v1\"".to_string()),
+                ("Set-Cookie".to_string(), "secret=1".to_string()),
+                ("Last-Modified".to_string(), "Fri, 27 Nov 2026 08:30:00 GMT".to_string()),
+            ],
+        })
+    };
+    let out = fetch_with(
+        r#"function fetch()
+             local status, body, headers = http.get('https://api.example.com/')
+             assert(status == 200 and body == 'feed')
+             assert(headers.etag == '"v1"' and headers['last-modified'] == 'Fri, 27 Nov 2026 08:30:00 GMT')
+             assert(headers['set-cookie'] == nil and headers['Set-Cookie'] == nil)
+             -- Ask again with what it said: the server answers 304 and nothing to read.
+             local status, body, again = http.get('https://api.example.com/', { ['If-None-Match'] = headers.etag })
+             assert(status == 304 and body == '' and again.etag == '"v1"')
+             data.set('_etag', headers.etag)
+           end"#,
+        &Value::map(),
+        &answer,
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
+    assert_eq!(out.requests, 2);
+    assert_eq!(opentabula_core::json::to_json(&out.data), r#"{"_etag":"\"v1\""}"#);
+    // A reply with no headers gives an empty table, and a failed request still gives nil and the reason.
+    let out = fetch_with(
+        "function fetch() local status, body, headers = http.get('https://api.example.com/') \
+           assert(status == 200 and type(headers) == 'table' and next(headers) == nil) end",
+        &Value::map(),
+        &|_, _| reply(200, "x"),
+    );
+    assert!(out.outcome.ok, "{}", out.outcome.error);
 }

@@ -1,5 +1,7 @@
 {
   "provides": "inventory/1",
+  "every_minutes": 120,
+  "tolerance_minutes": 30,
   "hosts": ["inventory.example.com"],
   "settings": [
     { "key": "low_at", "label": "Low stock below", "type": "number", "min": 0, "max": 1000, "default": 5 }

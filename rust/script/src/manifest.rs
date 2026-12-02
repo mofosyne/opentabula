@@ -16,8 +16,10 @@
 //! A `site` is an `https://` address you choose (empty until you do). Its host is
 //! added to the hosts a source may contact, as if the manifest listed it.
 //!
-//! A source (a widget's `fetch`) also lists the hosts it may contact, exact lower
-//! case names: `"hosts": ["api.example.com"]`, and the kind of data it fills:
+//! A source (a widget's `fetch`) also says how often it wants to run, `"every_minutes":
+//! 60` (5 to 1440) and how far from that a fetch may move to share a Wi-Fi session
+//! with another, `"tolerance_minutes": 15` (0 up to every_minutes); the lists the hosts
+//! it may contact, exact lower case names: `"hosts": ["api.example.com"]`, and the kind of data it fills:
 //! `"provides": "inventory/1"`. A widget lists the data sets it draws, each with
 //! the kind it accepts: `"inputs": [{ "name": "stock", "label": "Stock list",
 //! "accepts": "inventory/1" }]`; the scene links each input to a source, and the
@@ -29,6 +31,8 @@ use opentabula_core::slots::Value;
 
 const MAX_SETTINGS: usize = 8;
 const MAX_HOSTS: usize = 8;
+pub const DEFAULT_EVERY_MINUTES: u32 = 60;
+pub const DEFAULT_TOLERANCE_MINUTES: u32 = 15;
 const MAX_INPUTS: usize = 4;
 const MAX_OPTIONS: usize = 12;
 const MAX_KEY: usize = 24;
@@ -87,13 +91,24 @@ pub struct Manifest {
     pub hosts: Vec<String>,
     /// For a source: the kind of data it fills.
     pub provides: Option<String>,
+    /// For a source: about how often it runs, and how far a run may move to join another.
+    pub every_minutes: u32,
+    pub tolerance_minutes: u32,
     /// For a widget: the data sets it draws.
     pub inputs: Vec<Input>,
 }
 
 impl Default for Manifest {
     fn default() -> Self {
-        Manifest { min_size: (1, 1), settings: Vec::new(), hosts: Vec::new(), provides: None, inputs: Vec::new() }
+        Manifest {
+            min_size: (1, 1),
+            settings: Vec::new(),
+            hosts: Vec::new(),
+            provides: None,
+            every_minutes: DEFAULT_EVERY_MINUTES,
+            tolerance_minutes: DEFAULT_TOLERANCE_MINUTES,
+            inputs: Vec::new(),
+        }
     }
 }
 
@@ -300,6 +315,25 @@ impl Manifest {
             };
             manifest.min_size = (columns as usize, rows as usize);
         }
+        if let Some(every) = value.get("every_minutes") {
+            match every.as_int() {
+                Some(n) if (5..=1440).contains(&n) => manifest.every_minutes = n as u32,
+                _ => return Err("\"every_minutes\" is a whole number from 5 to 1440".into()),
+            }
+        }
+        if let Some(tolerance) = value.get("tolerance_minutes") {
+            match tolerance.as_int() {
+                Some(n) if n >= 0 => manifest.tolerance_minutes = n as u32,
+                _ => return Err("\"tolerance_minutes\" is a whole number, 0 or more".into()),
+            }
+        }
+        // The default tolerance cannot be longer than the interval it moves.
+        if value.get("tolerance_minutes").is_none() {
+            manifest.tolerance_minutes = manifest.tolerance_minutes.min(manifest.every_minutes);
+        }
+        if manifest.tolerance_minutes > manifest.every_minutes {
+            return Err("\"tolerance_minutes\" cannot be more than \"every_minutes\"".into());
+        }
         if let Some(kind) = value.get("provides") {
             match kind.as_str() {
                 Some(k) if valid_kind(k) => manifest.provides = Some(k.to_string()),
@@ -488,6 +522,29 @@ mod tests {
         let many: Vec<String> =
             (0..9).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
         assert!(Manifest::parse(&format!(r#"{{"settings":[{}]}}"#, many.join(","))).is_err());
+    }
+
+    #[test]
+    fn reads_the_schedule() {
+        let none = Manifest::parse("{}").unwrap();
+        assert_eq!((none.every_minutes, none.tolerance_minutes), (60, 15));
+        let m = Manifest::parse(r#"{"every_minutes":30,"tolerance_minutes":10}"#).unwrap();
+        assert_eq!((m.every_minutes, m.tolerance_minutes), (30, 10));
+        // A short interval keeps the default tolerance within it.
+        let m = Manifest::parse(r#"{"every_minutes":10}"#).unwrap();
+        assert_eq!((m.every_minutes, m.tolerance_minutes), (10, 10));
+        assert_eq!(Manifest::parse(r#"{"every_minutes":5,"tolerance_minutes":0}"#).unwrap().tolerance_minutes, 0);
+        for bad in [
+            r#"{"every_minutes":4}"#,
+            r#"{"every_minutes":1441}"#,
+            r#"{"every_minutes":"60"}"#,
+            r#"{"every_minutes":60.5}"#,
+            r#"{"tolerance_minutes":-1}"#,
+            r#"{"every_minutes":30,"tolerance_minutes":31}"#,
+            r#"{"tolerance_minutes":61}"#,
+        ] {
+            assert!(Manifest::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

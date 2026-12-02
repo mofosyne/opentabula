@@ -61,7 +61,7 @@ function render(ctx)
     text(MARGIN, top + shown * row_h, "+" .. (#rows - shown) .. " more", { font = "sans18" })
   end
   if roomy then
-    local note = stock.error and ("Out of date: " .. stock.error) or (stock.updated and ("Updated " .. stock.updated))
+    local note = stock.error and ("Out of date: " .. stock.error) or (stock.updated and ("Changed " .. stock.updated))
     if note then text(MARGIN, HEIGHT - 26, note, { font = "sans18", max_w = WIDTH - 2 * MARGIN }) end
   elseif stock.error then
     text(WIDTH - MARGIN, 30, "old", { font = "sans18", align = "right" })

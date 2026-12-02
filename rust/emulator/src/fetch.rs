@@ -16,6 +16,53 @@ use opentabula_script::scene;
 
 use super::{context, manifest_beside, widget_settings, Options};
 
+/// The network, as files: `--http URL=FILE` answers a GET for URL with 200 and the file's
+/// contents (`URL=STATUS:FILE` for another status), and any other URL fails. `--etag
+/// URL=VALUE` makes a URL behave like a server that tags its answers: it sends `ETag:
+/// "VALUE"`, and answers a request whose `If-None-Match` is that tag with 304 and no body
+/// (the file is not even read).
+pub struct Fixtures {
+    entries: Vec<(String, u16, PathBuf)>,
+    etags: Vec<(String, String)>,
+    /// How many requests were answered with 304.
+    pub not_modified: std::cell::Cell<u32>,
+}
+
+impl Fixtures {
+    pub fn from_options(options: &Options) -> Result<Fixtures, String> {
+        let entries = options.http.iter().map(|f| parse_fixture(f)).collect::<Result<_, _>>()?;
+        let mut etags = Vec::new();
+        for text in &options.etag {
+            let (url, value) = text
+                .rsplit_once('=')
+                .filter(|(u, v)| !u.is_empty() && !v.is_empty())
+                .ok_or("--etag needs URL=VALUE")?;
+            etags.push((url.to_string(), value.to_string()));
+        }
+        Ok(Fixtures { entries, etags, not_modified: std::cell::Cell::new(0) })
+    }
+
+    pub fn answer(&self, url: &str, request_headers: &[(String, String)]) -> Result<HttpReply, String> {
+        let (_, status, file) = self
+            .entries
+            .iter()
+            .find(|(u, _, _)| u == url)
+            .ok_or_else(|| "no --http fixture for that URL (the emulator does not use the network)".to_string())?;
+        let tag = self.etags.iter().find(|(u, _)| u == url).map(|(_, v)| format!("\"{v}\""));
+        let mut headers = Vec::new();
+        if let Some(tag) = &tag {
+            headers.push(("ETag".to_string(), tag.clone()));
+            let asked = request_headers.iter().any(|(n, v)| n.eq_ignore_ascii_case("if-none-match") && v == tag);
+            if asked && *status == 200 {
+                self.not_modified.set(self.not_modified.get() + 1);
+                return Ok(HttpReply { status: 304, body: Vec::new(), headers });
+            }
+        }
+        let body = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        Ok(HttpReply { status: *status, body, headers })
+    }
+}
+
 /// `URL=FILE` or `URL=STATUS:FILE`. The last `=` separates them, so the URL may
 /// have a query string.
 pub fn parse_fixture(text: &str) -> Result<(String, u16, PathBuf), String> {
@@ -62,16 +109,8 @@ fn run_source(
         hosts.extend(manifest.site_hosts(settings));
     }
     hosts.extend(options.allow.iter().map(|h| h.to_ascii_lowercase()));
-    let fixtures: Vec<(String, u16, PathBuf)> =
-        options.http.iter().map(|f| parse_fixture(f)).collect::<Result<_, _>>()?;
-    let answer = |url: &str, _headers: &[(String, String)]| -> Result<HttpReply, String> {
-        let (_, status, file) = fixtures
-            .iter()
-            .find(|(u, _, _)| u == url)
-            .ok_or_else(|| "no --http fixture for that URL (the emulator does not use the network)".to_string())?;
-        let body = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        Ok(HttpReply { status: *status, body })
-    };
+    let fixtures = Fixtures::from_options(options)?;
+    let answer = |url: &str, headers: &[(String, String)]| fixtures.answer(url, headers);
     let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
     let env = FetchEnv { hosts: &hosts, http: &answer };
     let out = run_fetch(&source, &name, data, settings, &env, context(options, 0, 0), Limits::fetch(), Some(&find));
@@ -432,6 +471,69 @@ mod tests {
         let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/data/news.json");
         let kept = from_json(&std::fs::read_to_string(sample).unwrap()).unwrap();
         assert_eq!(made, kept, "tests/fixtures/data/news.json is out of date");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_feed_source_asks_only_for_what_changed() {
+        let dir = feed_dir("etag");
+        let data = dir.join("news.json");
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let rss = format!("{root}/tests/fixtures/feeds/rss.xml");
+        let tag = |v: &str| format!("{FEED_URL}={v}");
+        let kept = |data: &Path| from_json(&std::fs::read_to_string(data).unwrap()).unwrap();
+
+        // The server tags its answer: the tag and the address are kept, privately.
+        let (_, first) = run_feed(&data, &rss, &["--etag", &tag("v1")]).unwrap();
+        assert_eq!(first.get("_etag").and_then(Value::as_str), Some("\"v1\""));
+        assert_eq!(first.get("_url").and_then(Value::as_str), Some(FEED_URL));
+
+        // The next fetch sends the tag and the server says 304. The body it would have sent is
+        // garbage here, so the source can only succeed by not reading it: the data set is as it was.
+        let garbage = dir.join("garbage.xml");
+        std::fs::write(&garbage, "<html>this would not parse").unwrap();
+        let (ran, same) = run_feed(&data, garbage.to_str().unwrap(), &["--etag", &tag("v1")]).unwrap();
+        assert!(ran);
+        assert_eq!(same, first, "nothing changed, nothing to write");
+
+        // A 304 also clears an error from an earlier failed fetch.
+        let mut with_error = first.clone();
+        with_error.set("error", "HTTP 500");
+        std::fs::write(&data, to_json(&with_error)).unwrap();
+        let (_, cleared) = run_feed(&data, garbage.to_str().unwrap(), &["--etag", &tag("v1")]).unwrap();
+        assert_eq!(cleared, first);
+
+        // The server's tag moved on: the source's is stale, so it gets the whole answer and keeps the new tag.
+        let (_, moved) = run_feed(&data, &rss, &["--etag", &tag("v2")]).unwrap();
+        assert_eq!(moved.get("_etag").and_then(Value::as_str), Some("\"v2\""));
+        assert_eq!(titles(&moved), titles(&first));
+
+        // A server that sends no tag: none is kept, and none is sent.
+        let (_, untagged) = run_feed(&data, &rss, &[]).unwrap();
+        assert!(untagged.get("_etag").is_none() && untagged.get("_url").is_some());
+
+        // A 304 that was not asked for is an error, not a silent "no change".
+        let (_, odd) = run_feed(&data, &format!("304:{rss}"), &[]).unwrap();
+        assert_eq!(odd.get("error").and_then(Value::as_str), Some("HTTP 304"));
+        assert_eq!(titles(&odd), titles(&first), "the items stay");
+
+        // A new address does not reuse the tag of the old one.
+        std::fs::write(&data, to_json(&moved)).unwrap();
+        let other = "https://news.example.com/other.xml";
+        let args = [
+            "--set",
+            "url=https://news.example.com/other.xml",
+            "--http",
+            &format!("{other}={rss}"),
+            "--etag",
+            &format!("{other}=v2"),
+            "--data",
+            data.to_str().unwrap(),
+        ];
+        assert!(fetch(&options_for("feed.lua", &args)).unwrap());
+        let switched = kept(&data);
+        assert_eq!(switched.get("_url").and_then(Value::as_str), Some(other));
+        assert!(switched.get("error").is_none(), "v2 would have matched, so it was not sent: {switched:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

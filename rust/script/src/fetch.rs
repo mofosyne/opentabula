@@ -19,10 +19,29 @@ const MAX_URL: usize = 2048;
 const MAX_HEADERS: usize = 8;
 const MAX_HEADER_VALUE: usize = 256;
 
-/// What an HTTP GET came back with.
+/// What an HTTP GET came back with. `headers` are the response headers as the server
+/// sent them; a script is given only a few of them (see [`public_headers`]).
 pub struct HttpReply {
     pub status: u16,
     pub body: Vec<u8>,
+    pub headers: Vec<(String, String)>,
+}
+
+/// The response headers a script may see: the ones that let a source ask for less next
+/// time (`etag`, `last-modified`), and `content-type` and `retry-after`. Names in lower
+/// case, the first of each, values up to 256 bytes of plain text. Nothing else (cookies,
+/// say) reaches a script.
+pub fn public_headers(headers: &[(String, String)]) -> Vec<(String, String)> {
+    const ALLOWED: [&str; 4] = ["etag", "last-modified", "content-type", "retry-after"];
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (name, value) in headers {
+        let name = name.to_ascii_lowercase();
+        let plain = value.len() <= MAX_HEADER_VALUE && !value.bytes().any(|b| b < b' ' || b == 0x7F);
+        if ALLOWED.contains(&name.as_str()) && plain && !out.iter().any(|(n, _)| *n == name) {
+            out.push((name, value.trim().to_string()));
+        }
+    }
+    out
 }
 
 /// Does the GET: the URL has already been checked against the approved hosts and the
@@ -189,6 +208,35 @@ mod tests {
         }
         assert!(check_url(&format!("https://api.example.com/{}", "a".repeat(3000)), &h).is_err());
         assert!(check_url("https://api.example.com/", &[]).is_err());
+    }
+
+    #[test]
+    fn scripts_see_only_a_few_response_headers() {
+        let sent = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect()
+        };
+        let got = public_headers(&sent(&[
+            ("ETag", "\"abc\""),
+            ("Set-Cookie", "session=secret"),
+            ("Last-Modified", "Fri, 27 Nov 2026 08:30:00 GMT"),
+            ("Server", "nginx"),
+            ("CONTENT-TYPE", "application/rss+xml"),
+            ("etag", "\"second one is dropped\""),
+            ("Retry-After", " 120 "),
+        ]));
+        assert_eq!(
+            got,
+            sent(&[
+                ("etag", "\"abc\""),
+                ("last-modified", "Fri, 27 Nov 2026 08:30:00 GMT"),
+                ("content-type", "application/rss+xml"),
+                ("retry-after", "120"),
+            ])
+        );
+        // A value that is too long or has control characters is dropped, and none is fine.
+        assert!(public_headers(&sent(&[("etag", &"x".repeat(300))])).is_empty());
+        assert!(public_headers(&sent(&[("etag", "a\r\nSet-Cookie: x")])).is_empty());
+        assert!(public_headers(&[]).is_empty());
     }
 
     #[test]

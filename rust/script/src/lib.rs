@@ -636,9 +636,11 @@ unsafe extern "C" fn ot_http_get(
     status: *mut c_int,
     body: *mut *const u8,
     body_len: *mut usize,
+    response_headers: *mut *const u8,
+    response_headers_len: *mut usize,
     err: *mut c_char,
 ) -> c_int {
-    use crate::fetch::{check_url, read_headers, MAX_BODY, MAX_REQUESTS};
+    use crate::fetch::{check_url, public_headers, read_headers, MAX_BODY, MAX_REQUESTS};
     let run = run_of(ctx);
     let Some(state) = run.fetch.as_mut() else {
         put_err(err, "this run cannot use the network");
@@ -673,6 +675,15 @@ unsafe extern "C" fn ot_http_get(
             *status = c_int::from(reply.status);
             *body = state.body.as_ptr();
             *body_len = state.body.len();
+            // The few response headers a script may see, as a table; kept until the next call.
+            let mut table = Value::map();
+            for (name, value) in public_headers(&reply.headers) {
+                table.set(&name, value);
+            }
+            run.encoded.clear();
+            encode(&table, &mut run.encoded);
+            *response_headers = run.encoded.as_ptr();
+            *response_headers_len = run.encoded.len();
             0
         }
         Err(e) => {
@@ -869,8 +880,11 @@ pub fn api_markdown() -> String {
         ("data.keys()", "The names in the data set, sorted."),
         (
             "http.get(url [, headers])",
-            "status, body of a GET; or nil and a reason when the request failed. Only https:// on the manifest's \
-             hosts (no login, no port): anything else is an error. headers: a table of strings.",
+            "status, body, response headers of a GET; or nil and a reason when the request failed. Only https:// \
+             on the manifest's hosts (no login, no port): anything else is an error. headers: a table of strings. \
+             The response headers are a table of the few a script may see, names in lower case: etag, \
+             last-modified, content-type, retry-after. Send `If-None-Match` with a kept etag to get 304 and no \
+             body when nothing changed.",
         ),
         ("print(...)", "Write to the device log."),
     ];

@@ -16,6 +16,7 @@ pub mod pages;
 pub mod png;
 pub mod press;
 pub mod qr;
+pub mod schedule;
 pub mod settings;
 pub mod slots;
 pub mod text;

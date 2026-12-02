@@ -1,0 +1,12 @@
+{
+  "sources": [
+    { "id": "inventory", "script": "../sources/inventory.lua" },
+    { "id": "news", "script": "../sources/feed.lua", "settings": { "url": "https://news.example.com/feed.xml" } }
+  ],
+  "widgets": [
+    { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+    { "script": "../widgets/stock.lua", "at": [0, 1], "size": [2, 3], "inputs": { "stock": "inventory" } },
+    { "script": "../widgets/headlines.lua", "at": [2, 0], "size": [2, 2], "inputs": { "news": "news" } },
+    { "script": "../widgets/agenda.lua", "at": [2, 2], "size": [2, 2] }
+  ]
+}

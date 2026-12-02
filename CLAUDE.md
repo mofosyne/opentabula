@@ -46,6 +46,8 @@ $E fetch layouts/sources/inventory.lua --http https://inventory.example.com/stoc
                                                    # a source's fetch(ctx); the network is files
 $E render layouts/preview/inventory.json -o /tmp/p.png   # a scene with sources; data sets in
                                                    # --data-dir (default tests/fixtures/data)
+$E simulate layouts/preview/office.json --hours 12 --down 3-8 --http https://inventory.example.com/stock.json=tests/fixtures/stock.json --http https://news.example.com/feed.xml=tests/fixtures/feeds/rss.xml
+                                                   # the sources on a fake clock, with an outage
 $E api > docs/api.md                               # regenerate the API reference
 ```
 
