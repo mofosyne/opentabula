@@ -231,15 +231,19 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                     ));
                 }
             }
-            // Only sources that fetch: page apps and pushes are not on the device yet.
+            // Sources that fetch, serve pages or take pushes.
             let sources: Vec<Value> = crate::builtin::source_names()
                 .filter_map(|(name, source)| {
                     let manifest = crate::builtin::manifest(&format!("../sources/{name}.lua"));
                     let parsed = opentabula_script::manifest::Manifest::parse(manifest.as_deref().unwrap_or("")).ok()?;
-                    parsed.fetch.then(|| opentabula_script::scene::source_info(name, source, manifest.as_deref()))
+                    (parsed.fetch || parsed.pages || parsed.push)
+                        .then(|| opentabula_script::scene::source_info(name, source, manifest.as_deref()))
                 })
                 .chain(approved.iter().filter_map(|package| {
-                    let part = package.source.as_ref().filter(|part| part.manifest.fetch)?;
+                    let part = package
+                        .source
+                        .as_ref()
+                        .filter(|part| part.manifest.fetch || part.manifest.pages || part.manifest.push)?;
                     Some(opentabula_script::scene::source_info(
                         &format!("pkg:{}", package.id),
                         &part.lua,

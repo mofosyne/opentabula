@@ -614,8 +614,8 @@ First app: `layouts/sources/bookings.lua` with the `room` widget (`layouts/previ
 
 ### As built on the device
 
-Written without the board and **not compiled or tried on hardware**; CI compiles it. In
-`rust/firmware`: `apps.rs` answers `/apps` and `/apps/ID/...` and `POST /data/ID`, using the
+Written without the board, then reviewed, merged and **tried on the board on 2026-12-03** (see
+the end of this section). In `rust/firmware`: `apps.rs` answers `/apps` and `/apps/ID/...` and `POST /data/ID`, using the
 same code as the emulator (`opentabula_script::pages::serve`, `route`, `push`); a page app's data
 set is kept in flash like any source's, and a write redraws the screen. The scene must list
 the source and its manifest must say `"pages": true` (or `"push": true`); a scene may hold
@@ -642,6 +642,21 @@ only one page app (the check refuses two). A page app is a built-in source or a 
   that both fetches and serves pages can lose a booking made while its fetch is running (the
   fetch writes its older copy back). The web server's handler limit was raised from 32,
   which the routes had just reached.
+- **Tried on the board** (sample sources `bookings` and `stock-push` in a scene): off by default,
+  `/apps/` and `/data/` answer 503; the question is on the panel and the middle button says no;
+  the top button held turns it on (4.14 V counted as mains with the 4.10 V threshold); it
+  stays on, with the bookings, note, stock list and push key, across a restart; a booking made
+  from curl was kept and an overlapping one refused (409); the note and a pushed stock list
+  reached the panel; pushes with no key, a wrong key or no header got 403, a private name 422;
+  `server off` made both answer 503 again, also after a restart. Review found three things, all
+  fixed: the mains threshold (4.19 V made it impossible to turn on), the web server's handler
+  limit, and the device's scene check, which still refused any source that does not fetch, so a
+  page app or a push source could not be put in a scene. Not measured: the power rule on battery
+  alone (needs USB unplugged while the voltage is read over Wi-Fi).
+- **Buttons from the USB console:** `button top|middle|bottom [hold]` makes the firmware treat
+  it as a press, through the same code as the buttons, so approvals can be tried with the board
+  on a desk. There is no such web route on purpose: anyone on the network could then allow
+  packages, addresses and server mode. USB is as much access as the buttons.
 - **Not built on the device:** the page widget with the QR code, the mark that stays, a
   settings-page form for server mode, keys on the admin page, access codes for pages, the
   `.local` name rule, export and import, local feeds. No deep sleep exists yet, so

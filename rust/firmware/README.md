@@ -116,6 +116,14 @@ one until this one matches it.
   scene's box with an error and the other widgets drawing. A download that gave
   HTTP 404 stored nothing.
 
+- Page apps and pushes (reviewed and merged 2026-12-03): server mode is off until the top
+  button is held; `/apps/...` and `POST /data/ID` (with a key from the console's `key ID`)
+  answer only while it is on and the battery reading says mains (4.10 V or more).
+  Tried on the board with the sample bookings page app and stock push source: see the
+  contract's "As built on the device".
+- `button top|middle|bottom [hold]` on the USB console presses a button as if by hand
+  (not over the network, by design).
+
 **Not yet:**
 - Deep sleep.
 - Turning server mode and page apps on (phase 6b).

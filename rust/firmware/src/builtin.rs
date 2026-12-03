@@ -62,6 +62,15 @@ pub fn source(script: &str) -> Option<String> {
     opentabula_script::scene::source_name(script).and_then(|name| find(SOURCES, name)).map(String::from)
 }
 
+/// Whether a scene may list this source: a built-in one, or a package's source part,
+/// whatever it does (fetch, serve pages, take pushes).
+pub fn has_source(script: &str) -> bool {
+    if let Some((id, PackagePart::Source)) = package_script(script) {
+        return packages().iter().any(|p| p.id == id && p.source.is_some());
+    }
+    opentabula_script::scene::source_name(script).is_some_and(|name| find(SOURCES, name).is_some())
+}
+
 /// The Lua of a page app (its `handle(req, ctx)`) by its script in a scene: the built-in
 /// source's file, or a package's `pages` file.
 pub fn page_source(script: &str) -> Option<String> {

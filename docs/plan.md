@@ -201,7 +201,8 @@ local feeds (`feed.json`, `feed.ics`) for overview displays, which reach the
 rooms as local `site` settings picked from the devices found over mDNS (done:
 discovery and `/devices.json`, 2026-12-01). First app: a sticky note left from
 a phone.
-PC part done (2026-12-02): request runs in the Lua host (`handle(req, ctx)`, no network,
+Device part (2026-12-03): `/apps`, `/data`, server mode, push keys, tried on the board (see the
+contract). PC part done (2026-12-02): request runs in the Lua host (`handle(req, ctx)`, no network,
 a failed run changes nothing), `rust/script/src/pages.rs` (request and answer checks, page
 wrapper, content policy), `serve` answers `/apps/ID/...` in the emulator, and a first app:
 `layouts/sources/bookings.lua` with the `room` widget. Pushes too: `POST /data/ID` with a key (`pages::push`, emulator route). On the device (written 2026-12-03 without the board, not compiled or tried): `/apps`, `/data`,
