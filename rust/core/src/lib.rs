@@ -16,6 +16,7 @@ pub mod pages;
 pub mod png;
 pub mod press;
 pub mod qr;
+pub mod romfs;
 pub mod schedule;
 pub mod servermode;
 pub mod settings;

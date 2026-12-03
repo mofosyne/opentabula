@@ -102,9 +102,9 @@ fn text_of(value: &Value, key: &str, max: usize) -> Result<String, String> {
     }
 }
 
-/// Reads and checks a package from the bytes of its archive.
+/// Reads and checks a package from the bytes of its archive: a stored ZIP or a ROMFS image.
 pub fn parse(bytes: &[u8]) -> Result<Package, String> {
-    let entries = zip::read(bytes)?;
+    let entries = if opentabula_core::romfs::is_romfs(bytes) { opentabula_core::romfs::read(bytes)? } else { zip::read(bytes)? };
     let files: Vec<(String, Vec<u8>)> = entries.iter().map(|e| (e.name.clone(), e.data.to_vec())).collect();
     // Only source: Lua bytecode could do what the checks cannot see.
     if let Some((name, _)) = files.iter().find(|(n, d)| n.ends_with(".lua") && d.first() == Some(&0x1B)) {

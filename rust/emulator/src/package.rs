@@ -1,9 +1,9 @@
-//! `package build DIR [-o FILE.zip]` makes a package from a folder; `package check FILE.zip`
+//! `package build DIR [--romfs] [-o FILE]` makes a package from a folder (a ZIP, or a ROMFS image with `--romfs`); `package check FILE.zip`
 //! reads one the way the device would and says what approving it would show. Nothing is run.
 
 use std::path::{Path, PathBuf};
 
-use opentabula_core::zip;
+use opentabula_core::{romfs, zip};
 use opentabula_script::package;
 
 fn files_under(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) -> Result<(), String> {
@@ -30,17 +30,23 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     match args.first().map(String::as_str) {
         Some("build") => {
             let dir = PathBuf::from(args.get(1).ok_or("package build needs a folder")?);
-            let out = match args.get(2).map(String::as_str) {
-                Some("-o") => PathBuf::from(args.get(3).ok_or("-o needs a file name")?),
-                None => dir.with_extension("zip"),
-                Some(other) => return Err(format!("unknown option {other}")),
-            };
+            let mut romfs = false;
+            let mut out = None;
+            let mut rest = args[2..].iter();
+            while let Some(a) = rest.next() {
+                match a.as_str() {
+                    "-o" => out = Some(PathBuf::from(rest.next().ok_or("-o needs a file name")?)),
+                    "--romfs" => romfs = true,
+                    other => return Err(format!("unknown option {other}")),
+                }
+            }
+            let out = out.unwrap_or_else(|| dir.with_extension(if romfs { "romfs" } else { "zip" }));
             let mut files = Vec::new();
             files_under(&dir, "", &mut files)?;
             // The manifest first, the rest by name: the same folder always makes the same bytes.
             files.sort_by_key(|(n, _)| (n != "manifest.json", n.clone()));
             let list: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-            let bytes = zip::write(&list)?;
+            let bytes = if romfs { romfs::write(&list, true)? } else { zip::write(&list)? };
             // Refuse to write a package the device would refuse.
             let parsed = package::parse(&bytes)?;
             std::fs::write(&out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -69,7 +75,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
                 }
             }
         }
-        _ => Err("package build DIR [-o FILE.zip] | package check FILE.zip".into()),
+        _ => Err("package build DIR [--romfs] [-o FILE] | package check FILE".into()),
     }
 }
 
@@ -100,6 +106,37 @@ mod tests {
         assert!(!run(&args(&["check", out.to_str().unwrap()])).unwrap());
         assert!(run(&args(&["build"])).is_err() && run(&args(&["nope"])).is_err());
         assert!(run(&args(&["build", "/nonexistent-folder"])).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_romfs_package_reads_as_the_same_package_as_the_zip() {
+        let dir = std::env::temp_dir().join(format!("opentabula-romfs-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (zip_file, rom_file) = (dir.join("hello.zip"), dir.join("hello.romfs"));
+        let src = format!("{ROOT}/layouts/packages/hello");
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(run(&args(&["build", &src, "-o", zip_file.to_str().unwrap()])).unwrap());
+        assert!(run(&args(&["build", &src, "--romfs", "-o", rom_file.to_str().unwrap()])).unwrap());
+        assert!(run(&args(&["check", rom_file.to_str().unwrap()])).unwrap());
+        let (z, r) = (std::fs::read(&zip_file).unwrap(), std::fs::read(&rom_file).unwrap());
+        assert!(romfs::is_romfs(&r) && !romfs::is_romfs(&z));
+        let (pz, pr) = (package::parse(&z).unwrap(), package::parse(&r).unwrap());
+        assert_eq!((&pz.id, &pz.name, &pz.version), (&pr.id, &pr.name, &pr.version));
+        assert_eq!(pz.permissions(), pr.permissions());
+        let sorted = |p: &package::Package| {
+            let mut f = p.files.clone();
+            f.sort();
+            f
+        };
+        assert_eq!(sorted(&pz), sorted(&pr), "the same files");
+        assert_ne!(pz.hash, pr.hash, "the hash is of the image, so the two differ");
+        // A damaged image is refused, and the default name is .romfs.
+        let mut bad = r.clone();
+        let last = bad.len() - 5;
+        bad[last] ^= 1;
+        std::fs::write(&rom_file, bad).unwrap();
+        assert!(!run(&args(&["check", rom_file.to_str().unwrap()])).unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
