@@ -18,7 +18,7 @@ use opentabula_core::json::from_json;
 use opentabula_core::settings::{accept_change, allow_reading, check_code, Change, Form, Reply};
 use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 
-use crate::{render_main, Secrets, Shared};
+use crate::{apps, render_main, Secrets, Shared};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -143,6 +143,7 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form) -
                         "Trying the network. This access point closes while it tries, and comes back if that fails."
                     }
                     Endpoint::Location => "Saved. The forecast updates after the access point is closed.",
+                    Endpoint::ServerMode => reply.message,
                     _ if form.remove.is_empty() => "Saved. The calendar loads after the access point is closed.",
                     _ => reply.message,
                 };
@@ -339,7 +340,12 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let json = to_json(&shared.lock().unwrap().packages_info);
             reply(request, 200, route.content_type, json.as_bytes())
         }
-        Endpoint::Location | Endpoint::Wifi | Endpoint::Calendar | Endpoint::Name | Endpoint::Package => {
+        Endpoint::Location
+        | Endpoint::Wifi
+        | Endpoint::Calendar
+        | Endpoint::Name
+        | Endpoint::Package
+        | Endpoint::ServerMode => {
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };
@@ -364,6 +370,57 @@ const CONNECTIVITY_CHECKS: [&str; 9] = [
     "/success.txt",
 ];
 
+/// Sends a page app's reply: its headers (a policy that blocks scripts), and where to go
+/// for a redirect.
+fn send_page(request: Request<&mut EspHttpConnection>, page: &opentabula_script::pages::Reply) -> Result<(), Error> {
+    let mut headers: Vec<(&str, &str)> = vec![("Content-Type", page.content_type)];
+    headers.extend(opentabula_script::pages::Reply::headers());
+    if let Some(location) = &page.location {
+        headers.push(("Location", location.as_str()));
+    }
+    request.into_response(page.status, None, &headers)?.write_all(&page.body)?;
+    Ok(())
+}
+
+/// The request body, up to the page apps' limit and one byte more, so the host can say 413.
+fn read_app_body(request: &mut Request<&mut EspHttpConnection>) -> Result<Vec<u8>, Error> {
+    let limit = opentabula_script::pages::BODY_LIMIT + 1;
+    let mut body = Vec::new();
+    let mut chunk = [0u8; 512];
+    while body.len() < limit {
+        let n = request.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&chunk[..n.min(limit - body.len())]);
+    }
+    Ok(body)
+}
+
+fn serve_app(shared: &Mutex<Shared>, mut request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
+    let method = match request.method() {
+        Method::Get => "GET",
+        Method::Post => "POST",
+        _ => "OTHER",
+    };
+    let target = request.uri().to_string();
+    let content_type = request.header("Content-Type").unwrap_or("").to_string();
+    let body = read_app_body(&mut request)?;
+    // Which page, never what was sent.
+    log::info!("web: {method} {}", target.split('?').next().unwrap_or(""));
+    let page = apps::answer(shared, method, &target, &content_type, &body);
+    send_page(request, &page)
+}
+
+fn serve_push(shared: &Mutex<Shared>, mut request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
+    let id = request.uri().split('?').next().unwrap_or("").strip_prefix("/data/").unwrap_or("").to_string();
+    let key = request.header("X-Key").map(str::to_string);
+    let body = read_app_body(&mut request)?;
+    log::info!("web: push to a source");
+    let page = apps::push(shared, &id, key.as_deref(), &body);
+    send_page(request, &page)
+}
+
 fn connectivity_check(shared: &Mutex<Shared>, request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
     let (on_ap, ip) = {
         let s = shared.lock().unwrap();
@@ -380,11 +437,23 @@ fn connectivity_check(shared: &Mutex<Shared>, request: Request<&mut EspHttpConne
 
 pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error> {
     // The Lua parser recurses, and the private screen is drawn here.
-    let mut server = EspHttpServer::new(&Configuration { stack_size: 32 * 1024, ..Default::default() })?;
+    // Wildcard paths for the page apps and pushes; the other routes stay exact.
+    let mut server =
+        EspHttpServer::new(&Configuration { stack_size: 32 * 1024, uri_match_wildcard: true, ..Default::default() })?;
     for route in ROUTES.iter() {
         let s = shared.clone();
         let method = if route.post { Method::Post } else { Method::Get };
         server.fn_handler(route.path, method, move |request| serve(&s, route, request))?;
+    }
+    for method in [Method::Get, Method::Post] {
+        for path in ["/apps", "/apps/*"] {
+            let s = shared.clone();
+            server.fn_handler(path, method, move |request| serve_app(&s, request))?;
+        }
+    }
+    {
+        let s = shared.clone();
+        server.fn_handler("/data/*", Method::Post, move |request| serve_push(&s, request))?;
     }
     for path in CONNECTIVITY_CHECKS {
         let s = shared.clone();

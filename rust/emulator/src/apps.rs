@@ -10,7 +10,7 @@ use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
 use opentabula_script::manifest::Manifest;
 use opentabula_script::pages::{self, Reply};
-use opentabula_script::{run_request, scene, Limits};
+use opentabula_script::scene;
 
 use super::{context, Options};
 
@@ -92,7 +92,7 @@ impl Apps {
             return plain(404, "no such source takes pushes");
         }
         let data = self.live.get(id).cloned().unwrap_or_else(Value::map);
-        match pages::push(&data, &options.push_key, key, body) {
+        match pages::push(&data, &pages::key_hash(&options.push_key), key, body) {
             Ok(new) => {
                 self.live.set(id, new);
                 plain(200, "ok")
@@ -101,88 +101,35 @@ impl Apps {
         }
     }
 
-    /// The list of apps at `/apps/`.
-    fn index(&self) -> Reply {
-        let mut body = String::from("<h1>Apps</h1><ul>");
-        for app in &self.apps {
-            body.push_str(&format!("<li><a href=\"/apps/{0}/\">{1}</a></li>", app.id, app.title));
-        }
-        body.push_str("</ul>");
-        if self.apps.is_empty() {
-            body = "<h1>Apps</h1><p class=\"muted\">This layout has no page apps.</p>".into();
-        }
-        Reply {
-            status: 200,
-            content_type: "text/html; charset=utf-8",
-            location: None,
-            body: pages::page("Apps", &body).into_bytes(),
-        }
-    }
-
     /// Answers a request for `target` (the path and query as sent).
     pub fn answer(&mut self, options: &Options, method: &str, target: &str, content_type: &str, body: &[u8]) -> Reply {
-        let (path, query) = target.split_once('?').unwrap_or((target, ""));
-        let rest = path.strip_prefix("/apps").unwrap_or("");
-        if rest.is_empty() || rest == "/" {
-            return self.index();
-        }
-        let rest = rest.strip_prefix('/').unwrap_or(rest);
-        let (id, below) =
-            rest.split_once('/').map_or((rest, "/"), |(id, tail)| (id, &path[path.len() - tail.len() - 1..]));
-        let Some(index) = self.apps.iter().position(|a| a.id == id) else {
-            return pages::error_reply("Apps", 404, "There is no such app.");
-        };
-        let title = self.apps[index].title.clone();
-        let req = match pages::request_value(id, method, below, query, content_type, body) {
-            Ok(req) => req,
-            Err(e) => {
-                let status = if e.contains("too large") {
-                    413
-                } else if e.contains("not supported") {
-                    405
-                } else {
-                    400
-                };
-                return pages::error_reply(&title, status, &e);
+        let (id, below, query) = match pages::route(target) {
+            Some(pages::Route::App { id, below, query }) => (id, below, query),
+            _ => {
+                let list: Vec<(&str, &str)> = self.apps.iter().map(|a| (a.id.as_str(), a.title.as_str())).collect();
+                return pages::index(&list);
             }
         };
-        let app = &self.apps[index];
+        let Some(app) = self.apps.iter().find(|a| a.id == id) else {
+            return pages::error_reply("Apps", 404, "There is no such app.");
+        };
         let source = match std::fs::read_to_string(self.base.join(&app.script)) {
             Ok(text) => text,
-            Err(e) => return pages::error_reply(&title, 500, &format!("{}: {e}", app.script)),
+            Err(e) => return pages::error_reply(&app.title, 500, &format!("{}: {e}", app.script)),
         };
         let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
         let data = self.live.get(id).cloned().unwrap_or_else(Value::map);
-        let out = run_request(
-            &source,
-            &app.script,
-            &data,
-            &app.settings,
-            &req,
-            context(options, 0, 0),
-            Limits::request(),
-            Some(&find),
-        );
-        if !out.outcome.log.is_empty() {
-            eprintln!("[{id}] {}", out.outcome.log.trim_end());
+        let page =
+            pages::App { id: &app.id, title: &app.title, name: &app.script, source: &source, settings: &app.settings };
+        let served =
+            pages::serve(&page, &data, method, below, query, content_type, body, context(options, 0, 0), Some(&find));
+        if !served.log.is_empty() {
+            eprintln!("[{id}] {}", served.log);
         }
-        let answer = match (out.outcome.ok, out.response) {
-            (true, Some(answer)) => answer,
-            _ => {
-                eprintln!("[{id}] error: {}", out.outcome.error);
-                return pages::error_reply(&title, 500, &format!("The app failed: {}", out.outcome.error));
-            }
-        };
-        match pages::reply(id, &title, &answer) {
-            Ok(reply) => {
-                self.live.set(id, out.data);
-                reply
-            }
-            Err(e) => {
-                eprintln!("[{id}] bad answer: {e}");
-                pages::error_reply(&title, 500, &format!("The app gave a bad answer: {e}"))
-            }
+        if let Some(new) = served.data {
+            self.live.set(id, new);
         }
+        served.reply
     }
 }
 

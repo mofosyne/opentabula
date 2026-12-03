@@ -113,6 +113,8 @@ pub enum Change {
     /// A change to the library of packages. Nothing runs until the owner holds
     /// the top button on the device.
     Package(PackageChange),
+    /// Server mode off (at once) or on (after the top button is held, on mains power).
+    ServerMode(bool),
 }
 
 #[derive(Debug, PartialEq)]
@@ -335,6 +337,13 @@ pub fn accept_change(
                 _ => Err(reply(400, "The action is add, update or remove.")),
             }
         }
+        Endpoint::ServerMode => match form.action.as_str() {
+            "off" => Ok((Change::ServerMode(false), reply(202, "Server mode is off."))),
+            "on" => {
+                Ok((Change::ServerMode(true), reply(202, "Hold the top button on the device to turn server mode on.")))
+            }
+            _ => Err(reply(400, "The action is on or off.")),
+        },
         _ => Err(reply(404, "No such setting.")),
     }
 }

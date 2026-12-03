@@ -30,6 +30,7 @@ Only while the settings page is open on the device (middle button, or its access
 | `/preview` | Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status}`. Needs the code only while a calendar is set. Changes nothing. |
 | `/settings/scene` | Body: a scene as JSON, widgets from `/widgets.json` only. Saves it and shows it. `{"widgets": []}` goes back to the full-screen layout. |
 | `/settings/package` | Fields `action` (`add`, `update` or `remove`), `url` (https, for add) and `id` (for update and remove). The device downloads the package and shows what it asks for; it runs only after the owner holds the top button on the device. |
+| `/settings/servermode` | Field `action`: `off` turns server mode off at once; `on` asks, and it turns on only after the owner holds the top button on the device, and only on mains power. While on, the device serves its page apps under `/apps/` and takes `POST /data/<source>`, and does not deep sleep. |
 
 # Draw API
 

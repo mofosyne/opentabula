@@ -8,6 +8,7 @@
 //! lists the other OpenTabula devices it finds.
 //! Not yet: deep sleep.
 
+mod apps;
 mod battery;
 mod builtin;
 mod captive;
@@ -36,6 +37,7 @@ use opentabula_core::font::find_font;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::pages::{draw_access_point, draw_settings, AccessPointInfo, SettingsInfo};
 use opentabula_core::press::{Press, PressEvent};
+use opentabula_core::servermode;
 use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, PackageChange};
 use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
@@ -66,6 +68,9 @@ const CALENDAR_MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_BATCH: usize = 4;
 /// An unanswered request to approve a new address lapses after this long.
 const APPROVAL_LAPSES: Duration = Duration::from_secs(10 * 60);
+/// At or above this the device is taken to be on mains power (USB), or to have no battery.
+/// 4.19 V is what the contract notes was seen on USB; not yet checked on the board.
+const MAINS_VOLTS: f32 = 4.19;
 
 /// What the web copy of the panel must hide.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,6 +129,14 @@ pub struct Shared {
     /// last change to them came to.
     pub packages_info: Value,
     pub package_note: String,
+    /// Server mode: page apps under /apps/ and pushes at /data/ are answered. Needs mains power.
+    pub server_mode: bool,
+    pub on_mains: bool,
+    pub server_note: String,
+    /// The hash of each push source's key, by source id.
+    pub push_keys: Vec<(String, String)>,
+    /// A page app or a push changed a data set: the main loop redraws.
+    pub redraw: bool,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
     /// "in use by another device".
     pub name_state: String,
@@ -187,6 +200,8 @@ impl Shared {
             .set("calendar", self.last_calendar.as_str())
             .set("sources", self.source_status.clone())
             .set("package", self.package_note.as_str())
+            .set("server_mode", self.server_mode)
+            .set("server_note", self.server_note.as_str())
             .set("private", self.private_data())
             .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
@@ -273,6 +288,8 @@ enum Question {
     },
     /// Keep a package file and let it run.
     Package { library: Library, package: Box<Package>, bytes: Vec<u8>, host: String, update: bool },
+    /// Turn on server mode: the device then answers anyone on the network.
+    ServerMode,
 }
 
 struct Approval {
@@ -372,7 +389,83 @@ impl Device {
 
     fn read_battery(&mut self) {
         let volts = self.battery.as_mut().and_then(|b| b.volts());
-        self.shared().battery = volts;
+        let on_mains = volts.is_none_or(|v| v >= MAINS_VOLTS);
+        let turn_off = {
+            let mut s = self.shared();
+            s.battery = volts;
+            s.on_mains = on_mains;
+            let off = s.server_mode && !servermode::stays_on(s.server_mode, on_mains);
+            if off {
+                s.server_mode = false;
+                s.server_note = servermode::TURNED_OFF_ON_BATTERY.into();
+            }
+            off
+        };
+        if turn_off {
+            println!("server mode: turned off, the device is on battery");
+            self.config.server_mode = false;
+            self.save();
+        }
+    }
+
+    /// Turns server mode on or off and keeps the choice.
+    fn set_server_mode(&mut self, on: bool) {
+        self.config.server_mode = on;
+        self.save();
+        {
+            let mut s = self.shared();
+            s.server_mode = on;
+            s.server_note = if on { "Server mode is on." } else { "Server mode is off." }.into();
+        }
+        println!("server mode: {}", if on { "on" } else { "off" });
+    }
+
+    /// Asks the owner to hold the top button to turn server mode on, if it may be asked.
+    fn ask_server_mode(&mut self) {
+        let (on, mains) = {
+            let s = self.shared();
+            (s.server_mode, s.on_mains)
+        };
+        match servermode::may_ask_to_turn_on(on, mains) {
+            Ok(()) => self.ask(Question::ServerMode),
+            Err(refusal) => {
+                println!("server mode: {}", refusal.message);
+                self.shared().server_note = refusal.message.into();
+            }
+        }
+    }
+
+    /// Makes a new key for a source that takes pushes: shown once, on the console. Only its
+    /// hash is kept, and an older key stops working.
+    fn make_key(&mut self, id: &str) {
+        let takes_pushes = self.shared().sources.iter().any(|spec| {
+            spec.id == id
+                && Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()).is_ok_and(|m| m.push)
+        });
+        if !takes_pushes {
+            println!("key: no source called {id} in the scene takes pushes");
+            return;
+        }
+        // The radio must be on for the random values to be unpredictable.
+        if let Some(net) = &mut self.net {
+            net.warm_up_radio();
+        }
+        let mut bytes = [0u8; 16];
+        for chunk in bytes.chunks_mut(4) {
+            chunk.copy_from_slice(&net::random().to_le_bytes());
+        }
+        let key = opentabula_script::pages::new_key(&bytes);
+        let hash = opentabula_script::pages::key_hash(&key);
+        let keys = {
+            let mut s = self.shared();
+            s.push_keys.retain(|(k, _)| k != id);
+            s.push_keys.push((id.to_string(), hash));
+            s.push_keys.clone()
+        };
+        match apps::save_keys(&keys) {
+            Ok(()) => println!("key for {id}: {key}\n(shown once; `key {id}` again makes a new one and ends this one)"),
+            Err(e) => println!("key: cannot keep it: {e}"),
+        }
     }
 
     // ------------------------------------------------------------ drawing
@@ -815,6 +908,17 @@ impl Device {
                 self.commit_scene(scene, sources, placed, allow);
             }
             Question::Package { library, package, bytes, .. } => self.commit_package(library, *package, &bytes),
+            Question::ServerMode => {
+                // The power may have changed while the question waited.
+                let (on, mains) = {
+                    let s = self.shared();
+                    (s.server_mode, s.on_mains)
+                };
+                match servermode::may_ask_to_turn_on(on, mains) {
+                    Ok(()) => self.set_server_mode(true),
+                    Err(refusal) => self.shared().server_note = refusal.message.into(),
+                }
+            }
         }
         if self.show_settings {
             self.show(); // the panel still shows the question
@@ -826,6 +930,10 @@ impl Device {
         let Some(approval) = self.approval.take() else { return };
         match approval.question {
             Question::Hosts { .. } => println!("scene: not allowed ({why}), unchanged"),
+            Question::ServerMode => {
+                println!("server mode: not turned on ({why})");
+                self.shared().server_note = format!("Server mode not turned on: {why}");
+            }
             Question::Package { package, .. } => {
                 self.package_note(format!("{} {} not kept: {why}", package.name, package.version));
             }
@@ -850,6 +958,22 @@ impl Device {
                 }
                 if hosts.len() > 4 {
                     canvas.text(font("sans18"), 32, y, &format!("and {} more", hosts.len() - 4), Black, Align::Left, 736);
+                }
+            }
+            Question::ServerMode => {
+                canvas.text(font("bold32"), 32, 24, "Turn on server mode?", Black, Align::Left, 736);
+                canvas.fill_rect(32, 70, 736, 2, Black);
+                canvas.text(font("bold24"), 32, 90, "While it is on, this device:", Black, Align::Left, 736);
+                let lines = [
+                    "stays awake, and needs mains power",
+                    "answers anyone on your network at /apps/",
+                    "takes data pushed to it with a key, at /data/",
+                    "turns itself off if it finds it is on battery",
+                ];
+                let mut y = 130;
+                for line in lines {
+                    canvas.text(font("sans18"), 44, y, &format!("- {line}"), Black, Align::Left, 724);
+                    y += 30;
                 }
             }
             Question::Package { package, host, update, .. } => {
@@ -1238,6 +1362,8 @@ impl Device {
             Change::Name(name) => self.set_name(name),
             Change::Scene(json) => self.set_scene(&json),
             Change::Package(change) => self.change_package(change),
+            Change::ServerMode(false) => self.set_server_mode(false),
+            Change::ServerMode(true) => self.ask_server_mode(),
         }
     }
 
@@ -1376,6 +1502,22 @@ impl Device {
                     _ => println!("usage: package [list] | add URL | update ID | remove ID"),
                 }
             }
+            "server" => match console::take_word(&mut rest, separator) {
+                "on" => self.ask_server_mode(),
+                "off" => self.set_server_mode(false),
+                _ => {
+                    let s = self.shared();
+                    println!("server mode: {} (usage: server on | server off) {}", if s.server_mode { "on" } else { "off" }, s.server_note);
+                }
+            },
+            "key" => {
+                let id = console::take_word(&mut rest, separator).to_string();
+                if id.is_empty() {
+                    println!("usage: key SOURCE_ID");
+                } else {
+                    self.make_key(&id);
+                }
+            }
             "hosts" => {
                 // The addresses sources' site settings may use, each approved on the device.
                 if rest == "forget" {
@@ -1510,6 +1652,12 @@ fn main() {
         approved_hosts: config.hosts.clone(),
         packages_info: Value::from(Vec::<Value>::new()),
         package_note: String::new(),
+        server_mode: config.server_mode,
+        // Known after the first battery reading.
+        on_mains: false,
+        server_note: String::new(),
+        push_keys: apps::load_keys(),
+        redraw: false,
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
@@ -1565,6 +1713,10 @@ fn main() {
             device.run_command(&line);
         }
         device.apply_pending();
+        // A page app or a push changed a data set.
+        if std::mem::take(&mut device.shared().redraw) {
+            device.show_main_if_due(true);
+        }
 
         let now_ms = start.elapsed().as_millis() as u32;
         let down = [top.is_low(), middle.is_low(), bottom.is_low()];

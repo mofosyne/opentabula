@@ -22,6 +22,8 @@ pub struct Config {
     /// Addresses (host names) a source's `site` setting may use, each approved
     /// on the device. Sources built into the firmware list their own hosts.
     pub hosts: Vec<String>,
+    /// Whether server mode (page apps, pushes) is on; off unless the owner turned it on.
+    pub server_mode: bool,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -78,6 +80,7 @@ pub fn load() -> Config {
         name: get(c"name").unwrap_or_default(),
         scene: get(c"scene").unwrap_or_default(),
         hosts: get(c"hosts").unwrap_or_default().split(',').filter(|h| !h.is_empty()).map(String::from).collect(),
+        server_mode: get(c"srv").as_deref() == Some("1"),
     }
 }
 
@@ -101,5 +104,6 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"name", &config.name)?;
     text(c"scene", &config.scene)?;
     text(c"hosts", &config.hosts.join(","))?;
+    text(c"srv", if config.server_mode { "1" } else { "" })?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

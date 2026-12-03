@@ -17,6 +17,7 @@ pub mod png;
 pub mod press;
 pub mod qr;
 pub mod schedule;
+pub mod servermode;
 pub mod settings;
 pub mod sha256;
 pub mod slots;

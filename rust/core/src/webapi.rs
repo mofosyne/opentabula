@@ -16,6 +16,7 @@ pub enum Endpoint {
     Scene,
     Packages,
     Package,
+    ServerMode,
     Location,
     Wifi,
     Calendar,
@@ -30,7 +31,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 17] = [
+pub const ROUTES: [Route; 18] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -149,6 +150,13 @@ pub const ROUTES: [Route; 17] = [
         path: "/settings/package",
         content_type: "text/plain; charset=utf-8",
         doc: "Fields `action` (`add`, `update` or `remove`), `url` (https, for add) and `id` (for update and remove). The device downloads the package and shows what it asks for; it runs only after the owner holds the top button on the device.",
+    },
+    Route {
+        endpoint: Endpoint::ServerMode,
+        post: true,
+        path: "/settings/servermode",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Field `action`: `off` turns server mode off at once; `on` asks, and it turns on only after the owner holds the top button on the device, and only on mains power. While on, the device serves its page apps under `/apps/` and takes `POST /data/<source>`, and does not deep sleep.",
     },
 ];
 
