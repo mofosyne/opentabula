@@ -69,8 +69,13 @@ const MAX_BATCH: usize = 4;
 /// An unanswered request to approve a new address lapses after this long.
 const APPROVAL_LAPSES: Duration = Duration::from_secs(10 * 60);
 /// At or above this the device is taken to be on mains power (USB), or to have no battery.
-/// 4.19 V is what the contract notes was seen on USB; not yet checked on the board.
-const MAINS_VOLTS: f32 = 4.19;
+/// Measured 2026-12-03 on the owner's board: 4.14 V on USB with a charged battery (the
+/// 4.19 V first guessed from the C++ bring-up notes is above that, which made server mode
+/// impossible to turn on). Not measured on battery alone, so this is a heuristic: a fully
+/// charged battery just unplugged also passes until it sags below this, and a flat battery
+/// being charged reads below it. Both fail safe: the first turns server mode off after a
+/// while, the second refuses it. A sure answer needs a USB power signal the board lacks.
+const MAINS_VOLTS: f32 = 4.10;
 
 /// What the web copy of the panel must hide.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -260,12 +265,12 @@ pub fn check_scene(scene_value: &Value) -> Result<(Vec<SourceSpec>, Vec<Placed>)
     }
     let sources = scene::parse_sources(scene_value)?;
     for s in &sources {
-        if builtin::source(&s.script).is_none() {
+        if !builtin::has_source(&s.script) {
             return Err(format!("{} is not a source on this device", s.script));
         }
         let manifest = Manifest::parse(&builtin::manifest(&s.script).unwrap_or_default())?;
-        if !manifest.fetch {
-            return Err(format!("{}: fetches nothing; page apps and pushes are not on this device yet", s.script));
+        if !(manifest.fetch || manifest.pages || manifest.push) {
+            return Err(format!("{}: it fetches nothing, serves no pages and takes no pushes", s.script));
         }
     }
     scene::validate_scene(&sources, &placed, &builtin::manifest)
@@ -367,6 +372,9 @@ struct Device {
     approval: Option<Approval>,
     /// The packages the owner added, and their approvals.
     library: Library,
+    /// Presses typed on the USB console (`button top hold`), for the loop to treat
+    /// as the buttons' own: top, middle, bottom.
+    injected: [Option<PressEvent>; 3],
 }
 
 impl Device {
@@ -1476,6 +1484,32 @@ impl Device {
                     println!("usage: scene, scene NAME (a built-in scene), scene {{JSON}}, scene approve|deny, or: scene off");
                 }
             }
+            // A press as if by hand, for testing with the board on a desk: it goes through the same
+            // code as the buttons, so approvals and pages behave as they do for a person. Only the
+            // USB console takes it (there is no such web route: anyone on the network could then
+            // allow packages, addresses and server mode), and USB is as much access as the buttons.
+            "button" => {
+                let which = console::take_word(&mut rest, separator);
+                let kind = console::take_word(&mut rest, separator);
+                let index = match which {
+                    "top" => Some(0),
+                    "middle" => Some(1),
+                    "bottom" => Some(2),
+                    _ => None,
+                };
+                let press = match kind {
+                    "" | "short" => Some(PressEvent::Short),
+                    "hold" => Some(PressEvent::Hold),
+                    _ => None,
+                };
+                match (index, press) {
+                    (Some(i), Some(p)) => {
+                        println!("button: {which} {}", if p == PressEvent::Hold { "hold" } else { "short" });
+                        self.injected[i] = Some(p);
+                    }
+                    _ => println!("usage: button top|middle|bottom [short|hold]"),
+                }
+            }
             "package" => {
                 let sub = console::take_word(&mut rest, separator);
                 match sub {
@@ -1563,8 +1597,8 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], hosts [forget], package [add URL|update ID|remove ID], fetch, redraw, settings, ap, \
-                 forget"
+                 scene [NAME|off], hosts [forget], package [add URL|update ID|remove ID], button top|middle|bottom [hold], fetch, redraw, settings, \
+                 ap, forget"
             ),
         }
     }
@@ -1694,6 +1728,7 @@ fn main() {
         epoch: Instant::now(),
         next_sources: None,
         approval: None,
+        injected: [None; 3],
         library: match keep::load_library() {
             None => Library::default(),
             Some(text) => Library::from_json(&text).unwrap_or_else(|e| {
@@ -1720,7 +1755,12 @@ fn main() {
 
         let now_ms = start.elapsed().as_millis() as u32;
         let down = [top.is_low(), middle.is_low(), bottom.is_low()];
-        let events: Vec<_> = (0..3).map(|i| presses[i].sample(down[i], now_ms)).collect();
+        let mut events: Vec<_> = (0..3).map(|i| presses[i].sample(down[i], now_ms)).collect();
+        for (event, injected) in events.iter_mut().zip(device.injected.iter_mut()) {
+            if let Some(press) = injected.take() {
+                *event = Some(press);
+            }
+        }
         if device.approval.as_ref().is_some_and(|a| a.since.elapsed() >= APPROVAL_LAPSES) {
             device.cancel_approval("nobody held the top button within 10 minutes");
         }

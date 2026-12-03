@@ -614,8 +614,8 @@ First app: `layouts/sources/bookings.lua` with the `room` widget (`layouts/previ
 
 ### As built on the device
 
-Written without the board and **not compiled or tried on hardware**; CI compiles it. In
-`rust/firmware`: `apps.rs` answers `/apps` and `/apps/ID/...` and `POST /data/ID`, using the
+Written without the board, then reviewed, merged and **tried on the board on 2026-12-03** (see
+the end of this section). In `rust/firmware`: `apps.rs` answers `/apps` and `/apps/ID/...` and `POST /data/ID`, using the
 same code as the emulator (`opentabula_script::pages::serve`, `route`, `push`); a page app's data
 set is kept in flash like any source's, and a write redraws the screen. The scene must list
 the source and its manifest must say `"pages": true` (or `"push": true`); a scene may hold
@@ -626,12 +626,37 @@ only one page app (the check refuses two). A page app is a built-in source or a 
   or `POST /settings/servermode` (with the settings code) only asks; the panel shows what
   it allows and it turns on after the top button is held; `server off` or the same POST with
   `off` turns it off at once. Kept in flash. While off, `/apps` and `/data` answer 503.
-- **Mains power:** taken to be a battery reading of 4.19 V or more, or no battery. That
-  threshold is the contract's note about USB, **not checked on the board**. Found to be on battery,
-  the device turns server mode off and says so in the status.
+- **Mains power:** taken to be a battery reading of 4.10 V or more, or no battery. The first
+  guess, 4.19 V (the C++ bring-up note), is above the 4.14 V the owner's board reads on USB
+  with a charged battery (2026-12-03), so server mode could never be turned on; 4.10 V is
+  below that. It is still a heuristic, **not measured on battery alone**: a full battery just
+  unplugged passes until it sags, and a flat battery being charged reads low. Both fail safe
+  (server mode turns itself off after a while; or is refused). Found to be on battery, the
+  device turns server mode off and says so in the status.
 - **Push keys:** `key SOURCE_ID` on the console makes a key (16 random bytes, 32 hex digits),
   shows it once and keeps only its SHA-256; a new key ends the old one. A push needs the key
   in `X-Key`, and a source with no key yet refuses with 403.
+- **Known limits** (found in review, 2026-12-03): every accepted request to an app or a push
+  writes the data set to flash, so someone on the network could wear the store by sending many
+  (keys protect pushes; page apps are open): a minimum time between writes is wanted. A source
+  that both fetches and serves pages can lose a booking made while its fetch is running (the
+  fetch writes its older copy back). The web server's handler limit was raised from 32,
+  which the routes had just reached.
+- **Tried on the board** (sample sources `bookings` and `stock-push` in a scene): off by default,
+  `/apps/` and `/data/` answer 503; the question is on the panel and the middle button says no;
+  the top button held turns it on (4.14 V counted as mains with the 4.10 V threshold); it
+  stays on, with the bookings, note, stock list and push key, across a restart; a booking made
+  from curl was kept and an overlapping one refused (409); the note and a pushed stock list
+  reached the panel; pushes with no key, a wrong key or no header got 403, a private name 422;
+  `server off` made both answer 503 again, also after a restart. Review found three things, all
+  fixed: the mains threshold (4.19 V made it impossible to turn on), the web server's handler
+  limit, and the device's scene check, which still refused any source that does not fetch, so a
+  page app or a push source could not be put in a scene. Not measured: the power rule on battery
+  alone (needs USB unplugged while the voltage is read over Wi-Fi).
+- **Buttons from the USB console:** `button top|middle|bottom [hold]` makes the firmware treat
+  it as a press, through the same code as the buttons, so approvals can be tried with the board
+  on a desk. There is no such web route on purpose: anyone on the network could then allow
+  packages, addresses and server mode. USB is as much access as the buttons.
 - **Not built on the device:** the page widget with the QR code, the mark that stays, a
   settings-page form for server mode, keys on the admin page, access codes for pages, the
   `.local` name rule, export and import, local feeds. No deep sleep exists yet, so

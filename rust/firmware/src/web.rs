@@ -231,15 +231,19 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                     ));
                 }
             }
-            // Only sources that fetch: page apps and pushes are not on the device yet.
+            // Sources that fetch, serve pages or take pushes.
             let sources: Vec<Value> = crate::builtin::source_names()
                 .filter_map(|(name, source)| {
                     let manifest = crate::builtin::manifest(&format!("../sources/{name}.lua"));
                     let parsed = opentabula_script::manifest::Manifest::parse(manifest.as_deref().unwrap_or("")).ok()?;
-                    parsed.fetch.then(|| opentabula_script::scene::source_info(name, source, manifest.as_deref()))
+                    (parsed.fetch || parsed.pages || parsed.push)
+                        .then(|| opentabula_script::scene::source_info(name, source, manifest.as_deref()))
                 })
                 .chain(approved.iter().filter_map(|package| {
-                    let part = package.source.as_ref().filter(|part| part.manifest.fetch)?;
+                    let part = package
+                        .source
+                        .as_ref()
+                        .filter(|part| part.manifest.fetch || part.manifest.pages || part.manifest.push)?;
                     Some(opentabula_script::scene::source_info(
                         &format!("pkg:{}", package.id),
                         &part.lua,
@@ -438,8 +442,14 @@ fn connectivity_check(shared: &Mutex<Shared>, request: Request<&mut EspHttpConne
 pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error> {
     // The Lua parser recurses, and the private screen is drawn here.
     // Wildcard paths for the page apps and pushes; the other routes stay exact.
-    let mut server =
-        EspHttpServer::new(&Configuration { stack_size: 32 * 1024, uri_match_wildcard: true, ..Default::default() })?;
+    // `max_uri_handlers` is 32 by default and the routes, the phones' connectivity checks and the
+    // page apps and pushes were exactly 32: one more and the server would not start.
+    let mut server = EspHttpServer::new(&Configuration {
+        stack_size: 32 * 1024,
+        uri_match_wildcard: true,
+        max_uri_handlers: 48,
+        ..Default::default()
+    })?;
     for route in ROUTES.iter() {
         let s = shared.clone();
         let method = if route.post { Method::Post } else { Method::Get };
