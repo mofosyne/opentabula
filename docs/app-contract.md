@@ -612,6 +612,42 @@ Sample: `layouts/sources/stock-push.json` and `layouts/preview/push.json`.
 
 First app: `layouts/sources/bookings.lua` with the `room` widget (`layouts/preview/room.json`).
 
+### As built on the device
+
+Written without the board and **not compiled or tried on hardware**; CI compiles it. In
+`rust/firmware`: `apps.rs` answers `/apps` and `/apps/ID/...` and `POST /data/ID`, using the
+same code as the emulator (`opentabula_script::pages::serve`, `route`, `push`); a page app's data
+set is kept in flash like any source's, and a write redraws the screen. The scene must list
+the source and its manifest must say `"pages": true` (or `"push": true`); a scene may hold
+only one page app (the check refuses two). A page app is a built-in source or a package's
+`source.pages` file.
+
+- **Server mode** (`opentabula_core::servermode`): off by default; the console's `server on`
+  or `POST /settings/servermode` (with the settings code) only asks; the panel shows what
+  it allows and it turns on after the top button is held; `server off` or the same POST with
+  `off` turns it off at once. Kept in flash. While off, `/apps` and `/data` answer 503.
+- **Mains power:** taken to be a battery reading of 4.10 V or more, or no battery. The first
+  guess, 4.19 V (the C++ bring-up note), is above the 4.14 V the owner's board reads on USB
+  with a charged battery (2026-12-03), so server mode could never be turned on; 4.10 V is
+  below that. It is still a heuristic, **not measured on battery alone**: a full battery just
+  unplugged passes until it sags, and a flat battery being charged reads low. Both fail safe
+  (server mode turns itself off after a while; or is refused). Found to be on battery, the
+  device turns server mode off and says so in the status.
+- **Push keys:** `key SOURCE_ID` on the console makes a key (16 random bytes, 32 hex digits),
+  shows it once and keeps only its SHA-256; a new key ends the old one. A push needs the key
+  in `X-Key`, and a source with no key yet refuses with 403.
+- **Known limits** (found in review, 2026-12-03): every accepted request to an app or a push
+  writes the data set to flash, so someone on the network could wear the store by sending many
+  (keys protect pushes; page apps are open): a minimum time between writes is wanted. A source
+  that both fetches and serves pages can lose a booking made while its fetch is running (the
+  fetch writes its older copy back). The web server's handler limit was raised from 32,
+  which the routes had just reached.
+- **Not built on the device:** the page widget with the QR code, the mark that stays, a
+  settings-page form for server mode, keys on the admin page, access codes for pages, the
+  `.local` name rule, export and import, local feeds. No deep sleep exists yet, so
+  "no sleep while serving" has nothing to stop. Data is in the same flash area as fetched data,
+  which is erased if the area cannot be read, so bookings can be lost then.
+
 ### Server mode
 
 Serving a page app changes how the device behaves: it stays awake, needs mains

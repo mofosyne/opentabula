@@ -14,7 +14,10 @@
 //! `redirect`).
 
 use opentabula_core::json::{from_json, to_json};
+use opentabula_core::sha256::{hex, sha256};
 use opentabula_core::slots::Value;
+
+use crate::{run_request, Context, Libraries, Limits};
 
 /// The largest request body a page app is given.
 pub const BODY_LIMIT: usize = 16 * 1024;
@@ -267,16 +270,30 @@ pub fn reply(id: &str, title: &str, answer: &str) -> Result<Reply, String> {
     }
 }
 
-/// A push: `body` (JSON, an object) sent with `given` as the key, for a source whose key is
-/// `key`. The values in the body replace the same names in `data`; `null` removes one; other
-/// values stay. Returns the new data set, or the status and a sentence. Nothing changes on an
-/// error. A name starting with `_` is the source's own and cannot be pushed.
-pub fn push(data: &Value, key: &str, given: Option<&str>, body: &[u8]) -> Result<Value, (u16, String)> {
+/// A key for a source that takes pushes, made from 16 random bytes the host supplies: 32
+/// hex digits. Shown once; the device keeps only [`key_hash`] of it.
+pub fn new_key(random: &[u8; 16]) -> String {
+    random.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// What the device keeps of a key: `sha256:` and the hash, so a copy of the stored list does
+/// not give the key away.
+pub fn key_hash(key: &str) -> String {
+    format!("sha256:{}", hex(&sha256(key.as_bytes())))
+}
+
+/// A push: `body` (JSON, an object) sent with `given` as the key, for a source whose stored
+/// key hash is `stored` (see [`key_hash`]). The values in the body replace the same names in
+/// `data`; `null` removes one; other values stay. Returns the new data set, or the status and
+/// a sentence. Nothing changes on an error. A name starting with `_` is the source's own and
+/// cannot be pushed.
+pub fn push(data: &Value, stored: &str, given: Option<&str>, body: &[u8]) -> Result<Value, (u16, String)> {
     // Compared without stopping at the first difference.
     let same = given.is_some_and(|g| {
-        g.len() == key.len()
-            && !key.is_empty()
-            && g.bytes().zip(key.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
+        let theirs = key_hash(g);
+        theirs.len() == stored.len()
+            && !stored.is_empty()
+            && theirs.bytes().zip(stored.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
     });
     if !same {
         return Err((403, "the key is missing or wrong".into()));
@@ -299,6 +316,120 @@ pub fn push(data: &Value, key: &str, given: Option<&str>, body: &[u8]) -> Result
         crate::fetch::set_value(&mut out, &name, value).map_err(|e| (413, e))?;
     }
     Ok(out)
+}
+
+/// Where a request to `/apps...` goes.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Route<'a> {
+    /// `/apps` or `/apps/`: the list of apps.
+    Index,
+    /// `/apps/ID/BELOW?QUERY`: `below` is the path below the app, `/` for its root.
+    App { id: &'a str, below: &'a str, query: &'a str },
+}
+
+/// Splits a request target (the path and query as sent). `None` if it is not under `/apps`.
+pub fn route(target: &str) -> Option<Route<'_>> {
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let rest = path.strip_prefix("/apps")?;
+    if rest.is_empty() || rest == "/" {
+        return Some(Route::Index);
+    }
+    let rest = rest.strip_prefix('/')?;
+    Some(match rest.split_once('/') {
+        Some((id, tail)) => Route::App { id, below: &path[path.len() - tail.len() - 1..], query },
+        None => Route::App { id: rest, below: "/", query },
+    })
+}
+
+/// The list of apps at `/apps/`: id and title of each.
+pub fn index(apps: &[(&str, &str)]) -> Reply {
+    let mut body = String::from("<h1>Apps</h1>");
+    if apps.is_empty() {
+        body.push_str("<p class=\"muted\">This device has no page apps.</p>");
+    } else {
+        body.push_str("<ul>");
+        for (id, title) in apps {
+            body.push_str(&format!("<li><a href=\"/apps/{}/\">{}</a></li>", escape(id), escape(title)));
+        }
+        body.push_str("</ul>");
+    }
+    Reply {
+        status: 200,
+        content_type: "text/html; charset=utf-8",
+        location: None,
+        body: page("Apps", &body).into_bytes(),
+    }
+}
+
+/// A page app: its Lua and settings.
+pub struct App<'a> {
+    pub id: &'a str,
+    /// The name on the bar of its pages.
+    pub title: &'a str,
+    /// The script's name, for error messages.
+    pub name: &'a str,
+    pub source: &'a str,
+    pub settings: &'a Value,
+}
+
+/// What one request came to.
+pub struct Served {
+    pub reply: Reply,
+    /// The app's data set after the request, if the run succeeded and the answer was good; the
+    /// host keeps it (writing only if it changed). `None` leaves the data as it was.
+    pub data: Option<Value>,
+    /// What the script printed, and why a run failed, for the host's log. Never page contents.
+    pub log: String,
+}
+
+/// Answers a request to a page app: checks the request, runs `handle(req, ctx)`, checks its
+/// answer and wraps it. Any failure is an error page and leaves the data alone.
+#[allow(clippy::too_many_arguments)]
+pub fn serve(
+    app: &App,
+    data: &Value,
+    method: &str,
+    below: &str,
+    query: &str,
+    content_type: &str,
+    body: &[u8],
+    context: Context,
+    libraries: Option<Libraries>,
+) -> Served {
+    let failed = |status: u16, message: &str, log: String| Served {
+        reply: error_reply(app.title, status, message),
+        data: None,
+        log,
+    };
+    let req = match request_value(app.id, method, below, query, content_type, body) {
+        Ok(req) => req,
+        Err(e) => {
+            let status = if e.contains("too large") {
+                413
+            } else if e.contains("not supported") {
+                405
+            } else {
+                400
+            };
+            return failed(status, &e, String::new());
+        }
+    };
+    let out = run_request(app.source, app.name, data, app.settings, &req, context, Limits::request(), libraries);
+    let mut log = out.outcome.log.trim_end().to_string();
+    let answer = match (out.outcome.ok, out.response) {
+        (true, Some(answer)) => answer,
+        _ => {
+            log.push_str(&format!("\nerror: {}", out.outcome.error));
+            return failed(500, &format!("The app failed: {}", out.outcome.error), log);
+        }
+    };
+    match reply(app.id, app.title, &answer) {
+        Ok(reply) => Served { reply, data: Some(out.data), log },
+        Err(e) => {
+            log.push_str(&format!("\nbad answer: {e}"));
+            failed(500, &format!("The app gave a bad answer: {e}"), log)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -464,9 +595,9 @@ mod tests {
     fn pushes_replace_values_with_the_right_key() {
         let mut data = Value::map();
         data.set("items", from_json("[1]").unwrap()).set("_secret", "mine").set("keep", 1);
-        let new = push(&data, "k3y", Some("k3y"), br#"{"items":[1,2],"extra":"x","keep":null}"#).unwrap();
+        let new = push(&data, &key_hash("k3y"), Some("k3y"), br#"{"items":[1,2],"extra":"x","keep":null}"#).unwrap();
         assert_eq!(to_json(&new), r#"{"items":[1,2],"_secret":"mine","extra":"x"}"#);
-        assert_eq!(push(&data, "k", Some("k"), b"{}").unwrap(), data);
+        assert_eq!(push(&data, &key_hash("k"), Some("k"), b"{}").unwrap(), data);
         for (key, given, body, status) in [
             ("k3y", None, &br#"{}"#[..], 403),
             ("k3y", Some("wrong"), br#"{}"#, 403),
@@ -479,14 +610,80 @@ mod tests {
             ("k3y", Some("k3y"), br#"{"Bad":1}"#, 422),
             ("k3y", Some("k3y"), br#"{"":1}"#, 422),
         ] {
-            let err = push(&data, key, given, body).unwrap_err();
+            let stored = if key.is_empty() { String::new() } else { key_hash(key) };
+            let err = push(&data, &stored, given, body).unwrap_err();
             assert_eq!(err.0, status, "{key} {given:?} {}: {}", String::from_utf8_lossy(body), err.1);
         }
         let big = vec![b' '; crate::fetch::MAX_DATA_BYTES + 1];
-        assert_eq!(push(&data, "k", Some("k"), &big).unwrap_err().0, 413);
+        assert_eq!(push(&data, &key_hash("k"), Some("k"), &big).unwrap_err().0, 413);
         let huge = format!(r#"{{"a":"{}"}}"#, "x".repeat(crate::fetch::MAX_DATA_BYTES));
-        assert_eq!(push(&data, "k", Some("k"), huge.as_bytes()).unwrap_err().0, 413);
+        assert_eq!(push(&data, &key_hash("k"), Some("k"), huge.as_bytes()).unwrap_err().0, 413);
         // One bad name in the body: nothing is applied.
-        assert!(push(&data, "k", Some("k"), br#"{"ok":1,"Bad":2}"#).is_err());
+        assert!(push(&data, &key_hash("k"), Some("k"), br#"{"ok":1,"Bad":2}"#).is_err());
+    }
+
+    #[test]
+    fn keys_are_made_from_random_bytes_and_only_their_hash_is_kept() {
+        let key = new_key(&[0xAB; 16]);
+        assert_eq!(key, "abababababababababababababababab");
+        let stored = key_hash(&key);
+        assert!(stored.starts_with("sha256:") && !stored.contains(&key));
+        assert_eq!(opentabula_core::sha256::parse(&stored).map(|h| hex(&h)).as_deref(), stored.strip_prefix("sha256:"));
+        assert_ne!(key_hash(&new_key(&[0xAC; 16])), stored);
+        assert!(push(&Value::map(), &stored, Some(&key), b"{}").is_ok());
+        assert_eq!(push(&Value::map(), &stored, Some(&stored), b"{}").unwrap_err().0, 403, "the hash is not the key");
+    }
+
+    #[test]
+    fn splits_requests_to_apps() {
+        use Route::*;
+        assert_eq!(route("/apps"), Some(Index));
+        assert_eq!(route("/apps/"), Some(Index));
+        assert_eq!(route("/apps?x=1"), Some(Index));
+        assert_eq!(route("/apps/room"), Some(App { id: "room", below: "/", query: "" }));
+        assert_eq!(route("/apps/room/"), Some(App { id: "room", below: "/", query: "" }));
+        assert_eq!(route("/apps/room/book?a=1&b=2"), Some(App { id: "room", below: "/book", query: "a=1&b=2" }));
+        assert_eq!(route("/apps/room/a/b/"), Some(App { id: "room", below: "/a/b/", query: "" }));
+        assert_eq!(route("/appsx"), None);
+        assert_eq!(route("/data/room"), None);
+        assert_eq!(route("/"), None);
+        let list = String::from_utf8(index(&[("room", "Meeting <room>")]).body).unwrap();
+        assert!(list.contains("href=\"/apps/room/\"") && list.contains("Meeting &lt;room&gt;"));
+        assert!(String::from_utf8(index(&[]).body).unwrap().contains("no page apps"));
+    }
+
+    fn serve_with(source: &str, data: &Value, method: &str, below: &str, body: &[u8]) -> Served {
+        let settings = Value::map();
+        let app = App { id: "note", title: "Note", name: "note.lua", source, settings: &settings };
+        serve(&app, data, method, below, "", "application/x-www-form-urlencoded", body, Context::default(), None)
+    }
+
+    #[test]
+    fn serves_a_request_and_keeps_only_good_runs() {
+        let script = "function handle(req) if req.method == 'POST' then data.set('text', req.form.text) return { redirect = '/' } end \
+                      return { html = '<p>' .. (data.get('text') or 'none') .. '</p>' } end";
+        let none = Value::map();
+        let shown = serve_with(script, &none, "GET", "/", b"");
+        assert_eq!((shown.reply.status, shown.data.is_some()), (200, true));
+        assert!(String::from_utf8(shown.reply.body).unwrap().contains("<p>none</p>"));
+        let posted = serve_with(script, &none, "POST", "/", b"text=hi");
+        assert_eq!((posted.reply.status, posted.reply.location.as_deref()), (303, Some("/apps/note/")));
+        assert_eq!(to_json(&posted.data.unwrap()), r#"{"text":"hi"}"#);
+        // Failures are error pages and leave the data alone.
+        for (script, status, why) in [
+            ("function handle() error('boom') end", 500, "The app failed"),
+            ("function handle() data.set('x', 1) return {} end", 500, "bad answer"),
+            ("function handle() return { html = 'a', json = 1 } end", 500, "bad answer"),
+            ("function render() end", 500, "The app failed"),
+        ] {
+            let out = serve_with(script, &none, "GET", "/", b"");
+            let text = String::from_utf8(out.reply.body).unwrap();
+            assert!(out.data.is_none() && out.reply.status == status && text.contains(why), "{script}: {text}");
+            assert!(!out.log.is_empty(), "the log says why");
+        }
+        assert_eq!(serve_with(script, &none, "PUT", "/", b"").reply.status, 405);
+        assert_eq!(serve_with(script, &none, "GET", "/..", b"").reply.status, 400);
+        let big = vec![b'x'; BODY_LIMIT + 1];
+        assert_eq!(serve_with(script, &none, "POST", "/", &big).reply.status, 413);
     }
 }

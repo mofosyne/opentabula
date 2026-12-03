@@ -136,6 +136,20 @@ pub fn load_library() -> Option<String> {
     }
 }
 
+/// The hashes of the push keys, by source id, as JSON.
+const KEYS_KEY: &str = "~pushkeys";
+
+pub fn load_keys() -> Option<String> {
+    match load(KEYS_KEY)?.0 {
+        Value::Str(text) => Some(text),
+        _ => None,
+    }
+}
+
+pub fn save_keys(json: &str) -> Result<(), String> {
+    save(KEYS_KEY, &Value::from(json), 0).map(|_| ())
+}
+
 pub fn save_library(json: &str) -> Result<(), String> {
     save(LIBRARY_KEY, &Value::from(json), 0).map(|_| ())
 }

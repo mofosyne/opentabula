@@ -62,6 +62,18 @@ pub fn source(script: &str) -> Option<String> {
     opentabula_script::scene::source_name(script).and_then(|name| find(SOURCES, name)).map(String::from)
 }
 
+/// The Lua of a page app (its `handle(req, ctx)`) by its script in a scene: the built-in
+/// source's file, or a package's `pages` file.
+pub fn page_source(script: &str) -> Option<String> {
+    if let Some((id, PackagePart::Source)) = package_script(script) {
+        let all = packages();
+        let package = all.iter().find(|p| p.id == id)?;
+        let (_, lua) = package.source.as_ref()?.pages.as_ref()?;
+        return Some(runnable(package, lua, "handle"));
+    }
+    opentabula_script::scene::source_name(script).and_then(|name| find(SOURCES, name)).map(String::from)
+}
+
 /// A widget's or source's manifest (`layouts/widgets/NAME.json`, or in
 /// `sources/`) by its script path in a scene; none for one without a manifest.
 pub fn manifest(script: &str) -> Option<String> {

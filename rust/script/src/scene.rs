@@ -228,8 +228,16 @@ pub fn validate_scene(
 ) -> Result<(Vec<SourceSpec>, Vec<Placed>), String> {
     let mut kinds: Vec<(String, Option<String>)> = Vec::new();
     let mut checked_sources = Vec::new();
+    let mut page_app: Option<&str> = None;
     for source in sources {
         let manifest = manifest_of(manifests, &source.script, &source.id)?;
+        if manifest.pages {
+            // A device serves one page app: one calendar for the room, one list for the shed.
+            if let Some(first) = page_app {
+                return Err(format!("a device serves one page app; {first} and {} both do", source.id));
+            }
+            page_app = Some(&source.id);
+        }
         let settings = manifest.check(&source.settings).map_err(|e| format!("source {}: {e}", source.id))?;
         kinds.push((source.id.clone(), manifest.provides));
         checked_sources.push(SourceSpec { settings, ..source.clone() });
@@ -950,5 +958,20 @@ mod tests {
             (0..CELL_H).all(|y| frame[y * 100 + col * 25..y * 100 + col * 25 + 25].iter().all(|&b| b == 0xFF))
         };
         assert!(!white(0) && !white(1) && white(2));
+    }
+
+    #[test]
+    fn a_device_serves_one_page_app() {
+        let manifests = |script: &str| match script {
+            "pages-a.lua" | "pages-b.lua" => Some(r#"{"pages":true,"fetch":false}"#.to_string()),
+            "fetching.lua" => Some(r#"{"provides":"a/1"}"#.to_string()),
+            _ => None,
+        };
+        let source =
+            |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+        assert!(validate_scene(&[source("a", "pages-a.lua"), source("f", "fetching.lua")], &[], &manifests).is_ok());
+        let err =
+            validate_scene(&[source("a", "pages-a.lua"), source("b", "pages-b.lua")], &[], &manifests).unwrap_err();
+        assert!(err.contains("one page app") && err.contains('a') && err.contains('b'), "{err}");
     }
 }
