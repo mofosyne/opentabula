@@ -1,0 +1,30 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "The Made-up JSON Courier",
+  "home_page_url": "https://json.example.com/",
+  "feed_url": "https://json.example.com/feed.json",
+  "items": [
+    {
+      "id": "3",
+      "url": "https://json.example.com/2026/11/27/bridge",
+      "title": "Footbridge reopens after repairs",
+      "summary": "The footbridge by the old mill is open again.",
+      "content_html": "<p>Long body that should never be copied into the data set.</p>",
+      "date_published": "2026-11-27T09:00:00+11:00"
+    },
+    {
+      "id": "2",
+      "url": "https://json.example.com/2026/11/26/market",
+      "content_html": "<p>The <b>night market</b> moves to Thursdays &amp; Saturdays.</p>",
+      "date_published": "2026-11-26T18:30:00Z"
+    },
+    {
+      "id": "1",
+      "content_text": "A short post with no title and no link, only text.",
+      "date_modified": "2026-11-25"
+    },
+    { "id": "0" },
+    "not an item",
+    { "id": "x", "title": 7, "url": ["a"], "summary": {} }
+  ]
+}

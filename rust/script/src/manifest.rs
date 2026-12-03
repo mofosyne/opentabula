@@ -19,7 +19,9 @@
 //! A source that serves pages (a page app: `"pages": true`, a `handle(req)` in its
 //! script, shown under `/apps/ID/`) has a `"title"` for the bar on its pages; one that
 //! never fetches says `"fetch": false` and is not scheduled. `"push": true` lets a system
-//! of yours send it data (`POST /data/ID` with the source's key).
+//! of yours send it data (`POST /data/ID` with the source's key). `"private": true` marks
+//! what the source keeps as private, like the calendar: while a widget shows it, the web
+//! screen and data need the device code.
 //! A source (a widget's `fetch`) also says how often it wants to run, `"every_minutes":
 //! 60` (5 to 1440) and how far from that a fetch may move to share a Wi-Fi session
 //! with another, `"tolerance_minutes": 15` (0 up to every_minutes); the lists the hosts
@@ -104,6 +106,9 @@ pub struct Manifest {
     pub pages: bool,
     /// For a source: whether data may be pushed to it (`POST /data/ID`, with its key).
     pub push: bool,
+    /// For a source: whether its data is private, treated like the calendar: while a widget
+    /// shows it, the web screen and the data need the device code.
+    pub private: bool,
     /// For a source that serves pages: the name on the bar of its pages.
     pub title: Option<String>,
     /// For a widget: the data sets it draws.
@@ -122,6 +127,7 @@ impl Default for Manifest {
             fetch: true,
             pages: false,
             push: false,
+            private: false,
             title: None,
             inputs: Vec::new(),
         }
@@ -350,9 +356,12 @@ impl Manifest {
         if manifest.tolerance_minutes > manifest.every_minutes {
             return Err("\"tolerance_minutes\" cannot be more than \"every_minutes\"".into());
         }
-        for (key, field) in
-            [("fetch", &mut manifest.fetch), ("pages", &mut manifest.pages), ("push", &mut manifest.push)]
-        {
+        for (key, field) in [
+            ("fetch", &mut manifest.fetch),
+            ("pages", &mut manifest.pages),
+            ("push", &mut manifest.push),
+            ("private", &mut manifest.private),
+        ] {
             match value.get(key) {
                 None => {}
                 Some(Value::Bool(b)) => *field = *b,
@@ -364,6 +373,11 @@ impl Manifest {
                 Some(t) if !t.is_empty() && plain(t, MAX_LABEL) => manifest.title = Some(t.to_string()),
                 _ => return Err(format!("\"title\" is 1 to {MAX_LABEL} plain characters")),
             }
+        }
+        if manifest.private && value.get("inputs").is_some() {
+            return Err(
+                "\"private\" is for a source; a widget shows private data when its input is linked to some".into()
+            );
         }
         if !manifest.fetch && !manifest.pages && !manifest.push {
             return Err("a source that does not fetch must serve pages or take pushes".into());
@@ -556,6 +570,16 @@ mod tests {
         let many: Vec<String> =
             (0..9).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
         assert!(Manifest::parse(&format!(r#"{{"settings":[{}]}}"#, many.join(","))).is_err());
+    }
+
+    #[test]
+    fn reads_private() {
+        assert!(!Manifest::parse("{}").unwrap().private);
+        assert!(Manifest::parse(r#"{"private":true,"provides":"a/1"}"#).unwrap().private);
+        assert!(Manifest::parse(r#"{"private":"yes"}"#).is_err());
+        let err =
+            Manifest::parse(r#"{"private":true,"inputs":[{"name":"a","label":"A","accepts":"a/1"}]}"#).unwrap_err();
+        assert!(err.contains("private"), "{err}");
     }
 
     #[test]

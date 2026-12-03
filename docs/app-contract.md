@@ -489,8 +489,17 @@ Content-Type: application/json
   the data set limit. It is data, never code, so it needs no approval.
 - **Plain HTTP:** the key and the data can be read by others on your network,
   as with the settings pages. For a local network only, not the internet.
-- **Not private** unless you mark the source private, which treats it like `cal`:
-  the web screen and data need the device code while a widget shows it.
+- **Not private** unless you mark the source private (`"private": true` in its manifest),
+  which treats it like `cal`: the web screen and data need the device code while a widget
+  shows it. As built (2026-12-03): the manifest key is read and `scene::reads_private` says
+  whether a shown widget reads the calendar or a private source. On the device (written
+  without the board, **not compiled or tried**): `private_data()` is true when a calendar
+  address is set or a shown widget reads a private source, so the web screen, the slot data
+  and the error text follow the same rules as for the calendar. A scene preview needs the
+  code when any source on the device is private or the scene previewed reads one, because it
+  draws data sets by source id. The pages of a private page app are not gated yet. The
+  emulator's `serve` asks for no code for any data. A widget cannot be marked private; its
+  input links decide.
 - Only while awake; see [Waking and power](#waking-and-power).
 - **Meeting rooms** need nothing new when a booking system exists: a room's
   calendar is a fetch source (an `https://` iCalendar address and a calendar

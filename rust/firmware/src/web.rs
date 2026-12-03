@@ -279,21 +279,25 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };
+            let checked = from_json(&body).ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
+            // A source new to the scene has fetched nothing yet: its widgets say so.
+            let (sources, placed) = match checked {
+                Ok(scene) => scene,
+                Err(e) => return reply(request, 400, "text/plain; charset=utf-8", e.as_bytes()),
+            };
             let (slots, data, context) = {
                 let mut s = shared.lock().unwrap();
-                let private = s.private_data();
-                // The preview draws the current data, so private data needs the code.
+                // The preview draws the current data sets by source id, so it needs the code when
+                // the screen is private, when any source now on the device is, or when the
+                // scene being previewed reads private data.
+                let private = s.private_data()
+                    || s.holds_private_source()
+                    || opentabula_script::scene::reads_private(&sources, &placed, &crate::builtin::manifest);
                 if let Err(refusal) = allow_reading(private, &mut s.access, &code) {
                     drop(s);
                     return refuse(request, refusal);
                 }
                 (s.slots_for_drawing(), s.data.clone(), s.context())
-            };
-            let checked = from_json(&body).ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
-            // A source new to the scene has fetched nothing yet: its widgets say so.
-            let placed = match checked {
-                Ok((_, placed)) => placed,
-                Err(e) => return reply(request, 400, "text/plain; charset=utf-8", e.as_bytes()),
             };
             let mut frame = vec![0xFF; FRAME_BYTES];
             let status = render_main(&mut frame, &slots, &data, context, &placed);

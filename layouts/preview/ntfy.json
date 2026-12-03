@@ -1,0 +1,10 @@
+{
+  "sources": [
+    { "id": "house", "script": "../sources/ntfy.lua", "settings": { "url": "https://ntfy.example.com/house" } }
+  ],
+  "widgets": [
+    { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+    { "script": "../widgets/headlines.lua", "at": [0, 1], "size": [2, 3], "inputs": { "news": "house" } },
+    { "script": "../widgets/latest.lua", "at": [2, 0], "size": [2, 2], "inputs": { "news": "house" } }
+  ]
+}

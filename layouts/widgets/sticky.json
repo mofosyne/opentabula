@@ -1,0 +1,7 @@
+{
+  "min_size": [1, 1],
+  "inputs": [
+    { "name": "note", "label": "Note", "accepts": "note/1" }
+  ],
+  "settings": []
+}

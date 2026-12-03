@@ -1,4 +1,4 @@
--- Feeds for sources: feed.parse(text, limit) reads RSS 2.0, Atom or RSS 1.0 into
+-- Feeds for sources: feed.parse(text, limit) reads RSS 2.0, Atom, RSS 1.0 or JSON Feed into
 -- one shape: { title = "...", items = { { title, link, date, summary }, ... } },
 -- the items in the order of the feed, at most `limit`. `date` is "YYYY-MM-DD" or
 -- "" and `summary` is plain text of up to 240 characters. A text that is not a
@@ -6,6 +6,7 @@
 -- local feed = require("feed"). Uses module xml/1.
 
 local xml = require("xml/1")
+local json = require("json/1")
 
 local feed = {}
 
@@ -51,7 +52,7 @@ local DATES = { pubDate = true, updated = true, published = true, ["dc:date"] = 
 local SUMMARIES = { description = true, summary = true }
 local CONTENTS = { content = true, ["content:encoded"] = true }
 
-function feed.parse(text, limit)
+local function parse_xml(text, limit)
   limit = limit or 20
   local result = { title = "", items = {} }
   local stack = {}
@@ -121,6 +122,42 @@ function feed.parse(text, limit)
   end
   if #result.items == 0 and result.title == "" then error("xml: no feed found", 0) end
   return result
+end
+
+-- A JSON Feed (jsonfeed.org, versions 1 and 1.1). An item needs a title or some text to
+-- make one from; anything of the wrong type is ignored, not an error.
+local function text_of(value)
+  return type(value) == "string" and value or ""
+end
+
+local function parse_json(text, limit)
+  local doc = json.decode(text)
+  if type(doc) ~= "table" or type(doc.items) ~= "table" then error("json: no feed found", 0) end
+  local result = { title = shorten(plain(text_of(doc.title)), 80), items = {} }
+  for _, entry in ipairs(doc.items) do
+    if type(entry) == "table" then
+      local body = plain(text_of(entry.summary) ~= "" and text_of(entry.summary)
+        or text_of(entry.content_text) ~= "" and text_of(entry.content_text) or text_of(entry.content_html))
+      local title = shorten(plain(text_of(entry.title)), 160)
+      if title == "" then title = shorten(body, 80) end -- a post with no title: its first words
+      if title ~= "" then
+        result.items[#result.items + 1] = {
+          title = title,
+          link = shorten(text_of(entry.url), 200),
+          date = date_of(text_of(entry.date_published) ~= "" and text_of(entry.date_published) or text_of(entry.date_modified)),
+          summary = shorten(body, SUMMARY_LENGTH),
+        }
+        if #result.items >= limit then break end
+      end
+    end
+  end
+  if #result.items == 0 and result.title == "" then error("json: no feed found", 0) end
+  return result
+end
+
+function feed.parse(text, limit)
+  if text:match("^%s*{") or text:match("^\239\187\191%s*{") then return parse_json(text, limit or 20) end
+  return parse_xml(text, limit)
 end
 
 return feed

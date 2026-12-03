@@ -391,6 +391,87 @@ mod tests {
     }
 
     #[test]
+    fn the_feed_source_reads_a_json_feed() {
+        let dir = feed_dir("jsonfeed");
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let data = dir.join("json.json");
+        let (ran, got) = run_feed(&data, &format!("{root}/tests/fixtures/feeds/jsonfeed.json"), &[]).unwrap();
+        assert!(ran && got.get("error").is_none());
+        assert_eq!(got.get("title").and_then(Value::as_str), Some("The Made-up JSON Courier"));
+        assert_eq!(
+            titles(&got),
+            [
+                "Footbridge reopens after repairs",
+                "The night market moves to Thursdays & Saturdays.",
+                "A short post with no title and no link, only text.",
+            ],
+            "items with nothing to show, of the wrong type, or with wrong-typed fields are left out"
+        );
+        assert_eq!(field(&got, 0, "date"), "2026-11-27");
+        assert_eq!(field(&got, 0, "link"), "https://json.example.com/2026/11/27/bridge");
+        assert_eq!(field(&got, 0, "summary"), "The footbridge by the old mill is open again.");
+        assert_eq!(field(&got, 1, "date"), "2026-11-26");
+        assert_eq!(field(&got, 2, "date"), "2026-11-25", "date_modified when there is no date_published");
+        assert_eq!(field(&got, 2, "link"), "");
+        assert!(!to_json(&got).contains("Long body"), "the full content is not kept");
+        // The limit, and what is not a feed.
+        let (_, got) =
+            run_feed(&data, &format!("{root}/tests/fixtures/feeds/jsonfeed.json"), &["--set", "count=1"]).unwrap();
+        assert_eq!(titles(&got).len(), 1);
+        for (name, text) in [
+            ("array", "[1,2]"),
+            ("no items", "{\"title\":5}"),
+            ("cut", "{\"items\":[{\"title\":\"a\""),
+            ("empty", "{}"),
+        ] {
+            let file = dir.join(format!("{name}.json"));
+            std::fs::write(&file, text).unwrap();
+            let (_, got) = run_feed(&data, file.to_str().unwrap(), &[]).unwrap();
+            let why = got.get("error").and_then(Value::as_str).unwrap_or("");
+            assert!(why.starts_with("not a feed: "), "{name}: {why}");
+            assert_eq!(titles(&got).len(), 1, "{name}: the earlier items stay");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_ntfy_source_keeps_messages_newest_first() {
+        let dir = feed_dir("ntfy");
+        let data = dir.join("ntfy.json");
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let http = format!("https://ntfy.example.com/house/json?poll=1&since=12h={root}/tests/fixtures/ntfy.ndjson");
+        let data_text = data.to_str().unwrap().to_string();
+        let run = |extra: &[&str]| {
+            let mut args = vec!["--set", "url=https://ntfy.example.com/house/", "--http", &http, "--data", &data_text];
+            args.extend_from_slice(extra);
+            assert!(fetch(&options_for("ntfy.lua", &args)).unwrap());
+            from_json(&std::fs::read_to_string(&data).unwrap()).unwrap()
+        };
+        let got = run(&[]);
+        assert_eq!(
+            titles(&got),
+            ["Front door left open for 10 minutes, please check.", "Washing done", "Older one, first in the file"],
+            "newest first; open and keepalive events, a line that is not JSON and a message that is not text are skipped"
+        );
+        assert_eq!(field(&got, 1, "summary"), "The washing machine has finished.", "a title and its text");
+        assert_eq!(field(&got, 0, "summary"), "", "no title: the text is the title only");
+        assert_eq!(field(&got, 0, "link"), "");
+        assert_eq!(field(&got, 0, "date").len(), 10);
+        assert!(got.get("error").is_none());
+        assert_eq!(titles(&run(&["--set", "count=1"])).len(), 1);
+        // A page that is not ntfy keeps the old items, and says so.
+        let page = dir.join("page.html");
+        std::fs::write(&page, "<html>Sign in</html>").unwrap();
+        let http_page = format!("https://ntfy.example.com/house/json?poll=1&since=12h={}", page.display());
+        let args = ["--set", "url=https://ntfy.example.com/house", "--http", &http_page, "--data", &data_text];
+        assert!(fetch(&options_for("ntfy.lua", &args)).unwrap());
+        let got = from_json(&std::fs::read_to_string(&data).unwrap()).unwrap();
+        assert_eq!(got.get("error").and_then(Value::as_str), Some("not an ntfy topic"));
+        assert_eq!(titles(&got).len(), 1, "the earlier items stay");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_feed_source_keeps_old_items_when_things_go_wrong() {
         let dir = feed_dir("failures");
         let data = dir.join("news.json");

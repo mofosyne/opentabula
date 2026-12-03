@@ -1,4 +1,4 @@
--- Feed source: reads an RSS or Atom feed and keeps its newest items. Fills its data
+-- Feed source: reads an RSS, Atom or JSON Feed and keeps its newest items. Fills its data
 -- set: title (the feed's), items (title, link, date, summary), updated (when the items
 -- last changed: an unchanged feed writes nothing to flash); error is set when the last
 -- fetch failed (the earlier items stay). Kind feed-items/1. It asks the server only for
@@ -18,7 +18,7 @@ function fetch(ctx)
     data.set("error", "no feed address set")
     return
   end
-  local headers = { Accept = "application/rss+xml, application/atom+xml, application/xml, text/xml" }
+  local headers = { Accept = "application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml" }
   -- The tag from last time, if it was for this address.
   local etag = data.get("_url") == url and data.get("_etag") or nil
   if etag then headers["If-None-Match"] = etag end
@@ -36,7 +36,7 @@ function fetch(ctx)
   local ok, result = pcall(feed.parse, body, ctx.settings.count)
   if not ok then
     -- Without the position Lua puts in front ("feed.lua:53: ") and our own "xml: ".
-    local reason = tostring(result):gsub("^[%w_.]+:%d+: ", ""):gsub("^xml: ", "")
+    local reason = tostring(result):gsub("^[%w_.]+:%d+: ", ""):gsub("^xml: ", ""):gsub("^json: ", "")
     data.set("error", "not a feed: " .. reason)
     return
   end

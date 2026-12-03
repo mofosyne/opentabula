@@ -150,8 +150,18 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// Whether the screen holds private data: a calendar is set, or a shown widget reads a
+    /// source whose manifest says `"private": true`.
     pub fn private_data(&self) -> bool {
-        self.calendar_set
+        self.calendar_set || scene::reads_private(&self.sources, &self.scene, &builtin::manifest)
+    }
+
+    /// Whether any source of the scene is private, shown or not. A preview of another scene
+    /// draws these data sets by id, so it needs the code as soon as there is one.
+    pub fn holds_private_source(&self) -> bool {
+        self.sources.iter().any(|source| {
+            builtin::manifest(&source.script).and_then(|text| Manifest::parse(&text).ok()).is_some_and(|m| m.private)
+        })
     }
 
     /// The slots as the layout sees them, with their out-of-date flags.

@@ -1,0 +1,7 @@
+{"id":"a1","time":1795000000,"event":"open","topic":"house"}
+{"id":"a2","time":1795003600,"event":"message","topic":"house","title":"Washing done","message":"The washing machine has finished.","priority":3}
+{"id":"a3","time":1795010000,"event":"message","topic":"house","message":"Front door left open for\n 10 minutes,  please check."}
+{"id":"a4","time":1795000500,"event":"message","topic":"house","message":"Older one, first in the file"}
+{"id":"a5","time":1795011000,"event":"keepalive","topic":"house"}
+not json at all
+{"id":"a6","time":"soon","event":"message","topic":"house","message":7}

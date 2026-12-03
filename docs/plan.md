@@ -205,9 +205,10 @@ Device part (2026-12-03): `/apps`, `/data`, server mode, push keys, tried on the
 contract). PC part done (2026-12-02): request runs in the Lua host (`handle(req, ctx)`, no network,
 a failed run changes nothing), `rust/script/src/pages.rs` (request and answer checks, page
 wrapper, content policy), `serve` answers `/apps/ID/...` in the emulator, and a first app:
-`layouts/sources/bookings.lua` with the `room` widget. Pushes too: `POST /data/ID` with a key (`pages::push`, emulator route). On the device (written 2026-12-03 without the board, not compiled or tried): `/apps`, `/data`,
+`layouts/sources/bookings.lua` with the `room` widget, and the sticky note (2026-12-03):
+`layouts/sources/sticky.lua` with the `sticky` widget (PC only). Pushes too: `POST /data/ID` with a key (`pages::push`, emulator route). On the device (written 2026-12-03 without the board, not compiled or tried): `/apps`, `/data`,
 server mode with the top-button question, hashed push keys. Not done: the `.local` name, server mode and the page widget, access codes, export and import,
-local feeds, a sticky-note-only package.
+local feeds, a sticky-note package (the source and widget exist, not packaged).
 **Done when** a note left from a phone shows on the device, a room booking app
 exports its bookings as iCal and imports them on a second device, and an
 overview display on battery shows two rooms.

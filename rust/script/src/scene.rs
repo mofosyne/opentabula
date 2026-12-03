@@ -285,6 +285,20 @@ pub fn validate_scene(
     Ok((checked_sources, out))
 }
 
+/// Whether a shown widget reads private data: the calendar, or a source whose manifest says
+/// `"private": true`. While it does, the web screen and the data need the device code.
+/// Sources and widgets whose manifest cannot be read count as not private; validation reports them.
+pub fn reads_private(sources: &[SourceSpec], placed: &[Placed], manifests: Manifests) -> bool {
+    let private_source = |id: &str| {
+        sources
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| manifest_of(manifests, &s.script, &s.id).ok())
+            .is_some_and(|m| m.private)
+    };
+    placed.iter().flat_map(|p| p.inputs.iter()).any(|(_, target)| target == "cal" || private_source(target))
+}
+
 /// The hosts the sources' `site` settings would contact that are not in
 /// `approved` and not among the manifest's own `hosts` (those are part of the
 /// source itself), as (source id, host), each host once. Sources whose manifest
@@ -973,5 +987,31 @@ mod tests {
         let err =
             validate_scene(&[source("a", "pages-a.lua"), source("b", "pages-b.lua")], &[], &manifests).unwrap_err();
         assert!(err.contains("one page app") && err.contains('a') && err.contains('b'), "{err}");
+    }
+
+    #[test]
+    fn a_private_source_makes_the_scene_private_only_while_a_widget_reads_it() {
+        let manifests = |script: &str| match script {
+            "secret.lua" => Some(r#"{"provides":"a/1","private":true}"#.to_string()),
+            "open.lua" => Some(r#"{"provides":"a/1"}"#.to_string()),
+            "w.lua" => Some(r#"{"inputs":[{"name":"x","label":"X","accepts":"a/1"}]}"#.to_string()),
+            _ => None,
+        };
+        let source =
+            |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+        let widget = |target: &str| Placed {
+            script: "w.lua".into(),
+            at: (0, 0),
+            size: (1, 1),
+            settings: Value::map(),
+            inputs: vec![("x".into(), target.into())],
+        };
+        let sources = [source("s", "secret.lua"), source("o", "open.lua")];
+        assert!(reads_private(&sources, &[widget("s")], &manifests));
+        assert!(!reads_private(&sources, &[widget("o")], &manifests), "a source that is not private");
+        assert!(!reads_private(&sources, &[], &manifests), "no widget reads it");
+        assert!(reads_private(&[], &[widget("cal")], &manifests), "the calendar is private");
+        assert!(!reads_private(&[], &[widget("weather")], &manifests));
+        assert!(!reads_private(&sources, &[widget("nope")], &manifests), "an unknown link reads nothing");
     }
 }

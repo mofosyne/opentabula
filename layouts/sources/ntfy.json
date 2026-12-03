@@ -1,0 +1,9 @@
+{
+  "provides": "feed-items/1",
+  "every_minutes": 30,
+  "tolerance_minutes": 10,
+  "settings": [
+    { "key": "url", "label": "Topic address", "type": "site", "default": "" },
+    { "key": "count", "label": "Messages kept", "type": "number", "min": 1, "max": 20, "default": 10 }
+  ]
+}

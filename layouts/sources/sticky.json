@@ -1,0 +1,6 @@
+{
+  "provides": "note/1",
+  "fetch": false,
+  "pages": true,
+  "title": "Sticky note"
+}

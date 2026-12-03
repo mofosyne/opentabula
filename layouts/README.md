@@ -21,6 +21,7 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 | [widgets/stock.lua](widgets/stock.lua) | Items and counts from an inventory source, low ones first and marked. Needs a source (see [Sources](#sources-preview)) | `only_low` |
 | [widgets/headlines.lua](widgets/headlines.lua) | The newest items of a feed with their dates, as many as fit. Needs a source | `lines`, `show_dates` |
 | [widgets/latest.lua](widgets/latest.lua) | The newest item of a feed, large, with its date and the start of its summary. Needs a source | `summary` |
+| [widgets/sticky.lua](widgets/sticky.lua) | A short note left from a phone, in the largest type that fits. Needs the sticky source (see [Page apps](#page-apps)) | none |
 | [widgets/room.lua](widgets/room.lua) | Whether a room is free now, what is next today and a sticky note. Needs a bookings source (see [Page apps](#page-apps)) | `title` |
 | [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | `rain` |
 
@@ -151,7 +152,9 @@ only when a page is asked for, and has no network. `"fetch": false` says it has 
 `fetch(ctx)`, so the scheduler leaves it alone. Pages load no scripts: write HTML and
 forms, and escape what people type with `layouts/lib/html.lua`.
 
-[sources/bookings.lua](sources/bookings.lua) is one: a room that takes bookings and a sticky note,
+[sources/sticky.lua](sources/sticky.lua) is the smallest: a note left from a phone, drawn by
+[widgets/sticky.lua](widgets/sticky.lua) (`opentabula-emu serve layouts/preview/sticky.json`).
+[sources/bookings.lua](sources/bookings.lua) is a bigger one: a room that takes bookings and a sticky note,
 and [widgets/room.lua](widgets/room.lua) draws whether the room is free, what is next and the note.
 Try it (the data lives in memory and the sample files are not changed):
 
@@ -160,6 +163,8 @@ $E serve layouts/preview/room.json --time 2026-11-28T10:40 --port 8080
 # open http://127.0.0.1:8080/apps/bookings/ on a phone or PC; /screen.png shows the display
 ```
 
+A source whose data is private (a calendar you fetch yourself) says `"private": true`; the device
+treats it like the built-in calendar (written for the device but not yet compiled or tried; see the contract).
 A source can also take pushes from your own system: `"push": true` in its manifest, then
 `POST /data/ID` with the key in `X-Key` (see `sources/stock-push.lua`, `preview/push.json`;
 `serve --push-key KEY`).

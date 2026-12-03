@@ -1,0 +1,12 @@
+{
+  "sources": [
+    { "id": "sticky", "script": "../sources/sticky.lua" }
+  ],
+  "widgets": [
+    { "script": "../widgets/sticky.lua", "at": [0, 0], "size": [2, 2], "inputs": { "note": "sticky" } },
+    { "script": "../widgets/clock.lua", "at": [2, 0], "size": [2, 1] },
+    { "script": "../widgets/days.lua", "at": [2, 1], "size": [2, 2] },
+    { "script": "../widgets/sticky.lua", "at": [0, 2], "size": [1, 1], "inputs": { "note": "sticky" } },
+    { "script": "../widgets/agenda.lua", "at": [1, 2], "size": [1, 2] }
+  ]
+}
