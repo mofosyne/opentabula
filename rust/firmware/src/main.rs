@@ -144,7 +144,7 @@ pub struct Shared {
     pub push_keys: Vec<(String, String)>,
     /// The addresses of sources' `secret_site` settings: source id, then setting key, then the
     /// address. Only that source's fetch run reads them; never the web, a scene or the status.
-    pub secrets: Value,
+    pub source_secrets: Value,
     /// A page app or a push changed a data set: the main loop redraws.
     pub redraw: bool,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
@@ -946,13 +946,13 @@ impl Device {
         // And neither are its secret addresses.
         let json = {
             let mut s = self.shared();
-            if !gone.iter().any(|id| s.secrets.get(id).is_some()) {
+            if !gone.iter().any(|id| s.source_secrets.get(id).is_some()) {
                 None
             } else {
                 for id in &gone {
-                    s.secrets = without(&s.secrets, id);
+                    s.source_secrets = without(&s.source_secrets, id);
                 }
-                Some(to_json(&s.secrets))
+                Some(to_json(&s.source_secrets))
             }
         };
         if let Some(json) = json {
@@ -1323,7 +1323,7 @@ impl Device {
             (s.sources.clone(), s.context())
         };
         let approved = self.config.hosts.clone();
-        let secrets = self.shared().secrets.clone();
+        let secrets = self.shared().source_secrets.clone();
         let no_secrets = Value::map();
         let now = self.clock();
         let mut store = keep::Store;
@@ -1432,7 +1432,7 @@ impl Device {
         }
         let json = {
             let mut s = self.shared();
-            let mut own = s.secrets.get(source).cloned().unwrap_or_else(Value::map);
+            let mut own = s.source_secrets.get(source).cloned().unwrap_or_else(Value::map);
             match &url {
                 Some(url) => {
                     own.set(key, url.as_str());
@@ -1440,11 +1440,11 @@ impl Device {
                 None => own = without(&own, key),
             }
             if is_empty_map(&own) {
-                s.secrets = without(&s.secrets, source);
+                s.source_secrets = without(&s.source_secrets, source);
             } else {
-                s.secrets.set(source, own);
+                s.source_secrets.set(source, own);
             }
-            to_json(&s.secrets)
+            to_json(&s.source_secrets)
         };
         match keep::save_secrets(&json) {
             Ok(()) => println!("secret: {source} {key} {}", if url.is_some() { "saved" } else { "removed" }),
@@ -1850,7 +1850,7 @@ fn main() {
         on_mains: false,
         server_note: String::new(),
         push_keys: apps::load_keys(),
-        secrets: keep::load_secrets().and_then(|text| from_json(&text)).filter(|v| matches!(v, Value::Map(_))).unwrap_or_else(Value::map),
+        source_secrets: keep::load_secrets().and_then(|text| from_json(&text)).filter(|v| matches!(v, Value::Map(_))).unwrap_or_else(Value::map),
         redraw: false,
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
