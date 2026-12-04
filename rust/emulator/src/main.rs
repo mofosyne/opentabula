@@ -27,6 +27,8 @@
 //!   --lib DIR        where require("name") finds name.lua (default: layouts/lib)
 //!   --set KEY=VALUE  a setting for the widget or source being run (repeatable); its
 //!                    manifest, NAME.json beside NAME.lua, says which exist
+//!   --secret KEY=VALUE  a `secret_site` setting, as the device keeps it from its access point
+//!                    (a scene: ID.KEY=VALUE); --set refuses these, as a scene file does
 //!   --data FILE      fetch: the source's data set (JSON), read first, written back on success
 //!   --data-dir DIR   scenes: where each source's data set is, DIR/ID.json (default:
 //!                    tests/fixtures/data, all made up); `fetch SCENE.json` writes there
@@ -58,7 +60,7 @@ use opentabula_core::slots::Value;
 use opentabula_core::weather::parse_open_meteo;
 use opentabula_core::webapi::api_document;
 use opentabula_script::manifest::Manifest;
-use opentabula_script::{api_markdown, run_widget, scene, Context, Limits, Outcome};
+use opentabula_script::{api_markdown, run_widget, scene, Context, Limits, Outcome, ZoneName};
 
 const DEFAULT_WEATHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/open-meteo.json");
 const DEFAULT_CALENDAR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/calendar.ics");
@@ -85,6 +87,9 @@ struct Options {
     lib: PathBuf,
     /// `--set KEY=VALUE`, for a single widget or source.
     set: Vec<(String, String)>,
+    /// `--secret KEY=VALUE` (a single source) or `ID.KEY=VALUE` (a scene): the addresses a device
+    /// keeps from its access point, for `secret_site` settings.
+    secret: Vec<(String, String)>,
     /// `fetch`: the data set file, `--http` fixtures and extra `--allow` hosts.
     data: Option<PathBuf>,
     /// `--data-dir`: the data sets of a scene's sources, one `ID.json` each.
@@ -151,6 +156,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         push_key: "emulator".to_string(),
         lib: PathBuf::from(DEFAULT_LIB),
         set: Vec::new(),
+        secret: Vec::new(),
         data: None,
         data_dir: None,
         http: Vec::new(),
@@ -199,6 +205,11 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 let (key, text) = pair.split_once('=').ok_or("--set needs KEY=VALUE")?;
                 options.set.push((key.to_string(), text.to_string()));
             }
+            "--secret" => {
+                let pair = value()?;
+                let (key, text) = pair.split_once('=').ok_or("--secret needs KEY=VALUE")?;
+                options.secret.push((key.to_string(), text.to_string()));
+            }
             "--push-key" => options.push_key = value()?,
             "--port" => options.port = value()?.parse().map_err(|_| "bad --port")?,
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
@@ -209,6 +220,16 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         return Err("no layout file given".into());
     }
     Ok(options)
+}
+
+/// The time zone as the device has it: that of the forecast place (offset and name), or UTC
+/// with no name when there is no forecast.
+fn time_zone(options: &Options) -> (i64, String) {
+    let forecast = options.weather.as_ref().and_then(|path| {
+        let text = std::fs::read_to_string(path).ok()?;
+        parse_open_meteo(&text, &options.place)
+    });
+    forecast.map(|f| (f.utc_offset, f.zone)).unwrap_or((0, String::new()))
 }
 
 /// The slots as the device would have them.
@@ -322,12 +343,19 @@ fn widget_settings(path: &Path, options: &Options) -> Result<Value, String> {
                 .unwrap_or(Value::Str(text.clone())),
         );
     }
-    Ok(manifest.resolve(&manifest.check(&given)?))
+    let mut secrets = Value::map();
+    for (key, text) in &options.secret {
+        secrets.set(key, text.as_str());
+    }
+    Ok(manifest.resolve_with_secrets(&manifest.check(&given)?, &secrets))
 }
 
 fn context(options: &Options, width: i32, height: i32) -> Context {
+    let (utc_offset, zone) = time_zone(options);
     Context {
         local_time: options.time,
+        utc_offset,
+        zone: ZoneName::new(&zone),
         battery_volts: if options.battery >= 0 { 3.3 + 0.009 * options.battery as f32 } else { 0.0 },
         battery_percent: options.battery,
         width,

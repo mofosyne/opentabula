@@ -150,6 +150,21 @@ pub fn save_keys(json: &str) -> Result<(), String> {
     save(KEYS_KEY, &Value::from(json), 0).map(|_| ())
 }
 
+/// The secret settings sources have been given over the access point (`secret_site`), by
+/// source id and key, as JSON. Kept apart from the scene, which never holds them.
+const SECRETS_KEY: &str = "~secrets";
+
+pub fn load_secrets() -> Option<String> {
+    match load(SECRETS_KEY)?.0 {
+        Value::Str(text) => Some(text),
+        _ => None,
+    }
+}
+
+pub fn save_secrets(json: &str) -> Result<(), String> {
+    save(SECRETS_KEY, &Value::from(json), 0).map(|_| ())
+}
+
 pub fn save_library(json: &str) -> Result<(), String> {
     save(LIBRARY_KEY, &Value::from(json), 0).map(|_| ())
 }

@@ -56,6 +56,11 @@ int ot_qr_encode(void *ctx, const char *s, size_t len, char level, const unsigne
 int ot_xml_valid(const char *s, size_t len);
 int ot_xml_next(void *ctx, const char *s, size_t len, size_t *pos, size_t *depth, char pending[65],
                 const unsigned char **data, size_t *data_len, char err[128]);
+/* ical/1. ot_ical_parse: a whole iCalendar text read in the device's time zone, as the
+ * calendar slot is, as a value in the encoding read by push_value; nonzero with a sentence in
+ * err (the clock is not set, not one whole calendar). Valid until the next call. */
+int ot_ical_parse(void *ctx, const char *s, size_t len, int days, const unsigned char **data, size_t *data_len,
+                  char err[128]);
 /* Request runs: the request as a value in the encoding read by push_value (0 if given),
  * and the answer the script returned, as JSON text. */
 int ot_request(void *ctx, const unsigned char **data, size_t *len);
@@ -86,6 +91,7 @@ enum {
     WRAP_LIMIT = 4096,
     JSON_LIMIT = 256 * 1024,
     XML_LIMIT = 512 * 1024,
+    ICAL_LIMIT = 512 * 1024,
     JSON_DEPTH = 32,
     LIBRARY_NAME_LIMIT = 32,
     BLACK = 0,
@@ -885,6 +891,34 @@ static int xml_events(lua_State *L) {
 
 static const luaL_Reg XML_API[] = {{"events", xml_events}, {NULL, NULL}};
 
+/* ical/1: parse(text [, days]) reads a whole iCalendar text in the
+ * device's time zone and gives what the calendar slot holds: today, tomorrow, events (date,
+ * title, all_day, start, end, until), more, skipped, incomplete. `days` (1 to 31, default 8) is
+ * how far ahead events are kept. nil and a sentence when the text is not one whole calendar;
+ * an error when the clock is not set. */
+
+static int ical_parse(lua_State *L) {
+    size_t len;
+    const char *s = luaL_checklstring(L, 1, &len);
+    luaL_argcheck(L, len <= ICAL_LIMIT, 1, "text too long");
+    lua_Integer days = luaL_optinteger(L, 2, 8);
+    luaL_argcheck(L, days >= 1 && days <= 31, 2, "days is 1 to 31");
+    const unsigned char *data = NULL;
+    size_t data_len = 0;
+    char err[128] = "";
+    if (ot_ical_parse(ctx_of(L), s, len, (int)days, &data, &data_len, err) != 0) {
+        if (strcmp(err, "the clock is not set") == 0) return luaL_error(L, "ical: %s", err);
+        lua_pushnil(L);
+        lua_pushstring(L, err);
+        return 2;
+    }
+    reader_t r = {data, data + data_len};
+    push_value(L, &r);
+    return 1;
+}
+
+static const luaL_Reg ICAL_API[] = {{"parse", ical_parse}, {NULL, NULL}};
+
 /* ------------------------------------------------------------ fetch runs */
 
 /* A data name: 1 to 32 of a-z, 0-9 and _, with an optional leading _ for values
@@ -983,7 +1017,8 @@ static const luaL_Reg HTTP_API[] = {{"get", http_get}, {NULL, NULL}};
 static const struct {
     const char *name;
     const luaL_Reg *functions;
-} MODULES[] = {{"time/1", TIME_API}, {"text/1", TEXT_API}, {"json/1", JSON_API}, {"qr/1", QR_API}, {"xml/1", XML_API}};
+} MODULES[] = {{"time/1", TIME_API}, {"text/1", TEXT_API}, {"json/1", JSON_API}, {"qr/1", QR_API}, {"xml/1", XML_API},
+  {"ical/1", ICAL_API}};
 
 static int open_module(lua_State *L, const char *name) {
     for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++) {

@@ -143,6 +143,26 @@ function init() {
     $("calendar").value = "";
   });
   $("calendar-off").addEventListener("click", () => send(["calendar", "off"]));
+  const secretNames = () => {
+    const source = $("secret-source").value.trim(), key = $("secret-key").value.trim();
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(source) || !/^[A-Za-z0-9_]{1,24}$/.test(key)) {
+      log("[give the source's name in the scene and the setting's name]\n");
+      return null;
+    }
+    return [source, key];
+  };
+  $("send-secret").addEventListener("click", () => {
+    const names = secretNames();
+    if (!names) return;
+    const url = $("secret-address").value.trim();
+    if (!/^(https|webcal):\/\//i.test(url)) return log("[the address must start with https:// or webcal://]\n");
+    send(["secret", ...names, url], `secret ${names.join(" ")} (address hidden)`);
+    $("secret-address").value = "";
+  });
+  $("secret-off").addEventListener("click", () => {
+    const names = secretNames();
+    if (names) send(["secret", ...names, "remove"]);
+  });
   $("forget").addEventListener("click", () => {
     if (confirm("Forget the saved Wi-Fi network on the device?")) send(["forget"]);
   });

@@ -39,7 +39,7 @@ use opentabula_core::pages::{draw_access_point, draw_settings, AccessPointInfo, 
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::servermode;
 use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, PackageChange};
-use opentabula_core::json::from_json;
+use opentabula_core::json::{from_json, to_json};
 use opentabula_core::slots::Value;
 use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
 use opentabula_core::schedule::{self, Job, Plan};
@@ -48,7 +48,7 @@ use opentabula_script::library::Library;
 use opentabula_script::manifest::Manifest;
 use opentabula_script::package::Package;
 use opentabula_script::scene::{self, Placed, SourceSpec};
-use opentabula_script::{run, run_fetch, Context, Limits};
+use opentabula_script::{run, run_fetch, Context, Limits, ZoneName};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
 /// The name every device answers to; each also has its own, `opentabula-XXXX`.
@@ -114,6 +114,8 @@ pub struct Shared {
     pub wifi_change: Option<String>,
     /// The forecast place's offset from UTC, once there is a forecast.
     pub utc_offset: Option<i64>,
+    /// That place's time zone name, once there is a forecast (for `ical.parse`).
+    pub zone: String,
     /// This device's own name, without ".local".
     pub hostname: String,
     /// Volts at the battery, when read.
@@ -140,6 +142,9 @@ pub struct Shared {
     pub server_note: String,
     /// The hash of each push source's key, by source id.
     pub push_keys: Vec<(String, String)>,
+    /// The addresses of sources' `secret_site` settings: source id, then setting key, then the
+    /// address. Only that source's fetch run reads them; never the web, a scene or the status.
+    pub secrets: Value,
     /// A page app or a push changed a data set: the main loop redraws.
     pub redraw: bool,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
@@ -186,7 +191,14 @@ impl Shared {
             Some(v) => (v, battery::percent(v)),
             None => (0.0, -1),
         };
-        Context { local_time, battery_volts, battery_percent, ..Default::default() }
+        Context {
+            local_time,
+            utc_offset: self.utc_offset.unwrap_or(0),
+            zone: ZoneName::new(&self.zone),
+            battery_volts,
+            battery_percent,
+            ..Default::default()
+        }
     }
 
     pub fn status(&self) -> Value {
@@ -224,6 +236,18 @@ impl Shared {
             .set("wifi_change", self.wifi_change.as_deref().map(Value::from).unwrap_or(Value::Nil));
         status
     }
+}
+
+/// `map` without `key`.
+fn without(map: &Value, key: &str) -> Value {
+    match map {
+        Value::Map(entries) => Value::Map(entries.iter().filter(|(k, _)| k != key).cloned().collect()),
+        other => other.clone(),
+    }
+}
+
+fn is_empty_map(map: &Value) -> bool {
+    matches!(map, Value::Map(entries) if entries.is_empty())
 }
 
 /// Draws the layout script's picture of `slots`; on an error, a screen saying
@@ -612,6 +636,7 @@ impl Device {
         let mut s = self.shared();
         s.slots.set("weather", weather.clone());
         s.utc_offset = Some(forecast.utc_offset);
+        s.zone = forecast.zone.clone();
         drop(s);
         self.fetched_at = Some(Instant::now());
         self.showing_kept = false;
@@ -887,6 +912,21 @@ impl Device {
         };
         for id in &gone {
             keep::remove(&schedule::store_key(id));
+        }
+        // And neither are its secret addresses.
+        let json = {
+            let mut s = self.shared();
+            if !gone.iter().any(|id| s.secrets.get(id).is_some()) {
+                None
+            } else {
+                for id in &gone {
+                    s.secrets = without(&s.secrets, id);
+                }
+                Some(to_json(&s.secrets))
+            }
+        };
+        if let Some(json) = json {
+            let _ = keep::save_secrets(&json);
         }
         for host in allow {
             if !self.config.hosts.contains(&host) {
@@ -1253,13 +1293,15 @@ impl Device {
             (s.sources.clone(), s.context())
         };
         let approved = self.config.hosts.clone();
+        let secrets = self.shared().secrets.clone();
+        let no_secrets = Value::map();
         let now = self.clock();
         let mut store = keep::Store;
         let (reports, next) = schedule::run_wake(&mut self.jobs, now, &mut store, MAX_BATCH, |id, current, _| {
             let spec = specs.iter().find(|s| s.id == id).ok_or("unknown source")?;
             let lua = builtin::source(&spec.script).ok_or("no such source")?;
             let manifest = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default())?;
-            let settings = manifest.resolve(&spec.settings);
+            let settings = manifest.resolve_with_secrets(&spec.settings, secrets.get(id).unwrap_or(&no_secrets));
             // What a source may contact: its manifest's hosts, and the addresses
             // of its `site` settings that the owner approved.
             let mut hosts = manifest.hosts.clone();
@@ -1329,6 +1371,60 @@ impl Device {
         }
     }
 
+    /// Keeps a source's `secret_site` address, or removes it. The address is checked against the
+    /// source's manifest here, and its host is approved: it was typed over the device's own access
+    /// point, which is as much as holding the top button. It is never printed.
+    fn set_secret(&mut self, source: &str, key: &str, address: Option<String>) {
+        let spec = self.shared().sources.iter().find(|s| s.id == source).cloned();
+        let manifest = spec
+            .and_then(|spec| builtin::manifest(&spec.script))
+            .and_then(|text| Manifest::parse(&text).ok());
+        if !manifest.is_some_and(|m| m.secret_keys().contains(&key)) {
+            println!("secret: {source} has no secret setting {key}");
+            return;
+        }
+        let url = match &address {
+            Some(text) => match opentabula_script::manifest::normalize_secret_site(text) {
+                Some(url) => Some(url),
+                None => {
+                    println!("secret: not an address a source may use (https://, a public name)");
+                    return;
+                }
+            },
+            None => None,
+        };
+        if let Some(host) = url.as_deref().and_then(|u| opentabula_script::manifest::site_host(u).ok()) {
+            if !self.config.hosts.contains(&host) {
+                self.config.hosts.push(host);
+                self.save();
+                self.shared().approved_hosts = self.config.hosts.clone();
+            }
+        }
+        let json = {
+            let mut s = self.shared();
+            let mut own = s.secrets.get(source).cloned().unwrap_or_else(Value::map);
+            match &url {
+                Some(url) => {
+                    own.set(key, url.as_str());
+                }
+                None => own = without(&own, key),
+            }
+            if is_empty_map(&own) {
+                s.secrets = without(&s.secrets, source);
+            } else {
+                s.secrets.set(source, own);
+            }
+            to_json(&s.secrets)
+        };
+        match keep::save_secrets(&json) {
+            Ok(()) => println!("secret: {source} {key} {}", if url.is_some() { "saved" } else { "removed" }),
+            Err(e) => println!("secret: cannot keep it: {e}"),
+        }
+        self.shared().data.set(source, Value::map()); // nothing fetched with the old address stays
+        keep::remove(&schedule::store_key(source));
+        self.plan_sources();
+    }
+
     /// Saves the new network only once it has been joined, so a mistake typed
     /// into the web page cannot cut the device off.
     fn try_wifi(&mut self, ssid: String, password: String) {
@@ -1376,6 +1472,7 @@ impl Device {
         match change {
             Change::Location { position, place } => self.set_location(position, &place),
             Change::Calendar(url) => self.set_calendar(url),
+            Change::Secret { source, key, address } => self.set_secret(&source, &key, address),
             Change::Wifi { ssid, password } => self.try_wifi(ssid, password),
             Change::Name(name) => self.set_name(name),
             Change::Scene(json) => self.set_scene(&json),
@@ -1562,6 +1659,15 @@ impl Device {
                     self.make_key(&id);
                 }
             }
+            "secret" => {
+                let source = console::take_word(&mut rest, separator).to_string();
+                let key = console::take_word(&mut rest, separator).to_string();
+                match (source.is_empty() || key.is_empty(), rest.trim()) {
+                    (true, _) | (false, "") => println!("usage: secret SOURCE_ID KEY ADDRESS | secret SOURCE_ID KEY remove"),
+                    (false, "remove") => self.set_secret(&source, &key, None),
+                    (false, address) => self.set_secret(&source, &key, Some(address.to_string())),
+                }
+            }
             "hosts" => {
                 // The addresses sources' site settings may use, each approved on the device.
                 if rest == "forget" {
@@ -1607,7 +1713,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], hosts [forget], package [add URL|update ID|remove ID], button top|middle|bottom [hold], fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, hosts [forget], package [add URL|update ID|remove ID], button top|middle|bottom [hold], fetch, redraw, settings, \
                  ap, forget"
             ),
         }
@@ -1682,6 +1788,7 @@ fn main() {
             .into(),
         wifi_change: None,
         utc_offset: None,
+        zone: String::new(),
         hostname: hostname.clone(),
         peers: Vec::new(),
         battery: None,
@@ -1701,6 +1808,7 @@ fn main() {
         on_mains: false,
         server_note: String::new(),
         push_keys: apps::load_keys(),
+        secrets: keep::load_secrets().and_then(|text| from_json(&text)).filter(|v| matches!(v, Value::Map(_))).unwrap_or_else(Value::map),
         redraw: false,
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));

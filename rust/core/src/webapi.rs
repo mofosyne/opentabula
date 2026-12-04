@@ -20,6 +20,7 @@ pub enum Endpoint {
     Location,
     Wifi,
     Calendar,
+    Secret,
     Name,
 }
 
@@ -31,7 +32,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 18] = [
+pub const ROUTES: [Route; 19] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -122,6 +123,13 @@ pub const ROUTES: [Route; 18] = [
         path: "/settings/calendar",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned.",
+    },
+    Route {
+        endpoint: Endpoint::Secret,
+        post: true,
+        path: "/settings/secret",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Fields `id` (a source of the scene), `key` (one of its `secret_site` settings) and `url` (an `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned and is not in the scene.",
     },
     Route {
         endpoint: Endpoint::Name,

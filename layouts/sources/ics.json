@@ -1,0 +1,10 @@
+{
+  "provides": "calendar/1",
+  "private": true,
+  "every_minutes": 60,
+  "tolerance_minutes": 15,
+  "settings": [
+    { "key": "url", "label": "Calendar address", "type": "secret_site" },
+    { "key": "days", "label": "Days ahead", "type": "number", "min": 1, "max": 31, "default": 8 }
+  ]
+}

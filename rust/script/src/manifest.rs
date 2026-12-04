@@ -14,7 +14,10 @@
 //! ```
 //!
 //! A `site` is an `https://` address you choose (empty until you do). Its host is
-//! added to the hosts a source may contact, as if the manifest listed it.
+//! added to the hosts a source may contact, as if the manifest listed it. A `secret_site`
+//! is the same for an address that is a secret itself (a calendar's secret address): it has no
+//! default, is refused in a scene, is entered over the device's own access point, and only the
+//! source's fetch run reads it (`ctx.settings.KEY`).
 //!
 //! A source that serves pages (a page app: `"pages": true`, a `handle(req)` in its
 //! script, shown under `/apps/ID/`) has a `"title"` for the bar on its pages; one that
@@ -70,6 +73,10 @@ pub enum Kind {
     Site {
         default: String,
     },
+    /// An `https://` address that is itself a secret (a calendar's secret address, a URL with
+    /// a token): never in the scene or in anything the web shows; entered over the device's
+    /// own access point and handed only to this source's fetch run.
+    Secret,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -153,6 +160,17 @@ pub fn site_host(url: &str) -> Result<String, String> {
 }
 
 /// A kind of data: a name and a version, such as `inventory/1` or `feed-items/2`.
+/// A secret address as it is kept: `webcal://` becomes `https://`; `None` unless the result is an
+/// `https://` address [`site_host`] accepts.
+pub fn normalize_secret_site(text: &str) -> Option<String> {
+    let text = text.trim();
+    let url = match text.get(..9) {
+        Some(prefix) if prefix.eq_ignore_ascii_case("webcal://") => format!("https://{}", &text[9..]),
+        _ => text.to_string(),
+    };
+    site_host(&url).ok().map(|_| url)
+}
+
 pub fn valid_kind(kind: &str) -> bool {
     let Some((name, version)) = kind.split_once('/') else { return false };
     !name.is_empty()
@@ -198,6 +216,7 @@ impl Setting {
             Kind::Choice { default, .. } | Kind::Text { default, .. } | Kind::Site { default } => {
                 Value::Str(default.clone())
             }
+            Kind::Secret => Value::Str(String::new()),
         }
     }
 
@@ -222,6 +241,9 @@ impl Setting {
             (Kind::Site { .. }, Value::Str(s)) if s.is_empty() => Ok(Value::Str(String::new())),
             (Kind::Site { .. }, Value::Str(s)) => site_host(s).map(|_| Value::Str(s.clone())).map_err(|e| wrong(&e)),
             (Kind::Site { .. }, _) => Err(wrong("an https:// address")),
+            (Kind::Secret, _) => {
+                Err(wrong("a secret: set it over the device's own access point, never in a scene or a package"))
+            }
         }
     }
 
@@ -245,6 +267,9 @@ impl Setting {
             }
             Kind::Site { default } => {
                 item.set("type", "site").set("max_len", MAX_SITE as i64).set("default", default.as_str());
+            }
+            Kind::Secret => {
+                item.set("type", "secret_site").set("max_len", MAX_SITE as i64);
             }
         }
         item
@@ -317,7 +342,15 @@ fn read_setting(item: &Value) -> Result<Setting, String> {
             }
             Kind::Site { default: default.to_string() }
         }
-        other => return Err(format!("{key}: unknown type \"{other}\" (number, bool, choice, text or site)")),
+        "secret_site" => {
+            if item.get("default").is_some() {
+                return Err(format!("{key}: a secret has no \"default\""));
+            }
+            Kind::Secret
+        }
+        other => {
+            return Err(format!("{key}: unknown type \"{other}\" (number, bool, choice, text, site or secret_site)"))
+        }
     };
     Ok(Setting { key: key.to_string(), label: label.to_string(), kind })
 }
@@ -454,6 +487,25 @@ impl Manifest {
         out
     }
 
+    /// As [`Manifest::resolve`], and the secret settings take the addresses in `secrets` (a
+    /// map of setting key to address, as the device keeps them for this source). An address
+    /// that does not pass [`normalize_secret_site`] counts as not set. Only a source's own fetch
+    /// run gets the result: never a scene, a widget or the web.
+    pub fn resolve_with_secrets(&self, given: &Value, secrets: &Value) -> Value {
+        let mut out = self.resolve(given);
+        for setting in self.settings.iter().filter(|s| s.kind == Kind::Secret) {
+            if let Some(url) = secrets.get(&setting.key).and_then(Value::as_str).and_then(normalize_secret_site) {
+                out.set(&setting.key, url);
+            }
+        }
+        out
+    }
+
+    /// The keys of the secret settings, in manifest order.
+    pub fn secret_keys(&self) -> Vec<&str> {
+        self.settings.iter().filter(|s| s.kind == Kind::Secret).map(|s| s.key.as_str()).collect()
+    }
+
     /// Checks settings sent by a person or a page: known keys, fitting values.
     /// Returns them as the scene file keeps them: in manifest order, without
     /// the ones equal to their default.
@@ -482,7 +534,9 @@ impl Manifest {
     pub fn site_hosts(&self, resolved: &Value) -> Vec<String> {
         let mut hosts: Vec<String> = Vec::new();
         for setting in &self.settings {
-            if let (Kind::Site { .. }, Some(Value::Str(url))) = (&setting.kind, resolved.get(&setting.key)) {
+            if let (Kind::Site { .. } | Kind::Secret, Some(Value::Str(url))) =
+                (&setting.kind, resolved.get(&setting.key))
+            {
                 if let Ok(host) = site_host(url) {
                     if !hosts.contains(&host) {
                         hosts.push(host);
@@ -570,6 +624,47 @@ mod tests {
         let many: Vec<String> =
             (0..9).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
         assert!(Manifest::parse(&format!(r#"{{"settings":[{}]}}"#, many.join(","))).is_err());
+    }
+
+    #[test]
+    fn a_secret_setting_never_comes_from_a_scene() {
+        let m = Manifest::parse(
+            r#"{"provides":"a/1","settings":[
+                {"key":"url","label":"Address","type":"secret_site"},
+                {"key":"days","label":"Days","type":"number","min":1,"max":9,"default":3}]}"#,
+        )
+        .unwrap();
+        assert_eq!(m.secret_keys(), ["url"]);
+        assert_eq!(m.describe()[0].get("type").and_then(Value::as_str), Some("secret_site"));
+        // No default; and a scene or page cannot carry one, not even an empty one.
+        assert!(Manifest::parse(r#"{"settings":[{"key":"u","label":"U","type":"secret_site","default":""}]}"#).is_err());
+        for given in [r#"{"url":"https://calendar.example.com/s.ics"}"#, r#"{"url":""}"#, r#"{"url":5}"#] {
+            let err = m.check(&from_json(given).unwrap()).unwrap_err();
+            assert!(err.contains("secret") && err.contains("access point"), "{given}: {err}");
+        }
+        assert!(m.check(&from_json(r#"{"days":5}"#).unwrap()).is_ok());
+        // resolve never lets a stored scene supply it either.
+        let stored = from_json(r#"{"url":"https://evil.example.com/x"}"#).unwrap();
+        assert_eq!(m.resolve(&stored).get("url").and_then(Value::as_str), Some(""));
+        assert!(m.site_hosts(&m.resolve(&stored)).is_empty());
+        // The device's own copy is handed in separately, tidied, and only if it is an address.
+        let secrets = from_json(r#"{"url":"webcal://Calendar.Example.com/s.ics"}"#).unwrap();
+        let resolved = m.resolve_with_secrets(&stored, &secrets);
+        assert_eq!(resolved.get("url").and_then(Value::as_str), Some("https://Calendar.Example.com/s.ics"));
+        assert_eq!(m.site_hosts(&resolved), ["calendar.example.com"]);
+        assert_eq!(resolved.get("days").and_then(Value::as_int), Some(3));
+        for bad in [
+            r#"{"url":"http://calendar.example.com/s.ics"}"#,
+            r#"{"url":"https://127.0.0.1/x"}"#,
+            r#"{"url":7}"#,
+            r#"{}"#,
+        ] {
+            let r = m.resolve_with_secrets(&Value::map(), &from_json(bad).unwrap());
+            assert_eq!(r.get("url").and_then(Value::as_str), Some(""), "{bad}");
+        }
+        assert_eq!(normalize_secret_site(" WEBCAL://a.example.com/x "), Some("https://a.example.com/x".into()));
+        assert_eq!(normalize_secret_site("webcal://"), None);
+        assert_eq!(normalize_secret_site("ftp://a.example.com"), None);
     }
 
     #[test]

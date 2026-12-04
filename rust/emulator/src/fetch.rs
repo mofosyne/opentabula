@@ -155,6 +155,9 @@ fn fetch_scene(options: &Options) -> Result<bool, String> {
     if !options.set.is_empty() {
         return Err("--set is for a single source; put settings in the scene file".into());
     }
+    if let Some((key, _)) = options.secret.iter().find(|(k, _)| !k.contains('.')) {
+        return Err(format!("--secret {key}=...: for a scene, name the source: ID.KEY=VALUE"));
+    }
     let path = &options.layout;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let scene_value = from_json(&text).ok_or(format!("{}: not JSON", path.display()))?;
@@ -178,7 +181,16 @@ fn fetch_scene(options: &Options) -> Result<bool, String> {
             continue;
         }
         let settings = match manifest {
-            Some(manifest) => manifest.resolve(&source.settings),
+            Some(manifest) => {
+                // `--secret ID.KEY=VALUE` stands for what the device keeps from its access point.
+                let mut secrets = Value::map();
+                for (key, text) in &options.secret {
+                    if let Some(own) = key.strip_prefix(&format!("{}.", source.id)) {
+                        secrets.set(own, text.as_str());
+                    }
+                }
+                manifest.resolve_with_secrets(&source.settings, &secrets)
+            }
             None => Value::map(),
         };
         let label = format!("{}: ", source.id);
@@ -202,6 +214,12 @@ mod tests {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
         let mut args: Vec<String> = vec![format!("{root}/layouts/sources/{script}")];
         args.extend(extra.iter().map(|s| s.replace("ROOT", root)));
+        super::super::parse_args(&args).unwrap()
+    }
+
+    fn options_for_scene(scene: &Path, extra: &[&str]) -> Options {
+        let mut args: Vec<String> = vec![scene.display().to_string()];
+        args.extend(extra.iter().map(|s| s.to_string()));
         super::super::parse_args(&args).unwrap()
     }
 
@@ -468,6 +486,97 @@ mod tests {
         let got = from_json(&std::fs::read_to_string(&data).unwrap()).unwrap();
         assert_eq!(got.get("error").and_then(Value::as_str), Some("not an ntfy topic"));
         assert_eq!(titles(&got).len(), 1, "the earlier items stay");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_ics_source_keeps_the_calendar_and_its_address_private() {
+        let dir = feed_dir("ics");
+        let data = dir.join("work.json");
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let url = "https://calendar.example.com/secret-token-7f3a/home.ics";
+        let data_text = data.to_str().unwrap().to_string();
+        let run = |fixture: &str, extra: &[&str]| {
+            let http = format!("{url}={fixture}");
+            let mut args =
+                vec!["--time", "2026-11-28T10:40", "--secret", "url=", "--http", &http, "--data", &data_text];
+            let set = format!("url={url}");
+            args[3] = &set;
+            args.extend_from_slice(extra);
+            assert!(fetch(&options_for("ics.lua", &args)).unwrap());
+            from_json(&std::fs::read_to_string(&data).unwrap()).unwrap()
+        };
+        let good = run(&format!("{root}/tests/fixtures/calendar.ics"), &[]);
+        assert_eq!(good.get("today").and_then(Value::as_str), Some("2026-11-28"));
+        assert_eq!(good.get("events").unwrap().items().len(), 9);
+        assert_eq!(good.get("stale"), Some(&Value::Bool(false)));
+        assert!(good.get("error").is_none());
+        assert!(!to_json(&good).contains("secret-token"), "the address is not in the data set");
+        // Fewer days ahead keeps fewer events.
+        assert!(
+            run(&format!("{root}/tests/fixtures/calendar.ics"), &["--set", "days=2"])
+                .get("events")
+                .unwrap()
+                .items()
+                .len()
+                < 9
+        );
+        let good = run(&format!("{root}/tests/fixtures/calendar.ics"), &[]);
+        // The service fails, or answers with a page: the earlier events stay, marked old.
+        let page = dir.join("page.html");
+        std::fs::write(&page, "<html>Sign in</html>").unwrap();
+        for (what, fixture, why) in [
+            ("500", format!("500:{root}/tests/fixtures/calendar.ics"), "HTTP 500"),
+            ("page", page.display().to_string(), "not a calendar: not one whole calendar"),
+        ] {
+            let got = run(&fixture, &[]);
+            assert_eq!(got.get("error").and_then(Value::as_str), Some(why), "{what}");
+            assert_eq!(got.get("stale"), Some(&Value::Bool(true)), "{what}");
+            assert_eq!(got.get("events"), good.get("events"), "{what}: the events stay");
+            assert!(!to_json(&got).contains("secret-token"), "{what}: not in an error either");
+        }
+        // And a good answer clears both.
+        let again = run(&format!("{root}/tests/fixtures/calendar.ics"), &[]);
+        assert!(again.get("error").is_none() && again.get("stale") == Some(&Value::Bool(false)));
+        // --set refuses a secret, as a scene file does; the device's own copy comes by --secret.
+        let args = ["--set", "url=https://calendar.example.com/x.ics"];
+        let err = fetch(&options_for("ics.lua", &args)).unwrap_err();
+        assert!(err.contains("secret") && err.contains("access point"), "{err}");
+        // In a scene: the file may not carry it; --secret ID.KEY=VALUE stands for the device's copy.
+        // A scene names its sources as ../sources/NAME.lua: copy the source beside a scene file.
+        std::fs::create_dir_all(dir.join("preview")).unwrap();
+        std::fs::create_dir_all(dir.join("sources")).unwrap();
+        for ext in ["lua", "json"] {
+            std::fs::copy(format!("{root}/layouts/sources/ics.{ext}"), dir.join(format!("sources/ics.{ext}"))).unwrap();
+        }
+        let scene = dir.join("preview/scene.json");
+        let make = |settings: &str| {
+            std::fs::write(
+                &scene,
+                format!(r#"{{"sources":[{{"id":"work","script":"../sources/ics.lua"{settings}}}],"widgets":[]}}"#),
+            )
+            .unwrap();
+        };
+        let data_dir = dir.join("sets");
+        let dd = data_dir.to_str().unwrap();
+        make(r#","settings":{"url":"https://calendar.example.com/x.ics"}"#);
+        assert!(fetch(&options_for_scene(&scene, &["--data-dir", dd])).is_err(), "a scene file cannot hold it");
+        make("");
+        let http = format!("{url}={root}/tests/fixtures/calendar.ics");
+        let secret = format!("work.url={url}");
+        let args = ["--time", "2026-11-28T10:40", "--data-dir", dd, "--secret", &secret, "--http", &http];
+        assert!(fetch(&options_for_scene(&scene, &args)).unwrap());
+        let got = from_json(&std::fs::read_to_string(data_dir.join("work.json")).unwrap()).unwrap();
+        assert_eq!(got.get("events").unwrap().items().len(), 9);
+        assert!(
+            fetch(&options_for_scene(&scene, &["--data-dir", dd, "--secret", "url=https://a.example.com/x"])).is_err()
+        );
+        // No address set.
+        let empty = dir.join("empty.json");
+        let args = ["--time", "2026-11-28T10:40", "--data", empty.to_str().unwrap()];
+        assert!(fetch(&options_for("ics.lua", &args)).unwrap());
+        let got = from_json(&std::fs::read_to_string(&empty).unwrap()).unwrap();
+        assert_eq!(got.get("error").and_then(Value::as_str), Some("no calendar address set"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

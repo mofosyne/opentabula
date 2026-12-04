@@ -735,3 +735,80 @@ fn the_request_reaches_the_script_as_tables() {
     assert!(out.outcome.ok, "{}", out.outcome.error);
     assert_eq!(out.response.as_deref(), Some(r#"{"json":{"m":"POST","q":true,"s":"09:00","t":"Stand-up"}}"#));
 }
+
+// ---------------------------------------------------------------- ical/1
+
+const CALENDAR: &str = include_str!("../../../tests/fixtures/calendar.ics");
+
+/// Runs `body` (with `ical` defined) in a context with the clock at 2026-11-28 10:40 in a zone
+/// 11 hours east of UTC, and returns what it printed.
+fn ical_run(body: &str, context: Context) -> (opentabula_script::Outcome, String) {
+    let script = format!("local ical = require('ical/1') local json = require('json/1') function render() {body} end");
+    let mut frame = vec![0u8; FRAME_BYTES];
+    let outcome = run(&script, "test", &mut frame, &Value::map(), context, Limits::default());
+    let log = outcome.log.clone();
+    (outcome, log)
+}
+
+fn melbourne() -> Context {
+    use opentabula_script::ZoneName;
+    Context {
+        local_time: 1_795_856_400 + 6000,
+        utc_offset: 11 * 3600,
+        zone: ZoneName::new("Australia/Melbourne"),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn ical_parse_gives_what_the_calendar_slot_holds() {
+    let calendar = CALENDAR.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "");
+    let (outcome, log) =
+        ical_run(&format!("local c = assert(ical.parse(\"{calendar}\")) print(json.encode(c))"), melbourne());
+    assert!(outcome.ok, "{}", outcome.error);
+    // The same reader the device's calendar connector uses, for the same moment and zone.
+    use opentabula_core::ical::{CalendarReader, CalendarWindow};
+    let now = melbourne();
+    let window = CalendarWindow {
+        now_utc: now.local_time - now.utc_offset,
+        utc_offset: now.utc_offset,
+        zone: "Australia/Melbourne".into(),
+        days: 8,
+    };
+    let mut reader = CalendarReader::new(window);
+    reader.feed(CALENDAR.as_bytes());
+    let want = to_json(&reader.finish().unwrap());
+    // json.encode sorts keys; the reader's own value keeps its order, so sort it the same way.
+    let escaped = want.replace('\\', "\\\\").replace('"', "\\\"");
+    let (outcome, sorted) = ical_run(&format!("print(json.encode(json.decode(\"{escaped}\")))"), melbourne());
+    assert!(outcome.ok, "{}", outcome.error);
+    assert_eq!(log.trim(), sorted.trim());
+}
+
+#[test]
+fn ical_parse_refuses_what_it_should() {
+    // Not a calendar: nil and a message.
+    let (outcome, log) = ical_run("local c, why = ical.parse('<html>Sign in</html>') print(c, why)", melbourne());
+    assert!(outcome.ok, "{}", outcome.error);
+    assert_eq!(log.trim(), "nil not one whole calendar");
+    // A calendar cut off before END:VCALENDAR is not one either.
+    let cut = CALENDAR[..CALENDAR.len() / 2].replace('\n', "\\n").replace('"', "\\\"").replace('\r', "");
+    let (_, log) = ical_run(&format!("local c = ical.parse(\"{cut}\") print(c)"), melbourne());
+    assert_eq!(log.trim(), "nil");
+    // No clock: an error, since "today" would be meaningless.
+    let (outcome, _) =
+        ical_run("ical.parse('BEGIN:VCALENDAR\\nEND:VCALENDAR\\n')", Context { local_time: 0, ..melbourne() });
+    assert!(!outcome.ok && outcome.error.contains("clock is not set"), "{}", outcome.error);
+    // Arguments.
+    for call in ["ical.parse()", "ical.parse('x', 0)", "ical.parse('x', 32)", "ical.parse(('x'):rep(600 * 1024))"] {
+        let (outcome, _) = ical_run(call, melbourne());
+        assert!(!outcome.ok, "{call}");
+    }
+    // A minimal calendar with no events is fine.
+    let (outcome, log) = ical_run(
+        "local c = ical.parse('BEGIN:VCALENDAR\\nVERSION:2.0\\nEND:VCALENDAR\\n', 3) print(#c.events, c.today)",
+        melbourne(),
+    );
+    assert!(outcome.ok, "{}", outcome.error);
+    assert_eq!(log.trim(), "0 2026-11-28");
+}

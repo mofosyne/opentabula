@@ -489,6 +489,16 @@ Content-Type: application/json
   the data set limit. It is data, never code, so it needs no approval.
 - **Plain HTTP:** the key and the data can be read by others on your network,
   as with the settings pages. For a local network only, not the internet.
+- **Secret settings (2026-12-03):** a setting of type `secret_site` is an `https://` address that is a
+  secret itself (a calendar's secret address, a URL with a token). It has no default, a scene or
+  package cannot carry it (a scene that does is refused), and it is not in `/scene.json`, errors, status
+  or exports. The owner enters it over the device's own access point, or over USB with `secret ID KEY
+  ADDRESS` (`POST /settings/secret` with fields `id`, `key`, `url`; removing it is allowed from anywhere
+  with the code). It is kept apart (`~secrets`), and only that source's fetch run reads it, as
+  `ctx.settings.KEY`; entering it approves its host. The editor shows a note in place of a field. On
+  the PC (emulator `--secret KEY=VALUE`, or `ID.KEY=VALUE` for a scene) all of it is tested; on the
+  device it is written without the board and **not compiled or tried**. No form for it on the
+  device's settings page yet; the website's USB helper has one.
 - **Not private** unless you mark the source private (`"private": true` in its manifest),
   which treats it like `cal`: the web screen and data need the device code while a widget
   shows it. As built (2026-12-03): the manifest key is read and `scene::reads_private` says

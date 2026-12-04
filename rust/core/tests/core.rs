@@ -309,6 +309,43 @@ fn calendar_setting() {
 }
 
 #[test]
+fn a_secret_setting_is_taken_only_over_the_access_point() {
+    let mut access = AccessCode::default();
+    let form = Form {
+        id: "work".into(),
+        key: "url".into(),
+        url: "webcal://calendar.example.com/secret-token.ics".into(),
+        ..Form::default()
+    };
+    let send = |access: &mut AccessCode, code: &str, form: &Form, own_link: bool| {
+        let result = accept_change(Endpoint::Secret, access, code, form, own_link);
+        let message = result.as_ref().map_or_else(|r| r.message, |(_, r)| r.message);
+        assert!(!message.contains("secret-token")); // never repeated back
+        result.map_or_else(|r| r.status, |_| 202)
+    };
+    assert_eq!(send(&mut access, "ABCDEFGH", &form, true), 403); // settings page closed
+    access.open(&mut counting());
+    assert_eq!(send(&mut access, "ZZZZZZZZ", &form, true), 401);
+    assert_eq!(send(&mut access, "ABCDEFGH", &form, false), 403); // not over a shared network
+    let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &form, true).unwrap();
+    assert_eq!(change, Change::Secret { source: "work".into(), key: "url".into(), address: Some(form.url.clone()) });
+    for bad in
+        ["ftp://calendar.example.com/x", "http://calendar.example.com/x", "", &"https://a.example.com/".repeat(20)]
+    {
+        let f = Form { url: bad.into(), ..form.clone() };
+        assert_eq!(send(&mut access, "ABCDEFGH", &f, true), 400, "{bad:?}");
+    }
+    for (id, key) in [("", "url"), ("work", ""), ("wo rk", "url"), ("work", "u/rl"), ("../x", "url")] {
+        let f = Form { id: id.into(), key: key.into(), ..form.clone() };
+        assert_eq!(send(&mut access, "ABCDEFGH", &f, true), 400, "{id:?} {key:?}");
+    }
+    // Removing is allowed from anywhere with the code.
+    let f = Form { remove: "1".into(), url: String::new(), ..form.clone() };
+    let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &f, false).unwrap();
+    assert_eq!(change, Change::Secret { source: "work".into(), key: "url".into(), address: None });
+}
+
+#[test]
 fn reading_private_data() {
     let mut access = AccessCode::default();
     let status = |r: Result<(), Reply>| r.map_or_else(|r| r.status, |_| 200);

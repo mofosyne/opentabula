@@ -50,7 +50,7 @@ licensed, maintained and small; each download is approved first.
 | `time` | Rust | dates, weekdays, formatting, time zone of the device | Phase 2 |
 | `text` | Rust | wrap, fit to a box, shorten with "…" | Phase 2 |
 | `qr` | Rust | QR codes | Phase 2 |
-| `ical` | Rust connector | fills the private `cal` slot | Phase 3 (parser done) |
+| `ical` | Rust connector, and `ical/1` for Lua | fills the private `cal` slot; `ical.parse` for Lua sources such as `sources/ics.lua` | Phase 3 (parser done; Lua module 2026-12-03, PC only; `secret_site` settings 2026-12-03) |
 | `weather` | Rust connector | Open-Meteo into the `weather` slot | Phase 1 (done in C++) |
 | `xml` | Rust, crate (e.g. `quick-xml`, to check) | streaming, no DTDs or external entities | Phase 6 |
 | `feed` | Lua package over `xml` | RSS 2.0, Atom, RSS 1.0 into one item shape | Phase 6 |

@@ -93,7 +93,17 @@ match kinds: the widget's `accepts` against the source's `provides`.
 A source's address is a `site` setting: the feed source (`sources/feed.lua`)
 has `url`, and may contact that host only. `tests/fixtures/feeds/` holds made-up
 RSS, Atom and RSS 1.0 feeds, and one hostile one (a DTD that tries to read a
-file) that must be refused; `preview/news.json` shows a feed in two widgets.
+file) that must be refused; `preview/news.json` shows a feed in two widgets. The feed source
+also reads JSON Feed (`tests/fixtures/feeds/jsonfeed.json`). `sources/ntfy.lua` shows the latest
+messages of an ntfy topic as feed items (`preview/ntfy.json`).
+
+`sources/ics.lua` fetches an iCalendar address (a `secret_site` setting: entered over the device's
+access point or USB, never in the scene) into a private data set, read with the
+`ical/1` module (the same reader as the built-in calendar, in the device's time zone, which
+comes with the forecast). The agenda widget has a `cal` input: link it to such a source
+(`preview/work.json`), or leave it unlinked to show the built-in calendar. The source says
+`"private": true`, so while a widget shows it the web screen and data need the device code
+(on the device: written without the board, not compiled or tried).
 
 Try it, with the network replaced by files (the emulator never uses the network):
 

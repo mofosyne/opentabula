@@ -68,6 +68,18 @@ or set up from a phone with the device's access point instead (middle button, th
 </fieldset>
 
 <fieldset>
+  <legend>A source's secret address</legend>
+  <p class="muted">For a source whose setting is a secret address (for example the <code>ics</code> calendar source):
+  its name in the scene, the setting's name (usually <code>url</code>) and the address. The device keeps it apart from the
+  scene, never shows it again or logs it.</p>
+  <label>Source <input id="secret-source" autocomplete="off" spellcheck="false" placeholder="work"></label>
+  <label>Setting <input id="secret-key" autocomplete="off" spellcheck="false" value="url"></label>
+  <label>Address <input id="secret-address" type="password" autocomplete="off" spellcheck="false"></label>
+  <p class="row"><button data-needs-port id="send-secret" disabled>Save on the device</button>
+  <button data-needs-port id="secret-off" class="secondary" disabled>Remove it</button></p>
+</fieldset>
+
+<fieldset>
   <legend>Device</legend>
   <p class="row">
     <button data-needs-port data-command="status" disabled>Status</button>

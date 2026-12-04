@@ -73,6 +73,7 @@ fn parse_form(body: &str) -> Form {
             "ssid" => form.ssid = value,
             "password" => form.password = value,
             "url" => form.url = value,
+            "key" => form.key = value,
             "remove" => form.remove = value,
             "name" => form.name = value,
             "action" => form.action = value,
@@ -143,7 +144,7 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form) -
                         "Trying the network. This access point closes while it tries, and comes back if that fails."
                     }
                     Endpoint::Location => "Saved. The forecast updates after the access point is closed.",
-                    Endpoint::ServerMode => reply.message,
+                    Endpoint::ServerMode | Endpoint::Secret => reply.message,
                     _ if form.remove.is_empty() => "Saved. The calendar loads after the access point is closed.",
                     _ => reply.message,
                 };
@@ -351,6 +352,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         Endpoint::Location
         | Endpoint::Wifi
         | Endpoint::Calendar
+        | Endpoint::Secret
         | Endpoint::Name
         | Endpoint::Package
         | Endpoint::ServerMode => {

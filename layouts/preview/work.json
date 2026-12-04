@@ -1,0 +1,10 @@
+{
+  "sources": [
+    { "id": "work", "script": "../sources/ics.lua" }
+  ],
+  "widgets": [
+    { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+    { "script": "../widgets/agenda.lua", "at": [0, 1], "size": [2, 3], "inputs": { "cal": "work" } },
+    { "script": "../widgets/days.lua", "at": [2, 0], "size": [2, 2] }
+  ]
+}

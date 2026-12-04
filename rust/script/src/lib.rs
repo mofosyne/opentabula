@@ -23,11 +23,40 @@ use crate::fetch::{FetchEnv, FetchOutcome, FetchResult, FetchState};
 use opentabula_core::text::{shorten, wrap};
 use opentabula_core::xml;
 
+/// A time zone's name such as "Australia/Melbourne", up to 40 bytes, kept in a fixed array so
+/// that [`Context`] stays `Copy`. Empty when unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZoneName {
+    len: u8,
+    bytes: [u8; ZoneName::MAX],
+}
+
+impl ZoneName {
+    pub const MAX: usize = 40;
+
+    /// The name, or an empty one if it is too long or not plain ASCII (a zone name is both).
+    pub fn new(name: &str) -> Self {
+        let mut bytes = [0; Self::MAX];
+        if name.len() > Self::MAX || !name.is_ascii() {
+            return ZoneName { len: 0, bytes };
+        }
+        bytes[..name.len()].copy_from_slice(name.as_bytes());
+        ZoneName { len: name.len() as u8, bytes }
+    }
+
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("")
+    }
+}
+
 /// What a script may read besides its slots.
 #[derive(Clone, Copy, Debug)]
 pub struct Context {
     /// Seconds since 1970 in local time; 0 when the clock is not set.
     pub local_time: i64,
+    /// Seconds east of UTC at `local_time`, and the zone's name, when known (for `ical.parse`).
+    pub utc_offset: i64,
+    pub zone: ZoneName,
     pub battery_volts: f32,
     /// -1 when unknown.
     pub battery_percent: i32,
@@ -39,7 +68,15 @@ pub struct Context {
 
 impl Default for Context {
     fn default() -> Self {
-        Context { local_time: 0, battery_volts: 0.0, battery_percent: -1, width: 800, height: 480 }
+        Context {
+            local_time: 0,
+            utc_offset: 0,
+            zone: ZoneName::new(""),
+            battery_volts: 0.0,
+            battery_percent: -1,
+            width: 800,
+            height: 480,
+        }
     }
 }
 
@@ -127,6 +164,7 @@ struct Run<'a> {
     request: Option<&'a Value>,
     response: Option<String>,
     libraries: Option<Libraries<'a>>,
+    context: Context,
     library_source: String,
     encoded: Vec<u8>,
     log: String,
@@ -287,6 +325,7 @@ fn run_inner(
         request,
         response: None,
         libraries,
+        context,
         library_source: String::new(),
         encoded: Vec::new(),
         log: String::new(),
@@ -608,6 +647,45 @@ unsafe extern "C" fn ot_json_decode(
     0
 }
 
+/// `ical.parse`: reads a whole iCalendar text in the device's time zone, as the calendar slot
+/// does, and gives the value in the encoding read by `push_value`. Nonzero with a sentence in
+/// `err`: the clock is not set, or the text is not one whole calendar.
+#[no_mangle]
+unsafe extern "C" fn ot_ical_parse(
+    ctx: *mut c_void,
+    s: *const c_char,
+    len: usize,
+    days: c_int,
+    data: *mut *const u8,
+    data_len: *mut usize,
+    err: *mut c_char,
+) -> c_int {
+    use opentabula_core::ical::{CalendarReader, CalendarWindow};
+    let run = run_of(ctx);
+    let context = run.context;
+    if context.local_time == 0 {
+        put_err(err, "the clock is not set");
+        return 1;
+    }
+    let window = CalendarWindow {
+        now_utc: context.local_time - context.utc_offset,
+        utc_offset: context.utc_offset,
+        zone: context.zone.as_str().to_string(),
+        days: i64::from(days),
+    };
+    let mut reader = CalendarReader::new(window);
+    reader.feed(bytes(s, len));
+    let Some(calendar) = reader.finish() else {
+        put_err(err, "not one whole calendar");
+        return 1;
+    };
+    run.encoded.clear();
+    encode(&calendar, &mut run.encoded);
+    *data = run.encoded.as_ptr();
+    *data_len = run.encoded.len();
+    0
+}
+
 #[no_mangle]
 unsafe extern "C" fn ot_qr_encode(
     ctx: *mut c_void,
@@ -921,7 +999,7 @@ pub fn api_markdown() -> String {
              Empty for a full-screen layout.",
         ),
     ];
-    let modules: [(&str, &str); 17] = [
+    let modules: [(&str, &str); 18] = [
         ("time.now()", "Local time in seconds since 1970, or nil if the clock is not set."),
         ("time.today()", "Today as \"YYYY-MM-DD\", or nil if the clock is not set."),
         ("time.date(seconds)", "The date of a time, as \"YYYY-MM-DD\"."),
@@ -948,6 +1026,14 @@ pub fn api_markdown() -> String {
              tree: a feed costs no more memory than its largest text. Names are as written (`dc:creator`). A \
              document with a DTD, or one that is not well formed, is an error where it is found. Up to 512 KB, \
              32 tags deep.",
+        ),
+        (
+            "ical.parse(text [, days])",
+            "Reads one whole iCalendar text in the device's time zone, as the calendar slot is read, and gives the \
+             same table: `today`, `tomorrow` (\"YYYY-MM-DD\"), `events` (each `date`, `title`, `all_day`, and where \
+             they apply `start`, `end` and `until`), `more`, `skipped`, `incomplete`. `days` (1 to 31, default 8) \
+             is how far ahead events are kept. nil and a message if the text is not one whole calendar; an error \
+             if the clock is not set. Up to 512 KB.",
         ),
         ("json.decode(text)", "A Lua value, or nil and a message if it is not valid JSON. null becomes nil."),
         (

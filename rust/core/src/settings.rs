@@ -75,7 +75,7 @@ impl AccessCode {
 }
 
 /// The fields of a request; absent ones are empty.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Form {
     pub latitude: String,
     pub longitude: String,
@@ -89,6 +89,8 @@ pub struct Form {
     /// For a package change: "add", "update" or "remove"; and a package id.
     pub action: String,
     pub id: String,
+    /// For a secret setting: its key (`id` is the source).
+    pub key: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -105,6 +107,13 @@ pub enum Change {
     },
     /// The https address, or `None` to remove it.
     Calendar(Option<String>),
+    /// A source's secret setting (its `secret_site` address): set, or removed with `None`. The
+    /// address is checked against the manifest when it is applied.
+    Secret {
+        source: String,
+        key: String,
+        address: Option<String>,
+    },
     /// The device's chosen name, or `None` to go back to its own name only.
     Name(Option<String>),
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
@@ -288,6 +297,35 @@ pub fn accept_change(
             let url = normalize_calendar_url(&form.url)
                 .ok_or(reply(400, "Paste the calendar's address. It starts with https:// or webcal://."))?;
             Ok((Change::Calendar(Some(url)), reply(202, "Saved. Loading the calendar.")))
+        }
+        Endpoint::Secret => {
+            let plain = |t: &str, max: usize| {
+                !t.is_empty()
+                    && t.len() <= max
+                    && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            };
+            if !plain(&form.id, 40) || !plain(&form.key, 24) {
+                return Err(reply(400, "Fields `id` (the source) and `key` (the setting) are needed."));
+            }
+            let (source, key) = (form.id.clone(), form.key.clone());
+            if !form.remove.is_empty() {
+                return Ok((Change::Secret { source, key, address: None }, reply(202, "Removed.")));
+            }
+            if !own_link {
+                return Err(reply(
+                    403,
+                    "To keep the address private, enter it over the device's own access point (top button on its \
+                     settings page) or over USB.",
+                ));
+            }
+            let address = form.url.trim_matches(' ');
+            let scheme_ok = ["https://", "webcal://"]
+                .iter()
+                .any(|s| address.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)));
+            if !scheme_ok || address.len() > 200 {
+                return Err(reply(400, "Paste the address. It starts with https:// or webcal://."));
+            }
+            Ok((Change::Secret { source, key, address: Some(address.to_string()) }, reply(202, "Saved.")))
         }
         Endpoint::Name => {
             if form.name.trim_matches(' ').is_empty() {
