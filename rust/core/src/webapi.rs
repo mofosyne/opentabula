@@ -130,7 +130,7 @@ pub const ROUTES: [Route; 20] = [
         post: true,
         path: "/settings/secret",
         content_type: "text/plain; charset=utf-8",
-        doc: "Fields `id` (a source of the scene), `key` (one of its `secret_site` settings) and `url` (an `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned and is not in the scene.",
+        doc: "Fields `id` (a source of the scene), `key` (one of its `secret_site` or `secret_text` settings) and `url` (an `https://` or `webcal://` address, or a token for a `secret_text`), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The value is never returned and is not in the scene.",
     },
     Route {
         endpoint: Endpoint::Password,

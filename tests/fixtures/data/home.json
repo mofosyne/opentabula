@@ -1,0 +1,1 @@
+{"items":[{"entity":"sensor.living_room_temperature","name":"Living room","unit":"°C","value":"21.5"},{"entity":"binary_sensor.front_door","name":"Front door","unit":"","value":"off"},{"entity":"sensor.house_power","name":"House power","unit":"W","value":"n/a"}],"stale":false,"updated":"10:40"}

@@ -155,8 +155,11 @@ function init() {
     const names = secretNames();
     if (!names) return;
     const url = $("secret-address").value.trim();
-    if (!/^(https|webcal):\/\//i.test(url)) return log("[the address must start with https:// or webcal://]\n");
-    send(["secret", ...names, url], `secret ${names.join(" ")} (address hidden)`);
+    // An address (https:// or webcal://) or a token: no spaces, up to 200 characters.
+    const looksLikeAddress = url.includes("://");
+    if (!url || url.length > 200 || /[^\x21-\x7e]/.test(url) || (looksLikeAddress && !/^(https|webcal):\/\//i.test(url)))
+      return log("[an address starting with https:// or webcal://, or a token without spaces]\n");
+    send(["secret", ...names, url], `secret ${names.join(" ")} (value hidden)`);
     $("secret-address").value = "";
   });
   $("secret-off").addEventListener("click", () => {

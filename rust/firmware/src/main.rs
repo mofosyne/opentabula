@@ -1412,11 +1412,19 @@ impl Device {
         let manifest = spec
             .and_then(|spec| builtin::manifest(&spec.script))
             .and_then(|text| Manifest::parse(&text).ok());
-        if !manifest.is_some_and(|m| m.secret_keys().contains(&key)) {
+        let Some(manifest) = manifest.filter(|m| m.secret_keys().contains(&key)) else {
             println!("secret: {source} has no secret setting {key}");
             return;
-        }
+        };
+        let is_text = manifest.secret_is_text(key);
         let url = match &address {
+            Some(text) if is_text => match opentabula_script::manifest::normalize_secret_text(text) {
+                Some(token) => Some(token),
+                None => {
+                    println!("secret: not a token (printable characters, no spaces, up to 200)");
+                    return;
+                }
+            },
             Some(text) => match opentabula_script::manifest::normalize_secret_site(text) {
                 Some(url) => Some(url),
                 None => {
@@ -1426,7 +1434,9 @@ impl Device {
             },
             None => None,
         };
-        if let Some(host) = url.as_deref().and_then(|u| opentabula_script::manifest::site_host(u).ok()) {
+        // Only an address approves its host; a token is no host.
+        let host = url.as_deref().filter(|_| !is_text).and_then(|u| opentabula_script::manifest::site_host(u).ok());
+        if let Some(host) = host {
             if !self.config.hosts.contains(&host) {
                 self.config.hosts.push(host);
                 self.save();

@@ -420,12 +420,18 @@ pub fn accept_change(
                      settings page) or over USB.",
                 ));
             }
+            // An address (https:// or webcal://) or a token (printable characters, no spaces); the
+            // device checks which one the source's setting wants.
             let address = form.url.trim_matches(' ');
             let scheme_ok = ["https://", "webcal://"]
                 .iter()
                 .any(|s| address.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)));
-            if !scheme_ok || address.len() > 200 {
-                return Err(reply(400, "Paste the address. It starts with https:// or webcal://."));
+            let token_ok = !address.contains("://") && address.bytes().all(|b| b.is_ascii_graphic());
+            if address.is_empty() || address.len() > 200 || !(scheme_ok || token_ok) {
+                return Err(reply(
+                    400,
+                    "Paste the address (https:// or webcal://) or the token (no spaces, up to 200 characters).",
+                ));
             }
             Ok((Change::Secret { source, key, address: Some(address.to_string()) }, reply(202, "Saved.")))
         }

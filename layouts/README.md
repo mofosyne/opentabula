@@ -22,6 +22,7 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 | [widgets/headlines.lua](widgets/headlines.lua) | The newest items of a feed with their dates, as many as fit. Needs a source | `lines`, `show_dates` |
 | [widgets/latest.lua](widgets/latest.lua) | The newest item of a feed, large, with its date and the start of its summary. Needs a source | `summary` |
 | [widgets/sticky.lua](widgets/sticky.lua) | A short note left from a phone, in the largest type that fits. Needs the sticky source (see [Page apps](#page-apps)) | none |
+| [widgets/readings.lua](widgets/readings.lua) | Named values (a temperature, a door) as rows, from the Home Assistant source (`preview/home.json`) | `title` |
 | [widgets/room.lua](widgets/room.lua) | Whether a room is free now, what is next today and a sticky note. Needs a bookings source (see [Page apps](#page-apps)) | `title` |
 | [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | `rain` |
 
@@ -96,6 +97,14 @@ RSS, Atom and RSS 1.0 feeds, and one hostile one (a DTD that tries to read a
 file) that must be refused; `preview/news.json` shows a feed in two widgets. The feed source
 also reads JSON Feed (`tests/fixtures/feeds/jsonfeed.json`). `sources/ntfy.lua` shows the latest
 messages of an ntfy topic as feed items (`preview/ntfy.json`).
+
+`sources/homeassistant.lua` reads up to four entities of a Home Assistant (REST, `Authorization: Bearer`).
+Its access token is a `secret_text` setting, kept like a secret address: entered over the device's own
+access point or USB, never in the scene, and sent only by this source's fetch run. The address has to be
+`https://` with no port, so a Home Assistant at `http://homeassistant.local:8123` is out of reach; Home
+Assistant Cloud or your own reverse proxy with a certificate works. The test fakes a server that wants the
+token (`opentabula-emu fetch --bearer URL=TOKEN`). Written and tested without a real Home Assistant: the
+REST shape is from its documentation, not tried against one.
 
 `sources/ics.lua` fetches an iCalendar address (a `secret_site` setting: entered over the device's
 access point or USB, never in the scene) into a private data set, read with the

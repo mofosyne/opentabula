@@ -33,6 +33,7 @@
 //!   --data-dir DIR   scenes: where each source's data set is, DIR/ID.json (default:
 //!                    tests/fixtures/data, all made up); `fetch SCENE.json` writes there
 //!   --http URL=FILE  fetch: answer a GET for URL with the file (URL=404:FILE for a status)
+//!   --bearer URL=TOKEN fetch, simulate: URL answers 401 unless the request has `Authorization: Bearer TOKEN`
 //!   --etag URL=VALUE fetch, simulate: URL answers with ETag "VALUE", and with 304 and no body
 //!                    to a request whose If-None-Match is that tag (a server that tags its answer)
 //!   --allow HOST     fetch: also let the source contact HOST
@@ -96,6 +97,7 @@ struct Options {
     data_dir: Option<PathBuf>,
     http: Vec<String>,
     etag: Vec<String>,
+    bearer: Vec<String>,
     allow: Vec<String>,
     /// `simulate`: hours to run, and the hours (from the start) with no network.
     hours: u32,
@@ -161,6 +163,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         data_dir: None,
         http: Vec::new(),
         etag: Vec::new(),
+        bearer: Vec::new(),
         allow: Vec::new(),
         hours: 24,
         down: Vec::new(),
@@ -188,6 +191,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--data-dir" => options.data_dir = Some(value()?.into()),
             "--http" => options.http.push(value()?),
             "--etag" => options.etag.push(value()?),
+            "--bearer" => options.bearer.push(value()?),
             "--allow" => options.allow.push(value()?),
             "--hours" => {
                 options.hours =

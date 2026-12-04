@@ -1,0 +1,10 @@
+{
+  "sources": [
+    { "id": "home", "script": "../sources/homeassistant.lua", "settings": { "url": "https://ha.example.com", "entity1": "sensor.living_room_temperature", "entity2": "binary_sensor.front_door", "entity3": "sensor.house_power" } }
+  ],
+  "widgets": [
+    { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+    { "script": "../widgets/readings.lua", "at": [2, 0], "size": [2, 2], "inputs": { "readings": "home" } },
+    { "script": "../widgets/readings.lua", "at": [0, 1], "size": [2, 1], "settings": { "title": "" }, "inputs": { "readings": "home" } }
+  ]
+}

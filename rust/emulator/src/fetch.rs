@@ -20,10 +20,12 @@ use super::{context, manifest_beside, widget_settings, Options};
 /// contents (`URL=STATUS:FILE` for another status), and any other URL fails. `--etag
 /// URL=VALUE` makes a URL behave like a server that tags its answers: it sends `ETag:
 /// "VALUE"`, and answers a request whose `If-None-Match` is that tag with 304 and no body
-/// (the file is not even read).
+/// (the file is not even read). `--bearer URL=TOKEN` makes a URL answer 401 (and read no
+/// file) unless the request carries `Authorization: Bearer TOKEN`.
 pub struct Fixtures {
     entries: Vec<(String, u16, PathBuf)>,
     etags: Vec<(String, String)>,
+    bearers: Vec<(String, String)>,
     /// How many requests were answered with 304.
     pub not_modified: std::cell::Cell<u32>,
 }
@@ -39,7 +41,15 @@ impl Fixtures {
                 .ok_or("--etag needs URL=VALUE")?;
             etags.push((url.to_string(), value.to_string()));
         }
-        Ok(Fixtures { entries, etags, not_modified: std::cell::Cell::new(0) })
+        let mut bearers = Vec::new();
+        for text in &options.bearer {
+            let (url, token) = text
+                .rsplit_once('=')
+                .filter(|(u, t)| !u.is_empty() && !t.is_empty())
+                .ok_or("--bearer needs URL=TOKEN")?;
+            bearers.push((url.to_string(), token.to_string()));
+        }
+        Ok(Fixtures { entries, etags, bearers, not_modified: std::cell::Cell::new(0) })
     }
 
     pub fn answer(&self, url: &str, request_headers: &[(String, String)]) -> Result<HttpReply, String> {
@@ -48,6 +58,13 @@ impl Fixtures {
             .iter()
             .find(|(u, _, _)| u == url)
             .ok_or_else(|| "no --http fixture for that URL (the emulator does not use the network)".to_string())?;
+        if let Some((_, token)) = self.bearers.iter().find(|(u, _)| u == url) {
+            let want = format!("Bearer {token}");
+            let sent = request_headers.iter().any(|(n, v)| n.eq_ignore_ascii_case("authorization") && *v == want);
+            if !sent {
+                return Ok(HttpReply { status: 401, body: Vec::new(), headers: Vec::new() });
+            }
+        }
         let tag = self.etags.iter().find(|(u, _)| u == url).map(|(_, v)| format!("\"{v}\""));
         let mut headers = Vec::new();
         if let Some(tag) = &tag {
@@ -486,6 +503,84 @@ mod tests {
         let got = from_json(&std::fs::read_to_string(&data).unwrap()).unwrap();
         assert_eq!(got.get("error").and_then(Value::as_str), Some("not an ntfy topic"));
         assert_eq!(titles(&got).len(), 1, "the earlier items stay");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_home_assistant_source_sends_the_token_and_keeps_it_out_of_the_data() {
+        let dir = feed_dir("ha");
+        let data = dir.join("home.json");
+        let data_text = data.to_str().unwrap().to_string();
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let base = "https://ha.example.com/api/states/";
+        let fx = |name: &str| format!("{root}/tests/fixtures/homeassistant/{name}.json");
+        let temp = format!("{base}sensor.living_room_temperature={}", fx("temperature"));
+        let door = format!("{base}binary_sensor.front_door={}", fx("door"));
+        let power = format!("{base}sensor.house_power={}", fx("power"));
+        let wants_token = |id: &str| format!("{base}{id}=sesame-token-9c1");
+        let (b1, b2, b3) = (
+            wants_token("sensor.living_room_temperature"),
+            wants_token("binary_sensor.front_door"),
+            wants_token("sensor.house_power"),
+        );
+        let ids = [
+            "entity1=sensor.living_room_temperature",
+            "entity2= binary_sensor.front_door ",
+            "entity3=sensor.house_power",
+        ];
+        let run = |token: &str, extra: &[&str]| {
+            let mut args = vec!["--time", "2026-11-28T10:40", "--set", "url=https://ha.example.com/"];
+            for id in &ids {
+                args.extend_from_slice(&["--set", id]);
+            }
+            let secret = format!("token={token}");
+            if !token.is_empty() {
+                args.extend_from_slice(&["--secret", &secret]);
+            }
+            args.extend_from_slice(&["--bearer", &b1, "--bearer", &b2, "--bearer", &b3]);
+            args.extend_from_slice(&["--http", &temp, "--http", &door, "--http", &power, "--data", &data_text]);
+            args.extend_from_slice(extra);
+            assert!(fetch(&options_for("homeassistant.lua", &args)).unwrap());
+            from_json(&std::fs::read_to_string(&data).unwrap()).unwrap()
+        };
+        let good = run("sesame-token-9c1", &[]);
+        assert_eq!(field(&good, 0, "name"), "Living room");
+        assert_eq!(field(&good, 0, "value"), "21.5");
+        assert_eq!(field(&good, 0, "unit"), "\u{b0}C");
+        assert_eq!(field(&good, 1, "name"), "Front door");
+        assert_eq!(field(&good, 1, "value"), "off");
+        assert_eq!(field(&good, 2, "value"), "n/a", "unavailable");
+        assert_eq!(good.get("stale"), Some(&Value::Bool(false)));
+        assert!(!to_json(&good).contains("sesame"), "the token is not in the data set");
+        // A wrong token is refused by the server: the earlier items stay, marked old, and say why.
+        let bad = run("wrong-token", &[]);
+        assert_eq!(bad.get("error").and_then(Value::as_str), Some("the token was refused"));
+        assert_eq!(bad.get("stale"), Some(&Value::Bool(true)));
+        assert_eq!(bad.get("items"), good.get("items"));
+        assert!(!to_json(&bad).contains("wrong-token") && !to_json(&bad).contains("sesame"));
+        assert!(run("sesame-token-9c1", &[]).get("error").is_none());
+        // Nothing set, or not usable: a plain message, no request.
+        let empty = dir.join("empty.json");
+        let args = ["--time", "2026-11-28T10:40", "--data", empty.to_str().unwrap()];
+        for (extra, why) in [
+            (vec![], "no Home Assistant address set"),
+            (vec!["--set", "url=https://ha.example.com"], "no access token set"),
+            (vec!["--set", "url=https://ha.example.com", "--secret", "token=abc"], "no entities set"),
+            (
+                vec!["--set", "url=https://ha.example.com", "--secret", "token=abc", "--set", "entity1=Not An Id"],
+                "not an entity: Not An Id",
+            ),
+        ] {
+            let mut all = args.to_vec();
+            all.extend(extra);
+            assert!(fetch(&options_for("homeassistant.lua", &all)).unwrap());
+            let got = from_json(&std::fs::read_to_string(&empty).unwrap()).unwrap();
+            assert_eq!(got.get("error").and_then(Value::as_str), Some(why));
+            let _ = std::fs::remove_file(&empty);
+        }
+        // A token cannot come from a scene or --set, as for an address.
+        let err = fetch(&options_for("homeassistant.lua", &["--set", "token=abc"])).unwrap_err();
+        assert!(err.contains("secret") && err.contains("access point"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

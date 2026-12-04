@@ -324,8 +324,8 @@ function settingRow(setting, values) {
     range.className = "range";
     range.textContent = `${setting.min} to ${setting.max}`;
     control.append(input, range);
-  } else if (setting.type === "secret_site") {
-    // An address that is a secret: never in the scene, so there is nothing to edit here.
+  } else if (setting.type === "secret_site" || setting.type === "secret_text") {
+    // An address or a token that is a secret: never in the scene, so there is nothing to edit here.
     control = document.createElement("span");
     control.className = "range";
     control.textContent = "Enter it on the device's own access point (settings page, top button). It is not kept in the scene.";

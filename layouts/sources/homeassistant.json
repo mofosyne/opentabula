@@ -1,0 +1,13 @@
+{
+  "provides": "readings/1",
+  "every_minutes": 15,
+  "tolerance_minutes": 5,
+  "settings": [
+    { "key": "url", "label": "Home Assistant address", "type": "site", "default": "" },
+    { "key": "token", "label": "Long-lived token", "type": "secret_text" },
+    { "key": "entity1", "label": "Entity 1 (sensor.xxx)", "type": "text", "max_len": 60, "default": "" },
+    { "key": "entity2", "label": "Entity 2", "type": "text", "max_len": 60, "default": "" },
+    { "key": "entity3", "label": "Entity 3", "type": "text", "max_len": 60, "default": "" },
+    { "key": "entity4", "label": "Entity 4", "type": "text", "max_len": 60, "default": "" }
+  ]
+}

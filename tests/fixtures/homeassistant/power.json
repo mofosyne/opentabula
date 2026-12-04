@@ -1,0 +1,1 @@
+{"entity_id":"sensor.house_power","state":"unavailable","attributes":{"unit_of_measurement":"W","friendly_name":"House power"},"last_changed":"2026-11-28T09:30:00+00:00","last_updated":"2026-11-28T09:30:00+00:00","context":{"id":"01J2","parent_id":null,"user_id":null}}

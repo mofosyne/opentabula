@@ -1,0 +1,1 @@
+{"entity_id":"binary_sensor.front_door","state":"off","attributes":{"friendly_name":"Front door","device_class":"door"},"last_changed":"2026-11-28T07:40:00+00:00","last_updated":"2026-11-28T07:40:00+00:00","context":{"id":"01J1","parent_id":null,"user_id":null}}

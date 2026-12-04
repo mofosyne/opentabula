@@ -77,6 +77,10 @@ pub enum Kind {
     /// a token): never in the scene or in anything the web shows; entered over the device's
     /// own access point and handed only to this source's fetch run.
     Secret,
+    /// A token or password (a Home Assistant access token, an ntfy token): kept like a
+    /// [`Kind::Secret`], handed only to this source's fetch run, never a host to approve. A
+    /// script sends it in a header (`Authorization = "Bearer " .. ctx.settings.token`).
+    SecretText,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -171,6 +175,14 @@ pub fn normalize_secret_site(text: &str) -> Option<String> {
     site_host(&url).ok().map(|_| url)
 }
 
+/// A secret token as it is kept: up to 200 printable ASCII characters without spaces (so it
+/// is fit for a header); `None` otherwise.
+pub fn normalize_secret_text(text: &str) -> Option<String> {
+    let text = text.trim();
+    let ok = !text.is_empty() && text.len() <= MAX_SITE && text.bytes().all(|b| b.is_ascii_graphic());
+    ok.then(|| text.to_string())
+}
+
 pub fn valid_kind(kind: &str) -> bool {
     let Some((name, version)) = kind.split_once('/') else { return false };
     !name.is_empty()
@@ -216,7 +228,7 @@ impl Setting {
             Kind::Choice { default, .. } | Kind::Text { default, .. } | Kind::Site { default } => {
                 Value::Str(default.clone())
             }
-            Kind::Secret => Value::Str(String::new()),
+            Kind::Secret | Kind::SecretText => Value::Str(String::new()),
         }
     }
 
@@ -241,7 +253,7 @@ impl Setting {
             (Kind::Site { .. }, Value::Str(s)) if s.is_empty() => Ok(Value::Str(String::new())),
             (Kind::Site { .. }, Value::Str(s)) => site_host(s).map(|_| Value::Str(s.clone())).map_err(|e| wrong(&e)),
             (Kind::Site { .. }, _) => Err(wrong("an https:// address")),
-            (Kind::Secret, _) => {
+            (Kind::Secret | Kind::SecretText, _) => {
                 Err(wrong("a secret: set it over the device's own access point, never in a scene or a package"))
             }
         }
@@ -270,6 +282,9 @@ impl Setting {
             }
             Kind::Secret => {
                 item.set("type", "secret_site").set("max_len", MAX_SITE as i64);
+            }
+            Kind::SecretText => {
+                item.set("type", "secret_text").set("max_len", MAX_SITE as i64);
             }
         }
         item
@@ -348,8 +363,16 @@ fn read_setting(item: &Value) -> Result<Setting, String> {
             }
             Kind::Secret
         }
+        "secret_text" => {
+            if item.get("default").is_some() {
+                return Err(format!("{key}: a secret has no \"default\""));
+            }
+            Kind::SecretText
+        }
         other => {
-            return Err(format!("{key}: unknown type \"{other}\" (number, bool, choice, text, site or secret_site)"))
+            return Err(format!(
+                "{key}: unknown type \"{other}\" (number, bool, choice, text, site, secret_site or secret_text)"
+            ))
         }
     };
     Ok(Setting { key: key.to_string(), label: label.to_string(), kind })
@@ -493,9 +516,15 @@ impl Manifest {
     /// run gets the result: never a scene, a widget or the web.
     pub fn resolve_with_secrets(&self, given: &Value, secrets: &Value) -> Value {
         let mut out = self.resolve(given);
-        for setting in self.settings.iter().filter(|s| s.kind == Kind::Secret) {
-            if let Some(url) = secrets.get(&setting.key).and_then(Value::as_str).and_then(normalize_secret_site) {
-                out.set(&setting.key, url);
+        for setting in &self.settings {
+            let text = secrets.get(&setting.key).and_then(Value::as_str);
+            let kept = match setting.kind {
+                Kind::Secret => text.and_then(normalize_secret_site),
+                Kind::SecretText => text.and_then(normalize_secret_text),
+                _ => None,
+            };
+            if let Some(kept) = kept {
+                out.set(&setting.key, kept);
             }
         }
         out
@@ -503,7 +532,16 @@ impl Manifest {
 
     /// The keys of the secret settings, in manifest order.
     pub fn secret_keys(&self) -> Vec<&str> {
-        self.settings.iter().filter(|s| s.kind == Kind::Secret).map(|s| s.key.as_str()).collect()
+        self.settings
+            .iter()
+            .filter(|s| matches!(s.kind, Kind::Secret | Kind::SecretText))
+            .map(|s| s.key.as_str())
+            .collect()
+    }
+
+    /// Whether the secret setting `key` holds a token and not an address.
+    pub fn secret_is_text(&self, key: &str) -> bool {
+        self.settings.iter().any(|s| s.key == key && s.kind == Kind::SecretText)
     }
 
     /// Checks settings sent by a person or a page: known keys, fitting values.
@@ -624,6 +662,33 @@ mod tests {
         let many: Vec<String> =
             (0..9).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
         assert!(Manifest::parse(&format!(r#"{{"settings":[{}]}}"#, many.join(","))).is_err());
+    }
+
+    #[test]
+    fn a_secret_text_is_kept_like_a_secret_address_but_is_no_host() {
+        let m = Manifest::parse(
+            r#"{"provides":"a/1","settings":[
+                {"key":"token","label":"Token","type":"secret_text"},
+                {"key":"url","label":"Address","type":"secret_site"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(m.secret_keys(), ["token", "url"]);
+        assert!(m.secret_is_text("token") && !m.secret_is_text("url") && !m.secret_is_text("nope"));
+        assert_eq!(m.describe()[0].get("type").and_then(Value::as_str), Some("secret_text"));
+        assert!(Manifest::parse(r#"{"settings":[{"key":"t","label":"T","type":"secret_text","default":""}]}"#).is_err());
+        let err = m.check(&from_json(r#"{"token":"abc"}"#).unwrap()).unwrap_err();
+        assert!(err.contains("secret") && err.contains("access point"), "{err}");
+        let stored = from_json(r#"{"token":"from-a-scene"}"#).unwrap();
+        assert_eq!(m.resolve(&stored).get("token").and_then(Value::as_str), Some(""));
+        let secrets = from_json(r#"{"token":" eyJ0.abc-DEF_1 ","url":"https://ha.example.com/"}"#).unwrap();
+        let resolved = m.resolve_with_secrets(&stored, &secrets);
+        assert_eq!(resolved.get("token").and_then(Value::as_str), Some("eyJ0.abc-DEF_1"));
+        assert_eq!(m.site_hosts(&resolved), ["ha.example.com"]); // the token is not a host
+        for bad in ["", "two words", "tab\there", "caf\u{e9}", "x".repeat(201).as_str()] {
+            assert_eq!(normalize_secret_text(bad), None, "{bad:?}");
+        }
+        let r = m.resolve_with_secrets(&Value::map(), &from_json(r#"{"token":"bad token"}"#).unwrap());
+        assert_eq!(r.get("token").and_then(Value::as_str), Some(""));
     }
 
     #[test]

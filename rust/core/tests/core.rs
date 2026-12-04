@@ -335,6 +335,16 @@ fn a_secret_setting_is_taken_only_over_the_access_point() {
         let f = Form { url: bad.into(), ..form.clone() };
         assert_eq!(send(&mut access, "ABCDEFGH", &f, true), 400, "{bad:?}");
     }
+    // A token is taken too (the device checks it against the setting's type), but not with spaces or
+    // an odd scheme, and only over the access point like an address.
+    let token = Form { id: "home".into(), key: "token".into(), url: "eyJ0.abc-DEF_1".into(), ..form.clone() };
+    let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &token, true).unwrap();
+    assert_eq!(change, Change::Secret { source: "home".into(), key: "token".into(), address: Some(token.url.clone()) });
+    assert_eq!(send(&mut access, "ABCDEFGH", &token, false), 403);
+    for bad in ["two words", "caf\u{e9}", "ssh://x"] {
+        let f = Form { url: bad.into(), ..token.clone() };
+        assert_eq!(send(&mut access, "ABCDEFGH", &f, true), 400, "{bad:?}");
+    }
     for (id, key) in [("", "url"), ("work", ""), ("wo rk", "url"), ("work", "u/rl"), ("../x", "url")] {
         let f = Form { id: id.into(), key: key.into(), ..form.clone() };
         assert_eq!(send(&mut access, "ABCDEFGH", &f, true), 400, "{id:?} {key:?}");

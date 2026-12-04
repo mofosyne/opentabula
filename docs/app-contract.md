@@ -518,6 +518,14 @@ Content-Type: application/json
   the PC (emulator `--secret KEY=VALUE`, or `ID.KEY=VALUE` for a scene) all of it is tested; on the
   device it is written without the board and **not compiled or tried**. No form for it on the
   device's settings page yet; the website's USB helper has one.
+- **Secret text (2026-12-04):** a setting of type `secret_text` is a token or password (up to 200
+  printable characters, no spaces), for headers such as `Authorization = "Bearer " ..
+  ctx.settings.token`. It is kept and handed over exactly like a `secret_site`, but it is no host to
+  approve. `layouts/sources/homeassistant.lua` is the first user. `http.get` already took request
+  headers; it is still https only with no port, so a Home Assistant on the local network over plain
+  HTTP cannot be reached (changing that is a privacy decision for the owner). Emulator
+  `--bearer URL=TOKEN` fakes a server that wants the token. Device side: written without the board,
+  **not compiled or tried**.
 - **Not private** unless you mark the source private (`"private": true` in its manifest),
   which treats it like `cal`: the web screen and data need the device code while a widget
   shows it. As built (2026-12-03): the manifest key is read and `scene::reads_private` says
