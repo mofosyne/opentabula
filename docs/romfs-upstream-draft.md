@@ -1,31 +1,25 @@
 # Draft: issue for micropython/micropython (not posted)
 
-**Title:** ROMFS: reserve a record kind for a per-file hash? And is data alignment intended?
+**Title:** ROMFS: reserve a record kind for a per-file hash?
 
 **Type:** feature request / question
 
 I'm using ROMFS images to ship small app packages (a few Lua/text files) to a separate
 e-paper firmware project, OpenTabula. ROMFS fits well: read-only, no compression, and
-unknown record kinds are skipped. Two things came up.
+unknown record kinds are skipped. `vfs_rom.c` names "a precomputed hash of a file" as a possible
+future record, which is what we need.
 
-**1. A file-hash record.** A package is approved by hash, so each file carries one. We add a
+**A file-hash record.** A package is approved by hash, and each file carries one. We add a
 record inside a file record, beside its data record:
 
     kind 0x4F5401 (provisional) | length | algorithm (varuint, 1 = SHA-256) | digest (32 bytes)
 
-Stock readers skip it as an unknown kind. Would MicroPython want a number reserved for this, or
-for hashes in general? Happy to change the layout (for example, a hash of the whole image
-instead of per file) if you prefer.
+Would MicroPython want a number reserved for this, or for hashes in general? Happy to change the
+layout (for example, a hash of the whole image instead of per file) if you prefer.
 
-**2. Alignment.** As I read `docs/reference/romfs.rst` and `vfs_rom.c`, every record is an even
-number of bytes, and a verbatim data record's payload can be any length. So for an odd-length
-file the data cannot be 2-byte aligned unless it is stored by an indirect record. Is that
-intended? I saw alignment on the list of future extensions.
-
-What I have checked: our reader and writer round-trip, and a reader written from the format
-description skips our hash records and sees the same files. What I have **not** checked: an
-image of ours on a real MicroPython board, or `mpremote romfs` reading one. I may have read
-the format wrongly; corrections welcome.
+What I have checked, with MicroPython 1.29.0 built for the unix port: `vfs.VfsRom` reads our
+images with these records and returns the same files, and our reader reads images made by
+`mpremote romfs build`. Not tried on a board.
 
 Prototype: `rust/core/src/romfs.rs` and `docs/romfs-extension.md` in
-https://github.com/mofosyne/opentabula (branch `ccr-b0967050-d76f8c` until merged).
+https://github.com/mofosyne/opentabula

@@ -1,9 +1,8 @@
 # ROMFS packages and the file-hash extension (draft)
 
-Status: a prototype on the PC (`rust/core/src/romfs.rs`). **Not tried against a real
-MicroPython device or `mpremote`**, and the format details below come from reading
-MicroPython's ROMFS documentation and `extmod/vfs_rom.c` once; check them against the source
-before relying on them.
+Status: a prototype (`rust/core/src/romfs.rs`), checked against stock MicroPython 1.29.0 on a PC
+(see [Checked against MicroPython](#checked-against-micropython)). **Not tried on a MicroPython
+board**, and no ROMFS package has been installed on an OpenTabula device.
 
 ## Why
 
@@ -16,8 +15,9 @@ image made for flash: nested records, no compression, no checksum. It is meant t
 
 - A number is a *varuint*: 7 bits at a time, most significant first, top bit set on all but the
   last byte. Leading `0x80` bytes are padding.
-- A record is: kind (varuint), length (varuint), payload. Its total size is even; writers pad
-  the length varuint to make it so.
+- A record is: kind (varuint), length (varuint), payload. Only the whole image must be an even
+  number of bytes; `mpremote` pads the image's length varuint. Records inside may be any length.
+  (Our writer pads every record to even, which readers accept.)
 - The image is one record of kind `0x14a6b1`, which encodes as the magic bytes `D2 CD 31`.
 - Kinds: 0 corruption, 1 padding, 2 verbatim data, 3 indirect data (size, offset),
   4 directory, 5 file. A directory or file payload starts with a name (length, bytes), then
@@ -51,17 +51,25 @@ What the device accepts, so that an image from the network is cheap to check:
 so the same files as ZIP and as ROMFS have different hashes, and approving one does not approve
 the other.
 
-## Something to raise upstream
+## Checked against MicroPython
 
-Every record is an even number of bytes, but a verbatim data record's payload can be any length,
-so data cannot be 2-byte aligned for odd-length files without indirect records. Alignment is on
-the format's list of future extensions. Not verified against the source.
+2026-12-05, MicroPython 1.29.0 source built for the PC (`ports/unix`, standard variant, which
+has `vfs.VfsRom`) and `mpremote` 1.29.0:
+
+- **Stock reader, our images:** `VfsRom` mounted two images with hash records (a package, and one
+  with folders and an odd-length file). Every file's name, size and SHA-256 matched the source.
+- **Our reader, stock images:** it first refused all of them, because it wanted every record to
+  be even. Fixed; it now reads three `mpremote romfs build --no-mpy` images with the same files.
+- **A changed byte** in a file: our reader refuses the image; the stock reader returns the
+  changed file, as expected of a reader that skips the hash.
+
+`extmod/vfs_rom.c` itself names "a precomputed hash of a file" as a possible future record.
+Records can be padded (varuint padding, padding records), so file data can be aligned.
 
 ## Upstreaming plan
 
-1. Check the points above against `vfs_rom.c` and `mpremote romfs` (build an image with
-   `romfs build`, read ours; read an image of ours on a MicroPython board). Needs a board and
-   the owner's go-ahead.
-2. Open a discussion on `micropython/micropython`: the hash record and a number for it. The
-   owner posts it, or says so.
+1. Optional: read an image of ours on a MicroPython board. Needs a board and the owner's
+   go-ahead.
+2. Open a discussion on `micropython/micropython`: the hash record and a number for it
+   ([draft](romfs-upstream-draft.md)). The owner posts it, or says so.
 3. Until then the number stays provisional and packages carry hashes only as a check.

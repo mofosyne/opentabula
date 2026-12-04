@@ -4,7 +4,8 @@
 //! records of an unknown kind are skipped). This reads and writes a strict profile of it: only
 //! the record kinds listed below, canonical sizes, names and limits as for ZIP packages, and the
 //! hash record this project adds. It runs on bytes from the network, so every offset and length
-//! is checked before use. Not tried against a real MicroPython device.
+//! is checked before use. Checked against MicroPython 1.29.0 on a PC (its `VfsRom` and
+//! `mpremote romfs build`), not on a MicroPython board.
 
 use std::collections::HashSet;
 
@@ -69,8 +70,9 @@ fn varuint(n: u32, width: usize) -> Vec<u8> {
     groups
 }
 
-/// One record as written: kind, length and payload. The whole is made an even number of bytes
-/// by padding the length, as the format requires.
+/// One record as written: kind, length and payload. Each is made an even number of bytes by
+/// padding the length. The format asks that only of the whole image; MicroPython's writer does
+/// not do it inside.
 fn record(kind: u32, payload: &[u8]) -> Vec<u8> {
     let k = varuint(kind, 0);
     let mut l = varuint(payload.len() as u32, 0);
@@ -97,9 +99,6 @@ fn read_record(b: &[u8], at: usize, limit: usize) -> Result<Rec, String> {
     let end = p.checked_add(length).ok_or("a record is too long")?;
     if end > limit || end > b.len() {
         return Err("a record runs past the end of its parent".into());
-    }
-    if (end - at) & 1 != 0 {
-        return Err("a record is not an even number of bytes".into());
     }
     Ok(Rec { kind, payload: p, end })
 }
@@ -219,6 +218,10 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Entry<'_>>, String> {
     }
     if top.end != bytes.len() {
         return Err("there is more after the image".into());
+    }
+    // The format asks this of the image only; records inside may be any length.
+    if !bytes.len().is_multiple_of(2) {
+        return Err("the image is not an even number of bytes".into());
     }
     let mut walk = Walk { b: bytes, out: Vec::new(), names: HashSet::new(), total: 0, paddings: 0 };
     walk.entries(top.payload, top.end, "", 0)?;
@@ -472,7 +475,7 @@ mod tests {
             let err = read(&bytes).unwrap_err();
             assert!(err.contains(why), "{what}: {err}");
         }
-        // Something after the image, an odd record, and a record that runs past its parent.
+        // Something after the image, a cut one, and a record that runs past its parent.
         let ok = image(std::slice::from_ref(&good));
         let mut trailing = ok.clone();
         trailing.extend_from_slice(&[0xFF, 0xFF]);
@@ -486,6 +489,19 @@ mod tests {
         assert!(read(&long).is_err());
         // Padding is fine in moderation.
         assert!(read(&image(&[rec_bytes(KIND_PADDING, &[0; 8]), good.clone()])).is_ok());
+    }
+
+    #[test]
+    fn reads_an_image_mpremote_made() {
+        // `mpremote romfs --no-mpy build` (1.29.0) of a folder holding `a.lua` ("ab") and
+        // `d/b` ("x"): records of odd length, and the image's length padded to make it even.
+        let stock: [u8; 28] = [
+            0xd2, 0xcd, 0x31, 0x80, 0x17, 0x05, 0x0a, 0x05, b'a', b'.', b'l', b'u', b'a', 0x02, 0x02, b'a', b'b', 0x04,
+            0x09, 0x01, b'd', 0x05, 0x05, 0x01, b'b', 0x02, 0x01, b'x',
+        ];
+        let files: Vec<(String, Vec<u8>)> =
+            read(&stock).unwrap().into_iter().map(|e| (e.name, e.data.to_vec())).collect();
+        assert_eq!(files, [("a.lua".to_string(), b"ab".to_vec()), ("d/b".to_string(), b"x".to_vec())]);
     }
 
     #[test]
