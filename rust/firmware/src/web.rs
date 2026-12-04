@@ -144,7 +144,7 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form) -
                         "Trying the network. This access point closes while it tries, and comes back if that fails."
                     }
                     Endpoint::Location => "Saved. The forecast updates after the access point is closed.",
-                    Endpoint::ServerMode | Endpoint::Secret => reply.message,
+                    Endpoint::ServerMode | Endpoint::Secret | Endpoint::Password => reply.message,
                     _ if form.remove.is_empty() => "Saved. The calendar loads after the access point is closed.",
                     _ => reply.message,
                 };
@@ -353,6 +353,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::Wifi
         | Endpoint::Calendar
         | Endpoint::Secret
+        | Endpoint::Password
         | Endpoint::Name
         | Endpoint::Package
         | Endpoint::ServerMode => {

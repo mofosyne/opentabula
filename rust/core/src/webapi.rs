@@ -21,6 +21,7 @@ pub enum Endpoint {
     Wifi,
     Calendar,
     Secret,
+    Password,
     Name,
 }
 
@@ -32,7 +33,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 19] = [
+pub const ROUTES: [Route; 20] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -130,6 +131,13 @@ pub const ROUTES: [Route; 19] = [
         path: "/settings/secret",
         content_type: "text/plain; charset=utf-8",
         doc: "Fields `id` (a source of the scene), `key` (one of its `secret_site` settings) and `url` (an `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned and is not in the scene.",
+    },
+    Route {
+        endpoint: Endpoint::Password,
+        post: true,
+        path: "/settings/password",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Field `password` (8 to 64 characters), the optional admin password: send it in `X-Code` instead of the code on the screen, from anywhere on the network. Setting it is accepted over the device's own access point, or while using the current password; `remove=1` removes it. Plain HTTP: use it only on a network you trust. Never returned.",
     },
     Route {
         endpoint: Endpoint::Name,

@@ -489,6 +489,21 @@ Content-Type: application/json
   the data set limit. It is data, never code, so it needs no approval.
 - **Plain HTTP:** the key and the data can be read by others on your network,
   as with the settings pages. For a local network only, not the internet.
+- **Optional admin password (2026-12-03):** the owner may set one (over the access point, over USB
+  with `password NEW`, or while using the current one; `POST /settings/password`). The device keeps
+  only a salted PBKDF2-HMAC-SHA-256 hash (1000 rounds: it checks on every request and has no
+  sessions; someone who can dump the flash already has what it guards). Sent in `X-Code`, it does what
+  the code on the screen does, from anywhere, with the settings page closed; the code still works
+  while the page is open. Because the password shows who you are without being at the device, it also
+  waives the "access point only" rule for secret addresses and the calendar. Wrong tries are slowed:
+  five are free, then a lockout of 30 s that doubles with each further miss, up to an hour; the code
+  on the screen works during it. **Plain HTTP:** the password and the addresses sent with it can be
+  read by anyone on a shared network, so use it on a network you trust; serving HTTPS from the
+  device is a later step (a self-signed certificate means a browser warning; unmeasured on the board).
+  Built and tested on the PC (`rust/core/src/password.rs`, `settings.rs`); the firmware part (stored
+  as `adm`, console `password`, USB helper form) is written without the board and **not compiled or
+  tried**. **Not done:** approving hosts, packages and server mode by password instead of the top
+  button (the button stays required), and showing secrets on the admin page.
 - **Secret settings (2026-12-03):** a setting of type `secret_site` is an `https://` address that is a
   secret itself (a calendar's secret address, a URL with a token). It has no default, a scene or
   package cannot carry it (a scene that does is refused), and it is not in `/scene.json`, errors, status

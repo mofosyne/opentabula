@@ -163,6 +163,15 @@ function init() {
     const names = secretNames();
     if (names) send(["secret", ...names, "remove"]);
   });
+  $("send-password").addEventListener("click", () => {
+    const password = $("admin-password").value;
+    if (password.length < 8 || password.length > 64 || /[\u0000-\u001f\u007f]/.test(password)) {
+      return log("[a password is 8 to 64 characters, with no control characters]\n");
+    }
+    send(["password", password], "password (hidden)");
+    $("admin-password").value = "";
+  });
+  $("password-off").addEventListener("click", () => send(["password", "remove"]));
   $("forget").addEventListener("click", () => {
     if (confirm("Forget the saved Wi-Fi network on the device?")) send(["forget"]);
   });

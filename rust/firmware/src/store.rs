@@ -24,6 +24,9 @@ pub struct Config {
     pub hosts: Vec<String>,
     /// Whether server mode (page apps, pushes) is on; off unless the owner turned it on.
     pub server_mode: bool,
+    /// The admin password as `PasswordRecord::to_text` writes it (a salted hash, never the
+    /// password); empty when there is none.
+    pub admin_password: String,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -81,6 +84,7 @@ pub fn load() -> Config {
         scene: get(c"scene").unwrap_or_default(),
         hosts: get(c"hosts").unwrap_or_default().split(',').filter(|h| !h.is_empty()).map(String::from).collect(),
         server_mode: get(c"srv").as_deref() == Some("1"),
+        admin_password: get(c"adm").unwrap_or_default(),
     }
 }
 
@@ -105,5 +109,6 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"scene", &config.scene)?;
     text(c"hosts", &config.hosts.join(","))?;
     text(c"srv", if config.server_mode { "1" } else { "" })?;
+    text(c"adm", &config.admin_password)?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

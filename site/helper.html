@@ -80,6 +80,16 @@ or set up from a phone with the device's access point instead (middle button, th
 </fieldset>
 
 <fieldset>
+  <legend>Admin password (optional)</legend>
+  <p class="muted">With a password set, a program or browser on your network can send it instead of the code on the device's
+  screen, so changes need no trip to the device. The device keeps only a salted hash. It is sent as plain HTTP: use it only on a
+  network you trust. 8 to 64 characters.</p>
+  <label>Password <input id="admin-password" type="password" autocomplete="new-password" spellcheck="false"></label>
+  <p class="row"><button data-needs-port id="send-password" disabled>Set it on the device</button>
+  <button data-needs-port id="password-off" class="secondary" disabled>Remove it</button></p>
+</fieldset>
+
+<fieldset>
   <legend>Device</legend>
   <p class="row">
     <button data-needs-port data-command="status" disabled>Status</button>

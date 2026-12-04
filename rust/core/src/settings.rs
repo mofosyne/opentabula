@@ -1,6 +1,7 @@
 //! Who may change settings or read private data over the network, and which
 //! changes are acceptable.
 
+use crate::password::PasswordRecord;
 use crate::webapi::Endpoint;
 
 /// 40 bits.
@@ -22,12 +23,31 @@ pub enum Check {
     Locked,
 }
 
-/// A one-time code shown on the panel while the settings page is open. Changes
-/// are accepted only with it, so they need someone who can see the device.
+/// Wrong passwords tried before the lockout starts.
+const PASSWORD_FREE_TRIES: u32 = 5;
+/// The lockout after the free tries: this many seconds, doubling with each further miss.
+const LOCKOUT_SECONDS: u64 = 30;
+const LOCKOUT_MAX_SECONDS: u64 = 3600;
+
+/// Seconds on a clock that only moves forward, from the first time it is asked.
+fn steady_seconds() -> u64 {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs()
+}
+
+/// Who may change settings or read private data: someone who can see a one-time code shown on
+/// the panel while the settings page is open, or, if the owner has chosen one, someone who
+/// has the admin password. Without a password nothing works without the device in front of you.
 #[derive(Default)]
 pub struct AccessCode {
     code: Option<String>,
     failures: u32,
+    password: Option<PasswordRecord>,
+    password_failures: u32,
+    locked_until: u64,
+    by_password: bool,
 }
 
 impl AccessCode {
@@ -50,8 +70,59 @@ impl AccessCode {
         self.code.as_ref().map(|c| format!("{}-{}", &c[..CODE_LENGTH / 2], &c[CODE_LENGTH / 2..]))
     }
 
-    /// Case, spaces and dashes in `given` do not matter.
+    /// The admin password, or none. Wrong tries before this are forgotten.
+    pub fn set_password(&mut self, record: Option<PasswordRecord>) {
+        self.password = record;
+        self.password_failures = 0;
+        self.locked_until = 0;
+    }
+
+    pub fn password_set(&self) -> bool {
+        self.password.is_some()
+    }
+
+    /// Whether the last check that passed was the password, not the code on the screen.
+    pub fn used_password(&self) -> bool {
+        self.by_password
+    }
+
+    /// `given` is the code on the screen (case, spaces and dashes do not matter) or the admin
+    /// password. Wrong passwords are slowed down: after a few, none is tried for a while, longer
+    /// each time; the code on the screen still works then.
     pub fn check(&mut self, given: &str) -> Check {
+        self.check_at(given, steady_seconds())
+    }
+
+    /// As [`AccessCode::check`], at `now` seconds on a steady clock.
+    pub fn check_at(&mut self, given: &str, now: u64) -> Check {
+        self.by_password = false;
+        if let Some(record) = &self.password {
+            if !given.is_empty() && now >= self.locked_until && record.matches(given) {
+                self.password_failures = 0;
+                self.by_password = true;
+                return Check::Ok;
+            }
+        }
+        let by_code = self.check_code_only(given);
+        if by_code == Check::Ok || self.password.is_none() {
+            return by_code;
+        }
+        if !given.is_empty() && now >= self.locked_until {
+            self.password_failures += 1;
+            if self.password_failures >= PASSWORD_FREE_TRIES {
+                let doublings = (self.password_failures - PASSWORD_FREE_TRIES).min(7);
+                self.locked_until = now + (LOCKOUT_SECONDS << doublings).min(LOCKOUT_MAX_SECONDS);
+            }
+        }
+        if now < self.locked_until {
+            Check::Locked
+        } else {
+            Check::Wrong
+        }
+    }
+
+    /// Case, spaces and dashes in `given` do not matter.
+    fn check_code_only(&mut self, given: &str) -> Check {
         let Some(code) = &self.code else { return Check::Closed };
         if self.failures >= MAX_FAILURES {
             return Check::Locked;
@@ -114,6 +185,9 @@ pub enum Change {
         key: String,
         address: Option<String>,
     },
+    /// The admin password to set (hashed with a random salt when it is applied; never log
+    /// this), or `None` to remove it.
+    Password(Option<String>),
     /// The device's chosen name, or `None` to go back to its own name only.
     Name(Option<String>),
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
@@ -199,10 +273,19 @@ pub fn normalize_name(name: &str) -> Option<String> {
 /// Whether a change may be made: the settings page is open and `code` is its
 /// code.
 pub fn check_code(access: &mut AccessCode, code: &str) -> Result<(), Reply> {
-    match access.check(code) {
+    let result = access.check(code);
+    let password = access.password_set();
+    match result {
         Check::Ok => Ok(()),
         Check::Closed => Err(reply(403, "Open the settings page on the device first (middle button).")),
+        Check::Locked if password => {
+            Err(reply(429, "Too many wrong tries. Wait a while, or use the code on the device's screen."))
+        }
         Check::Locked => Err(reply(429, "Too many wrong codes. Close and reopen the settings page on the device.")),
+        Check::Wrong if password => Err(reply(
+            401,
+            "Wrong password. The code on the device's screen works too, while its settings page is open.",
+        )),
         Check::Wrong => Err(reply(401, "Wrong code. Use the one on the device's screen.")),
     }
 }
@@ -213,8 +296,10 @@ pub fn allow_reading(private_data: bool, access: &mut AccessCode, code: &str) ->
     if !private_data {
         return Ok(());
     }
+    let password = access.password_set();
     check_code(access, code).map_err(|refusal| match refusal.status {
         429 => refusal,
+        status if password => reply(status, "Hidden because private data is set. Send the admin password in X-Code."),
         status => reply(
             status,
             "Hidden because a calendar is set. To view, open the settings page on the device (middle button) and use \
@@ -235,6 +320,9 @@ pub fn accept_change(
     own_link: bool,
 ) -> Result<(Change, Reply), Reply> {
     check_code(access, code)?;
+    // With the password, the person has shown who they are without being at the device: the
+    // password-protected owner chose to trust their network, so the access-point rule is waived.
+    let own_link = own_link || access.used_password();
     match endpoint {
         Endpoint::Location => {
             let place = form.place.trim_matches(' ');
@@ -297,6 +385,20 @@ pub fn accept_change(
             let url = normalize_calendar_url(&form.url)
                 .ok_or(reply(400, "Paste the calendar's address. It starts with https:// or webcal://."))?;
             Ok((Change::Calendar(Some(url)), reply(202, "Saved. Loading the calendar.")))
+        }
+        Endpoint::Password => {
+            if !form.remove.is_empty() {
+                return Ok((Change::Password(None), reply(202, "The admin password is removed.")));
+            }
+            if !own_link {
+                return Err(reply(
+                    403,
+                    "Set a password over the device's own access point (top button on its settings page), over USB, \
+                     or while using the current password.",
+                ));
+            }
+            crate::password::acceptable(&form.password).map_err(|e| reply(400, e))?;
+            Ok((Change::Password(Some(form.password.clone())), reply(202, "Saved. Send it in X-Code from now on.")))
         }
         Endpoint::Secret => {
             let plain = |t: &str, max: usize| {

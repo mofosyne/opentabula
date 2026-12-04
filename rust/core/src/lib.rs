@@ -13,6 +13,7 @@ pub mod ical;
 pub mod json;
 pub mod mdns;
 pub mod pages;
+pub mod password;
 pub mod png;
 pub mod press;
 pub mod qr;

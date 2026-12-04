@@ -237,6 +237,10 @@ calendar, console), docs. Started 2026-12-01 in `site/`. Later: the layout edito
 and preview (phase 7) can live there too.
 
 
+Serving HTTPS from the device (admin page, editor, forms): a self-signed certificate and a browser
+warning, and its memory and speed on the board are unmeasured; it would also let an HTTPS site call the
+device. Later, after the optional admin password (2026-12-03, PC).
+
 Deep sleep and battery life, over-the-air updates (needed for security fixes),
 request size limits. The 16 MB partition table is set (2026-12-01,
 `rust/firmware/partitions.csv`): two 4 MB app slots for over-the-air updates,

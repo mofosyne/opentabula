@@ -345,6 +345,112 @@ fn a_secret_setting_is_taken_only_over_the_access_point() {
     assert_eq!(change, Change::Secret { source: "work".into(), key: "url".into(), address: None });
 }
 
+fn with_password(password: &str) -> AccessCode {
+    use opentabula_core::password::PasswordRecord;
+    let mut access = AccessCode::default();
+    access.set_password(Some(PasswordRecord::new(password, [3; 16]).unwrap()));
+    access
+}
+
+#[test]
+fn the_admin_password_works_without_the_settings_page_open() {
+    use opentabula_core::settings::Check;
+    let mut access = with_password("correct horse");
+    assert!(access.password_set());
+    // The settings page is closed, and the password still works; and it says which one passed.
+    assert_eq!(access.check_at("correct horse", 0), Check::Ok);
+    assert!(access.used_password());
+    assert_eq!(access.check_at("wrong horse", 1), Check::Wrong);
+    assert!(!access.used_password());
+    // The code on the screen works as well, while the page is open.
+    access.open(&mut counting());
+    assert_eq!(access.check_at("ABCDEFGH", 2), Check::Ok);
+    assert!(!access.used_password(), "that was the code");
+    // Without a password the page must be open, as before.
+    let mut none = AccessCode::default();
+    assert_eq!(none.check_at("correct horse", 0), Check::Closed);
+    assert!(!none.password_set());
+    access.set_password(None);
+    assert_eq!(access.check_at("correct horse", 3), Check::Wrong);
+}
+
+#[test]
+fn wrong_passwords_are_slowed_down_and_the_code_still_works() {
+    use opentabula_core::settings::Check;
+    let mut access = with_password("correct horse");
+    access.open(&mut counting());
+    // Five wrong tries are free, the fifth starts a lockout of 30 s.
+    for i in 0..4 {
+        assert_eq!(access.check_at("nope nope", i), Check::Wrong, "{i}");
+    }
+    assert_eq!(access.check_at("nope nope", 4), Check::Locked);
+    // Even the right password is refused while locked, but the code on the screen works.
+    assert_eq!(access.check_at("correct horse", 10), Check::Locked);
+    assert_eq!(access.check_at("ABCDEFGH", 11), Check::Ok);
+    // After the lockout it works again, and a success clears the count.
+    assert_eq!(access.check_at("correct horse", 40), Check::Ok);
+    for i in 0..4 {
+        assert_eq!(access.check_at("nope nope", 100 + i), Check::Wrong, "after a success the tries start again");
+    }
+    // Each further miss doubles the wait: 30, 60, 120 ... up to an hour.
+    assert_eq!(access.check_at("nope nope", 200), Check::Locked); // 5th: 30 s
+    assert_eq!(access.check_at("nope nope", 231), Check::Locked); // 6th: 60 s, until 291
+    assert_eq!(access.check_at("correct horse", 290), Check::Locked);
+    assert_eq!(access.check_at("correct horse", 291), Check::Ok);
+}
+
+#[test]
+fn a_password_waives_the_access_point_rule_and_can_be_set_and_removed() {
+    let mut access = with_password("correct horse");
+    let secret = Form {
+        id: "work".into(),
+        key: "url".into(),
+        url: "https://calendar.example.com/x.ics".into(),
+        ..Form::default()
+    };
+    // From the network, the password is enough for a secret address; the screen's code is not.
+    let (change, _) = accept_change(Endpoint::Secret, &mut access, "correct horse", &secret, false).unwrap();
+    assert!(matches!(change, Change::Secret { address: Some(_), .. }));
+    access.open(&mut counting());
+    assert_eq!(accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &secret, false).unwrap_err().status, 403);
+    // Setting a new password: allowed over the access point, or with the current password.
+    let new = Form { password: "another one".into(), ..Form::default() };
+    assert_eq!(accept_change(Endpoint::Password, &mut access, "ABCDEFGH", &new, false).unwrap_err().status, 403);
+    let (change, reply) = accept_change(Endpoint::Password, &mut access, "ABCDEFGH", &new, true).unwrap();
+    assert_eq!(change, Change::Password(Some("another one".into())));
+    assert!(!reply.message.contains("another"));
+    let (change, _) = accept_change(Endpoint::Password, &mut access, "correct horse", &new, false).unwrap();
+    assert_eq!(change, Change::Password(Some("another one".into())));
+    // Too short, or with a control character, is refused; so is no password at all.
+    for bad in ["short", "", "tab\there1234"] {
+        let f = Form { password: bad.into(), ..Form::default() };
+        assert_eq!(
+            accept_change(Endpoint::Password, &mut access, "correct horse", &f, false).unwrap_err().status,
+            400,
+            "{bad:?}"
+        );
+    }
+    // Removing it needs the password or the code, from anywhere.
+    let gone = Form { remove: "1".into(), ..Form::default() };
+    let (change, _) = accept_change(Endpoint::Password, &mut access, "correct horse", &gone, false).unwrap();
+    assert_eq!(change, Change::Password(None));
+    assert_eq!(accept_change(Endpoint::Password, &mut access, "wrong", &gone, false).unwrap_err().status, 401);
+    // With no password set the rule is as it was: the secret needs the access point.
+    let mut plain = AccessCode::default();
+    plain.open(&mut counting());
+    assert_eq!(accept_change(Endpoint::Secret, &mut plain, "ABCDEFGH", &secret, false).unwrap_err().status, 403);
+}
+
+#[test]
+fn private_data_can_be_read_with_the_password() {
+    let mut access = with_password("correct horse");
+    assert!(allow_reading(false, &mut access, "").is_ok(), "nothing private: open to all");
+    assert!(allow_reading(true, &mut access, "correct horse").is_ok());
+    let refusal = allow_reading(true, &mut access, "").unwrap_err();
+    assert_eq!(refusal.status, 401);
+    assert!(refusal.message.contains("password"), "{}", refusal.message);
+}
+
 #[test]
 fn reading_private_data() {
     let mut access = AccessCode::default();

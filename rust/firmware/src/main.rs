@@ -230,6 +230,7 @@ impl Shared {
             .set("server_mode", self.server_mode)
             .set("server_note", self.server_note.as_str())
             .set("private", self.private_data())
+            .set("password_set", self.access.password_set())
             .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
             .set("uptime_s", self.started.elapsed().as_secs() as i64)
@@ -448,6 +449,35 @@ impl Device {
             self.config.server_mode = false;
             self.save();
         }
+    }
+
+    /// Sets or removes the admin password and keeps its salted hash. `None` removes it. The
+    /// password is never printed or kept.
+    fn set_admin_password(&mut self, password: Option<String>) {
+        let record = match password {
+            Some(password) => {
+                // The radio must be on for the random salt to be unpredictable.
+                if let Some(net) = &mut self.net {
+                    net.warm_up_radio();
+                }
+                let mut salt = [0u8; opentabula_core::password::SALT_LENGTH];
+                for chunk in salt.chunks_mut(4) {
+                    chunk.copy_from_slice(&net::random().to_le_bytes());
+                }
+                match opentabula_core::password::PasswordRecord::new(&password, salt) {
+                    Ok(record) => Some(record),
+                    Err(e) => {
+                        println!("password: {e}");
+                        return;
+                    }
+                }
+            }
+            None => None,
+        };
+        self.config.admin_password = record.as_ref().map(|r| r.to_text()).unwrap_or_default();
+        self.save();
+        self.shared().access.set_password(record.clone());
+        println!("admin password: {}", if record.is_some() { "set" } else { "removed" });
     }
 
     /// Turns server mode on or off and keeps the choice.
@@ -1473,6 +1503,7 @@ impl Device {
             Change::Location { position, place } => self.set_location(position, &place),
             Change::Calendar(url) => self.set_calendar(url),
             Change::Secret { source, key, address } => self.set_secret(&source, &key, address),
+            Change::Password(password) => self.set_admin_password(password),
             Change::Wifi { ssid, password } => self.try_wifi(ssid, password),
             Change::Name(name) => self.set_name(name),
             Change::Scene(json) => self.set_scene(&json),
@@ -1651,6 +1682,13 @@ impl Device {
                     println!("server mode: {} (usage: server on | server off) {}", if s.server_mode { "on" } else { "off" }, s.server_note);
                 }
             },
+            // The rest of the line is the password as typed (the USB helper separates with a tab,
+            // so spaces inside are kept).
+            "password" => match rest {
+                "" => println!("usage: password NEW | password remove (8 to 64 characters; shown nowhere)"),
+                "remove" => self.set_admin_password(None),
+                new => self.set_admin_password(Some(new.to_string())),
+            },
             "key" => {
                 let id = console::take_word(&mut rest, separator).to_string();
                 if id.is_empty() {
@@ -1713,7 +1751,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, hosts [forget], package [add URL|update ID|remove ID], button top|middle|bottom [hold], fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID], button top|middle|bottom [hold], fetch, redraw, settings, \
                  ap, forget"
             ),
         }
@@ -1779,7 +1817,11 @@ fn main() {
         script: "not run".into(),
         page: "weather",
         started: Instant::now(),
-        access: AccessCode::default(),
+        access: {
+            let mut access = AccessCode::default();
+            access.set_password(opentabula_core::password::PasswordRecord::from_text(&config.admin_password));
+            access
+        },
         pending: None,
         access_point: false,
         ap_used_at: Instant::now(),
