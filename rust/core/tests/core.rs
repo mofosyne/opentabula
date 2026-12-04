@@ -335,6 +335,11 @@ fn a_secret_setting_is_taken_only_over_the_access_point() {
         let f = Form { url: bad.into(), ..form.clone() };
         assert_eq!(send(&mut access, "ABCDEFGH", &f, true), 400, "{bad:?}");
     }
+    // The local network may be plain http, with a port.
+    for good in ["http://192.168.1.5:8123/x", "http://homeassistant.local:8123"] {
+        let f = Form { url: good.into(), ..form.clone() };
+        assert_eq!(send(&mut access, "ABCDEFGH", &f, true), 202, "{good:?}");
+    }
     // A token is taken too (the device checks it against the setting's type), but not with spaces or
     // an odd scheme, and only over the access point like an address.
     let token = Form { id: "home".into(), key: "token".into(), url: "eyJ0.abc-DEF_1".into(), ..form.clone() };
@@ -633,6 +638,11 @@ fn package_changes() {
     assert_eq!(change, Change::Package(PackageChange::Update("hello".into())));
     let (change, _) = take(&mut access, &form("remove", "", "hello")).unwrap();
     assert_eq!(change, Change::Package(PackageChange::Remove("hello".into())));
+    let (change, _) = take(&mut access, &form("unload", "", "hello")).unwrap();
+    assert_eq!(change, Change::Package(PackageChange::Unload("hello".into())));
+    let (change, _) = take(&mut access, &form("load", "", "hello")).unwrap();
+    assert_eq!(change, Change::Package(PackageChange::Load("hello".into())));
+    assert_eq!(take(&mut access, &form("load", "", "../x")).unwrap_err().status, 400);
     for bad in [
         form("add", "http://example.com/hello.zip", ""),
         form("add", "https://exa mple.com/x.zip", ""),
@@ -650,4 +660,39 @@ fn package_changes() {
     let wrong =
         accept_change(Endpoint::Package, &mut access, "nope", &form("add", "https://example.com/x.zip", ""), false);
     assert_eq!(wrong.unwrap_err().status, 401);
+}
+
+#[test]
+fn reconnecting_a_secret_needs_the_code_and_names_the_setting() {
+    let mut access = AccessCode::default();
+    let mut counter = 0u32;
+    access.open(&mut || {
+        counter += 1;
+        counter
+    });
+    let code = access.text().unwrap().to_string();
+    let form = Form { id: "home".into(), key: "token".into(), relink: "1".into(), ..Form::default() };
+    // Not only over the access point: nothing secret travels.
+    let (change, reply) = accept_change(Endpoint::Secret, &mut access, &code, &form, false).unwrap();
+    assert_eq!(change, Change::Relink { source: "home".into(), key: "token".into() });
+    assert!(reply.status == 202 && reply.message.contains("top button"));
+    assert_eq!(accept_change(Endpoint::Secret, &mut access, "wrong", &form, false).unwrap_err().status, 401);
+    let bad = Form { id: "".into(), key: "token".into(), relink: "1".into(), ..Form::default() };
+    assert_eq!(accept_change(Endpoint::Secret, &mut access, &code, &bad, false).unwrap_err().status, 400);
+}
+
+#[test]
+fn an_approved_request_is_not_told_to_hold_the_button() {
+    let asking = [
+        Change::ServerMode(true),
+        Change::Relink { source: "home".into(), key: "token".into() },
+        Change::Package(PackageChange::Add("https://example.com/x.zip".into())),
+        Change::Package(PackageChange::Update("x".into())),
+    ];
+    for change in &asking {
+        let message = approved_reply(change).unwrap();
+        assert!(message.contains("password approves") && !message.contains("hold"), "{message}");
+    }
+    assert!(approved_reply(&Change::ServerMode(false)).is_none());
+    assert!(approved_reply(&Change::Package(PackageChange::Remove("x".into()))).is_none());
 }

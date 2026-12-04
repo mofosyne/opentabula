@@ -9,6 +9,7 @@ pub mod manifest;
 pub mod package;
 pub mod pages;
 pub mod scene;
+pub mod secrets;
 
 use core::ffi::{c_char, c_int, c_void, CStr};
 use std::time::Instant;
@@ -1063,7 +1064,8 @@ pub fn api_markdown() -> String {
         (
             "http.get(url [, headers])",
             "status, body, response headers of a GET; or nil and a reason when the request failed. Only https:// \
-             on the manifest's hosts (no login, no port): anything else is an error. headers: a table of strings. \
+             on the manifest's hosts, or the address of a `site` setting, which on the local network may be \
+             http:// with a port: anything else is an error. headers: a table of strings. \
              The response headers are a table of the few a script may see, names in lower case: etag, \
              last-modified, content-type, retry-after. Send `If-None-Match` with a kept etag to get 304 and no \
              body when nothing changed.",

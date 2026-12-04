@@ -155,10 +155,11 @@ function init() {
     const names = secretNames();
     if (!names) return;
     const url = $("secret-address").value.trim();
-    // An address (https:// or webcal://) or a token: no spaces, up to 200 characters.
+    // An address (https://, webcal://, or http:// on the local network; the device checks which)
+    // or a token: no spaces, up to 200 characters.
     const looksLikeAddress = url.includes("://");
-    if (!url || url.length > 200 || /[^\x21-\x7e]/.test(url) || (looksLikeAddress && !/^(https|webcal):\/\//i.test(url)))
-      return log("[an address starting with https:// or webcal://, or a token without spaces]\n");
+    if (!url || url.length > 200 || /[^\x21-\x7e]/.test(url) || (looksLikeAddress && !/^(https?|webcal):\/\//i.test(url)))
+      return log("[an address starting with https://, webcal:// or http://, or a token without spaces]\n");
     send(["secret", ...names, url], `secret ${names.join(" ")} (value hidden)`);
     $("secret-address").value = "";
   });

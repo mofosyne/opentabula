@@ -151,6 +151,69 @@ pub trait DataStore {
     /// `at` is when it was fetched.
     fn save(&mut self, key: &str, value: &Value, at: i64) -> Result<bool, String>;
     fn remove(&mut self, key: &str);
+
+    /// Keeps what a run made of the data set it started from (`base`), without undoing
+    /// what others (a page app's request, a push) kept while it ran: see [`merge`]. A
+    /// store that others write to from another thread holds its lock around this.
+    fn commit(&mut self, key: &str, base: &Value, new: &Value, at: i64) -> Result<Commit, String> {
+        commit(self, key, base, new, at)
+    }
+}
+
+/// What [`DataStore::commit`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Commit {
+    /// Kept; `true` if that wrote anything.
+    Kept(bool),
+    /// Someone else changed a value the run changed too: nothing was written.
+    Conflict,
+}
+
+/// The plain [`DataStore::commit`].
+pub fn commit<S: DataStore + ?Sized>(
+    store: &mut S,
+    key: &str,
+    base: &Value,
+    new: &Value,
+    at: i64,
+) -> Result<Commit, String> {
+    let latest = store.load(key).map_or_else(Value::map, |(value, _)| value);
+    match merge(base, new, &latest) {
+        Some(merged) => store.save(key, &merged, at).map(Commit::Kept),
+        None => Ok(Commit::Conflict),
+    }
+}
+
+/// A data set with the changes from `base` to `ours` applied to `latest`, name by name.
+/// `None` if a name was changed both ways, differently. A set that nobody else changed
+/// gives `ours`.
+pub fn merge(base: &Value, ours: &Value, latest: &Value) -> Option<Value> {
+    if latest == base {
+        return Some(ours.clone());
+    }
+    let (Value::Map(before), Value::Map(after), Value::Map(_)) = (base, ours, latest) else { return None };
+    let mut out = latest.clone();
+    let names = before.iter().chain(after.iter().filter(|(k, _)| base.get(k).is_none())).map(|(k, _)| k);
+    for name in names {
+        let (was, is, now) = (base.get(name), ours.get(name), latest.get(name));
+        if is == was || is == now {
+            continue;
+        }
+        if now != was {
+            return None;
+        }
+        match is {
+            Some(value) => {
+                out.set(name, value.clone());
+            }
+            None => {
+                if let Value::Map(entries) = &mut out {
+                    entries.retain(|(k, _)| k != name);
+                }
+            }
+        }
+    }
+    Some(out)
 }
 
 /// The key a source's data set is kept under: its id if that fits 15 bytes, else
@@ -227,10 +290,37 @@ pub struct Report {
     pub outcome: Outcome,
 }
 
+/// How often a run is done again when its data changed under it, before giving up.
+const ATTEMPTS: u32 = 2;
+
+/// One run of a source, kept.
+fn run_one<F>(id: &str, now: i64, store: &mut dyn DataStore, fetch: &mut F) -> Outcome
+where
+    F: FnMut(&str, &Value, i64) -> Result<Value, String>,
+{
+    let key = store_key(id);
+    for _ in 0..ATTEMPTS {
+        let current = store.load(&key).map_or_else(Value::map, |(value, _)| value);
+        let new = match fetch(id, &current, now) {
+            Ok(new) => new,
+            Err(e) => return Outcome::Failed(e),
+        };
+        let service_failed = new.get("error").is_some_and(|e| *e != Value::Nil);
+        match store.commit(&key, &current, &new, now) {
+            Ok(Commit::Kept(changed)) if service_failed => return Outcome::ServiceFailed { changed },
+            Ok(Commit::Kept(changed)) => return Outcome::Fetched { changed },
+            Ok(Commit::Conflict) => {}
+            Err(e) => return Outcome::Failed(e),
+        }
+    }
+    Outcome::Failed("its data kept changing while it ran".into())
+}
+
 /// One wake: runs the batch that is due, keeps each data set, notes how each run
 /// went, and says when to wake next. `fetch(id, current data set, now)` does a source's
 /// run and returns its new data set (the old one is what it started from); an `Err`
-/// is a run that did not happen or did not finish.
+/// is a run that did not happen or did not finish. What it changed is kept with
+/// [`DataStore::commit`]; if that meets a conflicting change, the source runs once more.
 pub fn run_wake<F>(
     jobs: &mut [Job],
     now: i64,
@@ -244,19 +334,7 @@ where
     let mut reports = Vec::new();
     for i in batch(jobs, now, max_batch) {
         let id = jobs[i].id.clone();
-        let key = store_key(&id);
-        let current = store.load(&key).map_or_else(Value::map, |(value, _)| value);
-        let outcome = match fetch(&id, &current, now) {
-            Err(e) => Outcome::Failed(e),
-            Ok(new) => {
-                let service_failed = new.get("error").is_some_and(|e| *e != Value::Nil);
-                match store.save(&key, &new, now) {
-                    Ok(changed) if service_failed => Outcome::ServiceFailed { changed },
-                    Ok(changed) => Outcome::Fetched { changed },
-                    Err(e) => Outcome::Failed(e),
-                }
-            }
-        };
+        let outcome = run_one(&id, now, store, &mut fetch);
         jobs[i].status.record(now, outcome.ok());
         reports.push(Report { id, outcome });
     }
@@ -326,6 +404,72 @@ mod tests {
         s.record(9000, true);
         assert_eq!((s.failures, s.due_at(&plan)), (0, 9000 + 30 * MIN));
         assert_eq!(s.age(8000), Some(0), "never negative");
+    }
+
+    fn set(json: &str) -> Value {
+        crate::json::from_json(json).unwrap()
+    }
+
+    #[test]
+    fn changes_made_meanwhile_are_kept() {
+        let base = set(r#"{"remote":1,"bookings":[1],"note":"a"}"#);
+        let ours = set(r#"{"remote":2,"bookings":[1],"etag":"x"}"#);
+        assert_eq!(merge(&base, &ours, &base), Some(ours.clone()), "nobody else wrote");
+        let latest = set(r#"{"remote":1,"bookings":[1,2],"note":"a"}"#);
+        let merged = merge(&base, &ours, &latest).unwrap();
+        assert_eq!(crate::json::to_json(&merged), r#"{"remote":2,"bookings":[1,2],"etag":"x"}"#);
+        assert_eq!(merge(&base, &base, &latest), Some(latest.clone()), "we changed nothing");
+        for other in [r#"{"remote":3,"bookings":[1],"note":"a"}"#, r#"{"remote":1,"bookings":[1],"note":"b"}"#] {
+            assert_eq!(merge(&base, &ours, &set(other)), None, "both changed one name: {other}");
+        }
+        let same = set(r#"{"remote":2,"bookings":[1,2],"note":"a"}"#);
+        assert!(merge(&base, &ours, &same).is_some(), "both made the same change");
+    }
+
+    /// A store someone else writes to just before the first commits.
+    struct Busy {
+        inner: MemoryStore,
+        writes: Vec<Value>,
+    }
+
+    impl DataStore for Busy {
+        fn load(&self, key: &str) -> Option<(Value, i64)> {
+            self.inner.load(key)
+        }
+        fn save(&mut self, key: &str, value: &Value, at: i64) -> Result<bool, String> {
+            self.inner.save(key, value, at)
+        }
+        fn remove(&mut self, key: &str) {
+            self.inner.remove(key)
+        }
+        fn commit(&mut self, key: &str, base: &Value, new: &Value, at: i64) -> Result<Commit, String> {
+            if !self.writes.is_empty() {
+                let other = self.writes.remove(0);
+                self.inner.save(key, &other, at)?;
+            }
+            commit(self, key, base, new, at)
+        }
+    }
+
+    #[test]
+    fn a_run_does_not_undo_what_was_kept_during_it() {
+        let add_one = |_: &str, current: &Value, _: i64| {
+            let mut new = current.clone();
+            let n = current.get("n").and_then(Value::as_int).unwrap_or(0);
+            new.set("n", n + 1);
+            Ok(new)
+        };
+        let run = |writes: &[&str]| {
+            let mut jobs = vec![job("a", 60, 0)];
+            let mut store = Busy { inner: MemoryStore::default(), writes: writes.iter().map(|w| set(w)).collect() };
+            let (reports, _) = run_wake(&mut jobs, 0, &mut store, 1, add_one);
+            (reports[0].outcome.clone(), crate::json::to_json(&store.load("a").unwrap().0))
+        };
+        assert_eq!(run(&[r#"{"booked":true}"#]).1, r#"{"booked":true,"n":1}"#, "another name: both kept");
+        assert_eq!(run(&[r#"{"n":10}"#]).1, r#"{"n":11}"#, "the same name: it runs again on the new data");
+        let (outcome, kept) = run(&[r#"{"n":10}"#, r#"{"n":20}"#]);
+        assert!(matches!(outcome, Outcome::Failed(_)));
+        assert_eq!(kept, r#"{"n":20}"#, "it gives up and leaves the other's data");
     }
 
     #[test]

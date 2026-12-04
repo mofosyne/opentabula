@@ -12,10 +12,12 @@ Reading is open to anyone on the same network, except what is marked private bel
 | `/slots.json` | Every slot with its current value, as `slot(name)` returns it. `{}` when there is no data. With a calendar set, needs the code in `X-Code`. |
 | `/api.md` | This document. |
 | `/devices.json` | Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard. |
+| `/export.json` | Backup of the device's own data: each source on the screen that serves pages or takes pushes, private values included. Needs the code or password in `X-Code`. |
 | `/packages.json` | The packages on the device: `{id, kind, version, host, hash, loaded, approved, problem}` each. Only the host of the address they came from, not the address. |
 | `/editor` | Scene editor: drag the device's widgets onto the 4 x 4 grid, resize them, preview, save (with the code). |
 | `/widgets.json` | The widgets built into the firmware: `{widgets: [{name, about}], scene, needs_code}`. |
 | `/scene.json` | The scene on the screen: `{widgets: [{script, at, size}]}`, scripts as `../widgets/NAME.lua`. No widgets means the full-screen layout. |
+| `/secrets.json` | For the secret form, never any value: `{settings: [{id, key, label, token, set, reuse}], saved: [{id, key, entered_for}]}`. `settings` are the secret settings of the scene's sources; `reuse` says what a saved secret that could be reused was entered for. `saved` are those no source gets at present. Needs the code or password in `X-Code`. |
 
 ## Changing settings
 
@@ -26,12 +28,13 @@ Only while the settings page is open on the device (middle button, or its access
 | `/settings/location` | Fields `latitude` and `longitude` (both, or neither to keep them) and `place` (a label up to 40 bytes; blank keeps it). Saves and fetches a new forecast. |
 | `/settings/wifi` | Fields `ssid`, `password` (empty for an open network). Tries the network and saves it only if it can join. |
 | `/settings/calendar` | Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned. |
-| `/settings/secret` | Fields `id` (a source of the scene), `key` (one of its `secret_site` or `secret_text` settings) and `url` (an `https://` or `webcal://` address, or a token for a `secret_text`), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The value is never returned and is not in the scene. |
+| `/settings/secret` | Fields `id` (a source of the scene), `key` (one of its `secret_site` or `secret_text` settings) and `url` (an `https://` or `webcal://` address, an `http://` one on the local network, or a token for a `secret_text`), accepted only over the device's own access point; or `remove=1`, accepted from anywhere; or `relink=1`, which asks on the device to give a saved, disconnected secret to the source as it is now (top button held, or the password with `X-Approve: 1`). The value is never returned and is not in the scene. |
 | `/settings/password` | Field `password` (8 to 64 characters), the optional admin password: send it in `X-Code` instead of the code on the screen, from anywhere on the network. Setting it is accepted over the device's own access point, or while using the current password; `remove=1` removes it. Plain HTTP: use it only on a network you trust. Never returned. |
 | `/settings/name` | Field `name`: the device's chosen name, so it also answers to `<name>.local` (1 to 63 letters, digits and hyphens; not `opentabula`). Empty removes it. Its own `opentabula-XXXX.local` always answers too. `status.json` says whether the name is in use: `name_state`. |
 | `/preview` | Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status}`. Needs the code only while a calendar is set. Changes nothing. |
 | `/settings/scene` | Body: a scene as JSON, widgets from `/widgets.json` only. Saves it and shows it. `{"widgets": []}` goes back to the full-screen layout. |
-| `/settings/package` | Fields `action` (`add`, `update` or `remove`), `url` (https, for add) and `id` (for update and remove). The device downloads the package and shows what it asks for; it runs only after the owner holds the top button on the device. |
+| `/settings/import` | Body: a file from `/export.json` (JSON). Replaces the data of the matching sources: the same id and kind, else the only source of that kind. All or nothing. |
+| `/settings/package` | Fields `action` (`add`, `update`, `remove`, `unload` or `load`), `url` (https, for add) and `id` (for the others). Unload deletes the file and keeps the approval and saved data; load downloads it again and takes only the approved file. The device downloads the package and shows what it asks for; it runs only after the owner holds the top button on the device. |
 | `/settings/servermode` | Field `action`: `off` turns server mode off at once; `on` asks, and it turns on only after the owner holds the top button on the device, and only on mains power. While on, the device serves its page apps under `/apps/` and takes `POST /data/<source>`, and does not deep sleep. |
 
 # Draw API
@@ -89,7 +92,7 @@ A source defines `fetch(ctx)` instead of `render(ctx)`, and is run when its data
 | `data.get(name)` | The value in the source's data set, or nil. |
 | `data.set(name, value)` | Sets a value (anything json.encode takes); nil removes it. Over 256 KB is an error. |
 | `data.keys()` | The names in the data set, sorted. |
-| `http.get(url [, headers])` | status, body, response headers of a GET; or nil and a reason when the request failed. Only https:// on the manifest's hosts (no login, no port): anything else is an error. headers: a table of strings. The response headers are a table of the few a script may see, names in lower case: etag, last-modified, content-type, retry-after. Send `If-None-Match` with a kept etag to get 304 and no body when nothing changed. |
+| `http.get(url [, headers])` | status, body, response headers of a GET; or nil and a reason when the request failed. Only https:// on the manifest's hosts, or the address of a `site` setting, which on the local network may be http:// with a port: anything else is an error. headers: a table of strings. The response headers are a table of the few a script may see, names in lower case: etag, last-modified, content-type, retry-after. Send `If-None-Match` with a kept etag to get 304 and no body when nothing changed. |
 | `print(...)` | Write to the device log. |
 
 A name is 1 to 32 of a-z, 0-9 and _; one starting with _ stays with the source (widgets never get it).

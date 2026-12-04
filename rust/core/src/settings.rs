@@ -162,10 +162,18 @@ pub struct Form {
     pub id: String,
     /// For a secret setting: its key (`id` is the source).
     pub key: String,
+    /// Reconnect a saved secret to the source as it is now.
+    pub relink: String,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Change {
+    /// Send a saved, disconnected secret to the source as it is now. Asked on
+    /// the device: the top button held, or the admin password with `X-Approve`.
+    Relink {
+        source: String,
+        key: String,
+    },
     Location {
         /// Latitude and longitude, when given.
         position: Option<(f64, f64)>,
@@ -207,6 +215,10 @@ pub enum PackageChange {
     /// Download again from the address the package came from.
     Update(String),
     Remove(String),
+    /// Delete the file; the entry, its approval and saved data stay.
+    Unload(String),
+    /// Download an unloaded package again: only the very file approved is taken.
+    Load(String),
 }
 
 /// An HTTP status and a sentence for the person.
@@ -306,6 +318,22 @@ pub fn allow_reading(private_data: bool, access: &mut AccessCode, code: &str) ->
              its code.",
         ),
     })
+}
+
+/// The reply to a request whose question the admin password and `X-Approve: 1` answer, in place of
+/// one that asks for the top button. `None` for a change that asks nothing. The answer comes after
+/// the reply, so it does not promise that the change worked.
+pub fn approved_reply(change: &Change) -> Option<&'static str> {
+    match change {
+        Change::ServerMode(true) => {
+            Some("Accepted, and the password approves it. It turns on only on mains power: see the status.")
+        }
+        Change::Relink { .. } => Some("Accepted, and the password approves reconnecting it."),
+        Change::Package(PackageChange::Add(_) | PackageChange::Update(_)) => {
+            Some("Downloading. The password approves what the package asks for: see the status.")
+        }
+        _ => None,
+    }
 }
 
 /// Checks the code, then the fields. Applying an accepted change is the caller's
@@ -413,6 +441,12 @@ pub fn accept_change(
             if !form.remove.is_empty() {
                 return Ok((Change::Secret { source, key, address: None }, reply(202, "Removed.")));
             }
+            if !form.relink.is_empty() {
+                return Ok((
+                    Change::Relink { source, key },
+                    reply(202, "Hold the top button on the device to reconnect it."),
+                ));
+            }
             if !own_link {
                 return Err(reply(
                     403,
@@ -420,17 +454,19 @@ pub fn accept_change(
                      settings page) or over USB.",
                 ));
             }
-            // An address (https:// or webcal://) or a token (printable characters, no spaces); the
-            // device checks which one the source's setting wants.
+            // An address (https://, webcal://, or http:// on the local network) or a token (printable
+            // characters, no spaces); the device checks which one the source's setting wants.
             let address = form.url.trim_matches(' ');
             let scheme_ok = ["https://", "webcal://"]
                 .iter()
-                .any(|s| address.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)));
+                .any(|s| address.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)))
+                || (address.starts_with("http://") && crate::address::origin(address).is_ok());
             let token_ok = !address.contains("://") && address.bytes().all(|b| b.is_ascii_graphic());
             if address.is_empty() || address.len() > 200 || !(scheme_ok || token_ok) {
                 return Err(reply(
                     400,
-                    "Paste the address (https:// or webcal://) or the token (no spaces, up to 200 characters).",
+                    "Paste the address (https://, webcal:// or a local http://) or the token (no spaces, up to 200 \
+                     characters).",
                 ));
             }
             Ok((Change::Secret { source, key, address: Some(address.to_string()) }, reply(202, "Saved.")))
@@ -471,7 +507,9 @@ pub fn accept_change(
                         ),
                     ))
                 }
-                "update" | "remove" if !id_ok(&form.id) => Err(reply(400, "Give the package's id.")),
+                "update" | "remove" | "unload" | "load" if !id_ok(&form.id) => {
+                    Err(reply(400, "Give the package's id."))
+                }
                 "update" => Ok((
                     Change::Package(PackageChange::Update(form.id.clone())),
                     reply(
@@ -480,7 +518,12 @@ pub fn accept_change(
                     ),
                 )),
                 "remove" => Ok((Change::Package(PackageChange::Remove(form.id.clone())), reply(202, "Removing it."))),
-                _ => Err(reply(400, "The action is add, update or remove.")),
+                "unload" => Ok((Change::Package(PackageChange::Unload(form.id.clone())), reply(202, "Unloading it."))),
+                "load" => Ok((
+                    Change::Package(PackageChange::Load(form.id.clone())),
+                    reply(202, "Downloading it again. Only the approved file is taken."),
+                )),
+                _ => Err(reply(400, "The action is add, update, remove, unload or load.")),
             }
         }
         Endpoint::ServerMode => match form.action.as_str() {

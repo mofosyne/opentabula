@@ -412,7 +412,7 @@ fn draw_scene_live(
     }
     let mut frame = vec![0xFF; FRAME_BYTES];
     // The host has already checked the name: it cannot leave the folder.
-    let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
+    let find = |_: &str, library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
     let context = context(options, 800, 480);
     let outcome =
         scene::draw(&placed, &mut frame, slots, &data, context, Limits::default(), &source, &manifests, Some(&find));
@@ -597,6 +597,16 @@ fn respond_page(stream: &mut TcpStream, reply: &opentabula_script::pages::Reply)
     let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&reply.body));
 }
 
+/// The `page` slot while `serve` runs the scene's page app.
+fn page_slot(options: &Options) -> Result<Value, String> {
+    let path = &options.layout;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let scene = from_json(&text).ok_or(format!("{}: not JSON", path.display()))?;
+    let base = path.parent().unwrap_or(Path::new("."));
+    let manifests = |script: &str| std::fs::read_to_string(base.join(script).with_extension("json")).ok();
+    Ok(scene::page_slot(&scene::parse_sources(&scene)?, &manifests, true, &format!("127.0.0.1:{}", options.port)))
+}
+
 /// The device's web API, redrawing from the files on each request, and the page apps of
 /// the scene under `/apps/`.
 fn serve(options: &Options) -> Result<bool, String> {
@@ -630,13 +640,17 @@ fn serve(options: &Options) -> Result<bool, String> {
             respond(&mut stream, "405 Method Not Allowed", "text/plain", b"read only");
             continue;
         }
-        let slots = match slots(options) {
+        let mut slots = match slots(options) {
             Ok(slots) => slots,
             Err(e) => {
                 respond(&mut stream, "500 Internal Server Error", "text/plain", e.as_bytes());
                 continue;
             }
         };
+        // The emulator serves its page apps, so it counts as in server mode.
+        if !apps.is_empty() && slots.get("page").is_none() {
+            slots.set("page", page_slot(options)?);
+        }
         match path.as_str() {
             "/" => respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE.as_bytes()),
             "/screen.png" | "/status.json" => match draw_live(options, &slots, &apps.live) {

@@ -201,6 +201,15 @@ pub fn https_read(url: &str, limit: usize, mut sink: impl FnMut(&[u8])) -> Resul
     }
 }
 
+/// A source's address may be a secret, and ESP-IDF prints it when a request fails: `esp-tls` the
+/// host name ("couldn't get hostname for"), `HTTP_CLIENT` the whole address ("Error parse url").
+/// Both are silenced; our own errors carry an error code and no address.
+pub fn keep_addresses_out_of_the_log() {
+    for tag in [c"esp-tls", c"HTTP_CLIENT"] {
+        unsafe { sys::esp_log_level_set(tag.as_ptr(), sys::esp_log_level_t_ESP_LOG_NONE) };
+    }
+}
+
 /// `https_read` into a string.
 pub fn https_get(url: &str, limit: usize) -> Result<String, Error> {
     let mut body = Vec::new();
@@ -237,7 +246,8 @@ pub fn http_get(
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
             let location = http.header("Location").ok_or("a redirect without a place")?.to_string();
             let next = if location.starts_with('/') {
-                let authority_end = url[8..].find('/').map_or(url.len(), |i| i + 8);
+                let start = url.find("://").map_or(0, |i| i + 3);
+                let authority_end = url[start..].find('/').map_or(url.len(), |i| i + start);
                 format!("{}{location}", &url[..authority_end])
             } else {
                 location
@@ -245,6 +255,9 @@ pub fn http_get(
             // A script's request follows a redirect only to a host it may reach. A
             // package's download may go on to any https host: the file is shown
             // and approved by its hash, whoever serves it.
+            if any_host && !next.starts_with("https://") {
+                return Err("redirect refused: a package comes over https://".into());
+            }
             let allowed: Vec<String> = if any_host { vec![host_of(&next)] } else { hosts.to_vec() };
             opentabula_script::fetch::check_url(&next, &allowed).map_err(|e| format!("redirect refused: {e}"))?;
             url = next;

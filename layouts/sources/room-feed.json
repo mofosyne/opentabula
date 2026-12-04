@@ -1,0 +1,8 @@
+{
+  "provides": "bookings/1",
+  "every_minutes": 15,
+  "tolerance_minutes": 5,
+  "settings": [
+    { "key": "url", "label": "The other room's app address", "type": "site", "default": "" }
+  ]
+}

@@ -8,24 +8,22 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
 
 ## Try on the device (written, not tried)
 
-1. **Admin password and approvals.** `password SET` on the USB console, then `POST /settings/...`
-   with `X-Code: PASSWORD` from a laptop on the same Wi-Fi. Check the lockout (5 free tries, then
-   30 s, doubling to an hour) and that a restart keeps it (NVS key `adm`). Check `X-Approve: 1`
-   answers only the question the request itself causes (a scene change on mains power), never one
-   already waiting. Check the PBKDF2 time (1000 rounds) is not noticeable.
-2. **Secret settings.** `secret work url https://...` and `secret home token abc` over USB. Check
-   `~secrets` survives reboot, the value is in no response, log or `/scene.json`, only that source's
-   fetch run sees it, and a `secret_site` approves its host while a `secret_text` does not.
-3. **Private sources.** With the `ics` source and a `"private": true` source on screen, the screen
-   and data routes need the device code; with none shown they do not (`private_data()`).
+1. to 3. **Admin password, `X-Approve`, secret settings, private sources:** tried 2026-12-04 with
+   made-up values; results in `docs/app-contract.md`. Fixed: a source given another script or server
+   under the same id got the old secrets; now they are disconnected until reconnected. Also fixed:
+   a failed connection logged a secret address's host over USB, and approved requests were told to
+   hold the button. **To try:** the web secret form by hand (and the relink screen on
+   the panel); update a package that has a secret (the approval screen should name it, and it should
+   be kept); setting the password and secrets over the access point; `X-Approve` on a package.
 4. **`ical.parse` and the `ics` source.** Run `layouts/sources/ics.lua` on the device with a real
    calendar address (never commit it). Compare with the built-in calendar connector. Then decide
    whether to retire the Rust calendar connector in favour of the source.
 5. **ROMFS packages.** `opentabula-emu package build --romfs` and install on the device. The format
-   is our extension (`docs/romfs-extension.md`), checked only against our own reader. If real
-   MicroPython `mpremote romfs` can read it, say so in the upstream draft; then decide whether ROMFS
-   becomes the default (ZIP is now).
-6. **Home Assistant source.** Needs a real instance behind `https://` with no port. Check the REST
+   is our extension (`docs/romfs-extension.md`), checked against stock MicroPython 1.29.0 on a PC
+   (2026-12-05) but never installed on the device. Then decide whether ROMFS becomes the default
+   (ZIP is now).
+6. **Home Assistant source.** Needs a real instance (local `http://` with a port works since
+   2026-12-04, tried only against a stand-in). Check the REST
    answer matches `tests/fixtures/homeassistant/` and the token never shows.
 7. **JSON Feed and ntfy** sources against real servers; note any header or size problem.
 
@@ -42,11 +40,10 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
    - **MQTT** client for a source.
 2. **HTTPS serving** from the device (see `docs/plan.md`): measure the RAM and time on the board
    before deciding. It would let the password and secrets travel encrypted.
-3. **Settings page forms** for secrets and the admin password. Today only the USB console and the
-   website's helper page set them.
-4. **Allow plain `http://` and ports for the local network?** Home Assistant on the LAN needs it.
-   This is a privacy decision for the owner, not a technical one: ask before changing
-   `check_url` in `rust/script/src/fetch.rs`.
+3. **Settings page form** for the admin password. Secrets have one (shown once a password is set);
+   the password is still set only over USB, the access point request or the website's helper page.
+4. **The rest of the local address rules** (`docs/app-contract.md`, `http/1`): check the address a
+   name resolves to, and warn when one source reaches both the local network and the internet.
 5. **CalDAV** needs `PROPFIND` and `REPORT` in `http`.
 
 ## Rules that still hold

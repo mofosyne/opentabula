@@ -8,7 +8,7 @@
 use crate::sha256::Sha256;
 
 pub const SALT_LENGTH: usize = 16;
-/// Per check; about 25 ms on the board (unmeasured).
+/// Per check; a request with it took about 0.1 s on the board, 0.04 s without (2026-12-04).
 pub const ROUNDS: u32 = 1000;
 pub const MIN_LENGTH: usize = 8;
 pub const MAX_LENGTH: usize = 64;

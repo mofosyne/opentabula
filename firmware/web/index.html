@@ -23,8 +23,8 @@
 <h2>Settings</h2>
 <p id="closed">To change settings, press the middle button on the device.</p>
 <div id="settings" hidden>
-  <label>Code shown on the device
-    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"></label>
+  <label><span id="code-label">Code shown on the device</span>
+    <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"></label>
   <form data-path="/settings/location">
     <fieldset><legend>Location</legend>
       <p>Blank fields stay as they are. The forecast follows latitude and longitude; the name is only a label.</p>
@@ -55,6 +55,22 @@
       <p class="result" role="status"></p>
     </fieldset>
   </form>
+  <fieldset id="secrets" hidden><legend>Secrets</legend>
+    <p>Addresses and tokens a source needs. They are never shown. Entering one here works over the device's own
+      access point, or with the admin password; reusing a saved one works from anywhere and is confirmed on the
+      device.</p>
+    <button type="button" id="show-secrets">Show the secret settings</button>
+    <div id="secret-list"></div>
+    <p class="result" role="status" id="secret-result"></p>
+  </fieldset>
+  <fieldset id="backup" hidden><legend>Backup</legend>
+    <p>The data of an app on this device (bookings, a note) is kept nowhere else. The file holds all of it,
+      private values too.</p>
+    <button type="button" id="export">Save a backup file</button>
+    <label>Restore from a file <input type="file" id="import-file" accept="application/json,.json"></label>
+    <button type="button" id="import">Restore (replaces the app's data)</button>
+    <p class="result" role="status" id="backup-result"></p>
+  </fieldset>
 </div>
 <div id="others" hidden>
   <h2>Other OpenTabula devices</h2>
@@ -86,7 +102,7 @@
   }
   addEventListener("hashchange", takeCode);
   takeCode();
-  for (const form of document.querySelectorAll("form")) {
+  for (const form of document.querySelectorAll("form[data-path]")) {
     form.addEventListener("submit", async event => {
       event.preventDefault();
       // A pasted "-33.87, 151.21" fills both fields.
@@ -99,7 +115,7 @@
       try {
         const reply = await fetch(form.dataset.path, {
           method: "POST", body, signal: AbortSignal.timeout(15000),
-          headers: { "X-Code": document.getElementById("code").value.replace(/[^A-Za-z0-9]/g, "") },
+          headers: { "X-Code": code() },
         });
         result.textContent = await reply.text();
         if (reply.ok && form.elements.password) form.elements.password.value = "";
@@ -108,6 +124,115 @@
       }
     });
   }
+  // The code from the screen, or the admin password, as typed: the device ignores
+  // the code's dashes and case itself.
+  function code() { return document.getElementById("code").value.trim(); }
+  const secretResult = document.getElementById("secret-result");
+  async function sendSecret(fields) {
+    secretResult.textContent = "Sending...";
+    try {
+      const reply = await fetch("/settings/secret", {
+        method: "POST", headers: { "X-Code": code() }, body: new URLSearchParams(fields),
+        signal: AbortSignal.timeout(15000),
+      });
+      const text = await reply.text();
+      if (reply.ok) setTimeout(showSecrets, 3000);
+      secretResult.textContent = text;
+    } catch (error) {
+      secretResult.textContent = "No answer from the device. Try again.";
+    }
+  }
+  function make(tag, text) {
+    const element = document.createElement(tag);
+    if (text) element.textContent = text;
+    return element;
+  }
+  function button(text, action) {
+    const element = make("button", text);
+    element.type = "button";
+    element.addEventListener("click", action);
+    return element;
+  }
+  // One entry for each secret setting; a saved one that fits is offered for reuse.
+  // Names come from scenes and packages: text only.
+  function secretEntry(setting) {
+    const form = make("form");
+    const label = make("label", `${setting.id}: ${setting.label} (${setting.set ? "set" : "not set"})`);
+    const input = make("input");
+    input.type = "password";
+    input.autocomplete = "off";
+    input.maxLength = 1000;
+    input.placeholder = setting.token ? "token" : "https://...";
+    label.append(input);
+    form.append(label);
+    const save = make("button", setting.set ? "Replace" : "Save");
+    form.append(save);
+    const name = { id: setting.id, key: setting.key };
+    if (setting.reuse) {
+      form.append(" ", button(`Reuse the saved one (entered for ${setting.reuse})`,
+        () => sendSecret({ ...name, relink: "1" })));
+    }
+    if (setting.set) form.append(" ", button("Remove", () => sendSecret({ ...name, remove: "1" })));
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!input.value) return;
+      sendSecret({ ...name, url: input.value });
+      input.value = "";
+    });
+    return form;
+  }
+  async function showSecrets() {
+    const list = document.getElementById("secret-list");
+    try {
+      const reply = await fetch("/secrets.json", { headers: { "X-Code": code() }, signal: AbortSignal.timeout(15000) });
+      if (!reply.ok) { secretResult.textContent = await reply.text(); return; }
+      const info = await reply.json();
+      list.replaceChildren(...info.settings.map(secretEntry));
+      if (!info.settings.length) list.append(make("p", "Nothing in the scene on the screen needs one."));
+      if (info.saved.length) {
+        const kept = make("ul");
+        for (const secret of info.saved) {
+          const item = make("li", `${secret.id} ${secret.key}, entered for ${secret.entered_for} `);
+          item.append(button("Remove", () => sendSecret({ id: secret.id, key: secret.key, remove: "1" })));
+          kept.append(item);
+        }
+        list.append(make("p", "Saved, but not given to anything at present:"), kept);
+      }
+      if (secretResult.textContent === "Sending...") secretResult.textContent = "";
+    } catch (error) {
+      secretResult.textContent = "No answer from the device. Try again.";
+    }
+  }
+  document.getElementById("show-secrets").addEventListener("click", showSecrets);
+  const backupResult = document.getElementById("backup-result");
+  document.getElementById("export").addEventListener("click", async () => {
+    try {
+      const reply = await fetch("/export.json", { headers: { "X-Code": code() }, signal: AbortSignal.timeout(15000) });
+      if (!reply.ok) { backupResult.textContent = await reply.text(); return; }
+      const link = make("a");
+      link.href = URL.createObjectURL(await reply.blob());
+      link.download = `opentabula-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+      backupResult.textContent = "Saved.";
+    } catch (error) {
+      backupResult.textContent = "No answer from the device. Try again.";
+    }
+  });
+  document.getElementById("import").addEventListener("click", async () => {
+    const file = document.getElementById("import-file").files[0];
+    if (!file) { backupResult.textContent = "Pick a backup file first."; return; }
+    backupResult.textContent = "Sending...";
+    try {
+      const reply = await fetch("/settings/import", {
+        method: "POST", headers: { "X-Code": code(), "Content-Type": "application/json" }, body: file,
+        signal: AbortSignal.timeout(30000),
+      });
+      backupResult.textContent = await reply.text();
+    } catch (error) {
+      backupResult.textContent = "No answer from the device. Try again.";
+    }
+  });
   async function refresh() {
     const note = document.getElementById("note");
     try {
@@ -115,8 +240,17 @@
       if (!reply.ok) throw new Error(reply.status);
       const status = await reply.json();
       const open = status.page === "settings";
-      document.getElementById("settings").hidden = !open;
-      document.getElementById("closed").hidden = open;
+      // With an admin password the settings can be used at any time.
+      const usable = open || status.password_set === true;
+      document.getElementById("settings").hidden = !usable;
+      document.getElementById("closed").hidden = usable;
+      if (status.password_set) {
+        document.getElementById("code-label").textContent = "Admin password, or the code shown on the device";
+        document.getElementById("code").type = "password";
+      }
+      // The C++ firmware, which shares this page, has no secrets.
+      document.getElementById("secrets").hidden = !("password_set" in status);
+      document.getElementById("backup").hidden = !("password_set" in status);
       // Only firmware that has the setting reports name_state.
       document.getElementById("name-form").hidden = !("name_state" in status);
       document.querySelector("[name=place]").placeholder = status.place;

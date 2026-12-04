@@ -2,13 +2,13 @@
 //! and the sources that fill the data sets the widgets draw. Shared by the
 //! emulator and the firmware, so both draw a scene the same way.
 
-use opentabula_core::canvas::{Align, Black, Canvas, FRAME_BYTES};
+use opentabula_core::canvas::{Align, Black, Canvas, White, FRAME_BYTES};
 use opentabula_core::font::find_font;
 use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
 
 use crate::manifest::Manifest;
-use crate::{run_widget, Context, Libraries, Limits, Outcome};
+use crate::{run_widget, Context, Limits, Outcome};
 
 pub const GRID: usize = 4;
 pub const CELL_W: usize = 200;
@@ -299,6 +299,26 @@ pub fn reads_private(sources: &[SourceSpec], placed: &[Placed], manifests: Manif
     placed.iter().flat_map(|p| p.inputs.iter()).any(|(_, target)| target == "cal" || private_source(target))
 }
 
+/// The source ids whose kept data must be dropped when a scene's sources go from
+/// `old` to `new` (secrets are not dropped: see [`crate::secrets`]): what is kept
+/// under an id belongs to one script talking to one set of addresses. An id is listed if it is gone, if it is new,
+/// if it names another script, or if the hosts of its `site` settings changed (or
+/// its manifest can no longer be read). Otherwise one source's private data would
+/// follow the id to another script that can use the network.
+pub fn sources_to_reset(old: &[SourceSpec], new: &[SourceSpec], manifests: Manifests) -> Vec<String> {
+    let hosts = |s: &SourceSpec| -> Option<Vec<String>> {
+        let manifest = Manifest::parse(&manifests(&s.script)?).ok()?;
+        Some(manifest.site_hosts(&manifest.resolve(&s.settings)))
+    };
+    let unchanged = |a: &SourceSpec, b: &SourceSpec| {
+        a.script == b.script && matches!((hosts(a), hosts(b)), (Some(x), Some(y)) if x == y)
+    };
+    let mut out: Vec<String> =
+        old.iter().filter(|a| !new.iter().any(|b| a.id == b.id && unchanged(a, b))).map(|a| a.id.clone()).collect();
+    out.extend(new.iter().filter(|b| !old.iter().any(|a| a.id == b.id)).map(|b| b.id.clone()));
+    out
+}
+
 /// The hosts the sources' `site` settings would contact that are not in
 /// `approved` and not among the manifest's own `hosts` (those are part of the
 /// source itself), as (source id, host), each host once. Sources whose manifest
@@ -454,6 +474,72 @@ fn slots_for<'a>(p: &Placed, slots: &'a Value, data: &Value) -> std::borrow::Cow
     std::borrow::Cow::Owned(merged)
 }
 
+/// `require(name)` in a scene: `(script, name)`, as what a script may load depends
+/// on which script asks.
+pub type SceneLibraries<'a> = &'a dyn Fn(&str, &str) -> Option<String>;
+
+/// The built-in page widget: a QR code to the page app, added to the scene when server
+/// mode is turned on (docs/app-contract.md, "Server mode").
+pub const PAGE_WIDGET: &str = "../widgets/page.lua";
+
+/// The `page` slot the page widget reads: `{on, title?, host?, path?, url?}`. `title` and
+/// `path` are there with a page app in the scene, `host` and `url` once the device also
+/// has an address (`host` is "192.0.2.7", or with a port).
+pub fn page_slot(sources: &[SourceSpec], manifests: Manifests, on: bool, host: &str) -> Value {
+    let mut slot = Value::map();
+    slot.set("on", on);
+    if !host.is_empty() {
+        slot.set("host", host);
+    }
+    let app = sources.iter().find_map(|s| {
+        let manifest = manifest_of(manifests, &s.script, &s.id).ok()?;
+        manifest.pages.then(|| (s.id.as_str(), manifest.title.unwrap_or_else(|| s.id.clone())))
+    });
+    if let Some((id, title)) = app {
+        let path = format!("/apps/{id}/");
+        if !host.is_empty() {
+            slot.set("url", format!("http://{host}{path}"));
+        }
+        slot.set("title", title).set("path", path);
+    }
+    slot
+}
+
+/// The scene with the page widget in a free cell, the one nearest the bottom right;
+/// `None` if nothing is to be added: no page app, the widget is there already, no cell is
+/// free, or the scene would no longer fit in storage.
+pub fn add_page_widget(sources: &[SourceSpec], placed: &[Placed], manifests: Manifests) -> Option<Vec<Placed>> {
+    let serves = |s: &SourceSpec| manifest_of(manifests, &s.script, &s.id).is_ok_and(|m| m.pages);
+    if !sources.iter().any(serves) || placed.iter().any(|p| p.script == PAGE_WIDGET) {
+        return None;
+    }
+    let free = |column: usize, row: usize| {
+        !placed
+            .iter()
+            .any(|p| (p.at.0..p.at.0 + p.size.0).contains(&column) && (p.at.1..p.at.1 + p.size.1).contains(&row))
+    };
+    let at = (0..GRID * GRID).rev().map(|i| (i % GRID, i / GRID)).find(|&(column, row)| free(column, row))?;
+    let mut out = placed.to_vec();
+    out.push(Placed { script: PAGE_WIDGET.into(), at, size: (1, 1), settings: Value::map(), inputs: Vec::new() });
+    (format_scene(sources, &out).len() <= MAX_SCENE_BYTES).then_some(out)
+}
+
+/// With server mode on (`slot("page").on`) and no page widget on the screen, draws a small
+/// mark in the bottom right corner, so it always shows that the device takes input.
+/// [`draw`] does this; a host drawing a full-screen layout calls it with `placed` empty.
+pub fn mark_serving(frame: &mut [u8], placed: &[Placed], slots: &Value) {
+    let on = matches!(slots.get("page").and_then(|page| page.get("on")), Some(Value::Bool(true)));
+    if !on || placed.iter().any(|p| p.script == PAGE_WIDGET) {
+        return;
+    }
+    // A square with a square in it, on a white rim so it shows on black too.
+    let mut canvas = Canvas::new(frame);
+    canvas.fill_rect(784, 464, 16, 16, White);
+    canvas.fill_rect(786, 466, 12, 12, Black);
+    canvas.fill_rect(788, 468, 8, 8, White);
+    canvas.fill_rect(790, 470, 4, 4, Black);
+}
+
 /// Draws the widgets into `frame`, each run in its own box with WIDTH and
 /// HEIGHT set to it. `source` gives a widget's Lua by its script path. A widget
 /// that fails, or whose source is missing, shows its error in its own box; the
@@ -472,7 +558,7 @@ pub fn draw(
     limits: Limits,
     source: &dyn Fn(&str) -> Option<String>,
     manifests: Manifests,
-    libraries: Option<Libraries>,
+    libraries: Option<SceneLibraries>,
 ) -> Outcome {
     assert_eq!(frame.len(), FRAME_BYTES);
     frame.fill(0xFF);
@@ -492,7 +578,8 @@ pub fn draw(
                     _ => Value::map(),
                 };
                 let own_slots = slots_for(p, slots, data);
-                run_widget(&lua, &name, &mut own, &own_slots, &settings, context, limits, libraries)
+                let find = |library: &str| libraries.and_then(|find| find(&p.script, library));
+                run_widget(&lua, &name, &mut own, &own_slots, &settings, context, limits, Some(&find))
             }
             None => Outcome {
                 error: if package.is_some() { "package not on this device" } else { "no such widget" }.into(),
@@ -524,6 +611,7 @@ pub fn draw(
             frame[to..to + box_w / 8].copy_from_slice(&own[from..from + box_w / 8]);
         }
     }
+    mark_serving(frame, placed, slots);
     total
 }
 
@@ -975,6 +1063,49 @@ mod tests {
     }
 
     #[test]
+    fn server_mode_shows_a_page_widget_or_a_mark() {
+        let manifests = |script: &str| match script {
+            "app.lua" => Some(r#"{"pages":true,"fetch":false,"title":"Shed"}"#.to_string()),
+            "push.lua" => Some(r#"{"push":true,"fetch":false}"#.to_string()),
+            _ => None,
+        };
+        let source =
+            |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+        let app = [source("push", "push.lua"), source("list", "app.lua")];
+        assert_eq!(
+            to_json(&page_slot(&app, &manifests, true, "192.0.2.7")),
+            r#"{"on":true,"host":"192.0.2.7","url":"http://192.0.2.7/apps/list/","title":"Shed","path":"/apps/list/"}"#
+        );
+        assert_eq!(to_json(&page_slot(&app, &manifests, false, "")), r#"{"on":false,"title":"Shed","path":"/apps/list/"}"#);
+        assert_eq!(to_json(&page_slot(&app[..1], &manifests, true, "")), r#"{"on":true}"#);
+
+        let widget = |at: (usize, usize), size: (usize, usize)| Placed {
+            script: "w.lua".into(),
+            at,
+            size,
+            settings: Value::map(),
+            inputs: Vec::new(),
+        };
+        let some = [widget((0, 0), (4, 3)), widget((3, 3), (1, 1))];
+        let added = add_page_widget(&app, &some, &manifests).unwrap();
+        assert_eq!((added.len(), added[2].script.as_str(), added[2].at, added[2].size), (3, PAGE_WIDGET, (2, 3), (1, 1)));
+        assert!(add_page_widget(&app, &added, &manifests).is_none(), "once");
+        assert!(add_page_widget(&app, &[widget((0, 0), (4, 4))], &manifests).is_none(), "no room");
+        assert!(add_page_widget(&app[..1], &some, &manifests).is_none(), "no page app");
+
+        let marked = |placed: &[Placed], on: bool| {
+            let mut slots = Value::map();
+            slots.set("page", page_slot(&app, &manifests, on, ""));
+            let mut frame = vec![0xFF; FRAME_BYTES];
+            mark_serving(&mut frame, placed, &slots);
+            frame.iter().any(|&b| b != 0xFF)
+        };
+        assert!(marked(&some, true) && marked(&[], true));
+        assert!(!marked(&some, false), "off");
+        assert!(!marked(&added, true), "the widget shows it");
+    }
+
+    #[test]
     fn a_device_serves_one_page_app() {
         let manifests = |script: &str| match script {
             "pages-a.lua" | "pages-b.lua" => Some(r#"{"pages":true,"fetch":false}"#.to_string()),
@@ -1013,5 +1144,45 @@ mod tests {
         assert!(reads_private(&[], &[widget("cal")], &manifests), "the calendar is private");
         assert!(!reads_private(&[], &[widget("weather")], &manifests));
         assert!(!reads_private(&sources, &[widget("nope")], &manifests), "an unknown link reads nothing");
+    }
+
+    #[test]
+    fn what_is_kept_for_a_source_does_not_follow_its_id_elsewhere() {
+        let manifests = |script: &str| match script {
+            "../sources/home.lua" => Some(
+                r#"{"provides":"r/1","settings":[
+                {"key":"url","label":"Address","type":"site","default":""},
+                {"key":"token","label":"Token","type":"secret_text"},
+                {"key":"name","label":"Name","type":"text","default":""}]}"#
+                    .to_string(),
+            ),
+            "../sources/other.lua" => Some(r#"{"provides":"r/1"}"#.to_string()),
+            _ => None,
+        };
+        let source = |id: &str, script: &str, settings: &str| SourceSpec {
+            id: id.into(),
+            script: script.into(),
+            settings: from_json(settings).unwrap(),
+        };
+        let home = |settings: &str| source("home", "../sources/home.lua", settings);
+        let a = home(r#"{"url":"https://a.example.com/x","name":"one"}"#);
+        let reset = |old: &[SourceSpec], new: &[SourceSpec]| sources_to_reset(old, new, &manifests);
+        let old = std::slice::from_ref(&a);
+        assert!(reset(old, old).is_empty(), "saving the same scene again keeps everything");
+        // Another path on the same server, or another setting: the same place gets the token.
+        assert!(reset(old, &[home(r#"{"url":"https://a.example.com/y","name":"two"}"#)]).is_empty());
+        for (new, why) in [
+            (home(r#"{"url":"https://b.example.com/x"}"#), "another server"),
+            (home("{}"), "the address removed"),
+            (source("home", "../sources/other.lua", "{}"), "another script"),
+            (source("home", "package:home/source", "{}"), "a package with the same id"),
+        ] {
+            assert_eq!(reset(old, std::slice::from_ref(&new)), ["home"], "{why}");
+        }
+        assert_eq!(reset(old, &[]), ["home"], "gone");
+        assert_eq!(reset(&[], old), ["home"], "new: nothing left over is taken up");
+        // A script whose manifest cannot be read any more (its package removed).
+        let gone = source("p", "package:p/source", "{}");
+        assert_eq!(reset(std::slice::from_ref(&gone), std::slice::from_ref(&gone)), ["p"]);
     }
 }

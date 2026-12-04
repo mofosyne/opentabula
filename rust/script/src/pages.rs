@@ -8,6 +8,7 @@
 //! - `html`: the body of a page (the host adds the head, a bar naming the app, a little
 //!   style), up to 64 KB;
 //! - `json`: any value, sent as JSON;
+//! - `ics`: an iCalendar text, sent as `text/calendar` (for a feed such as `/feed.ics`);
 //! - `redirect`: a path inside the app, such as `"/"`; the browser is sent there (303).
 //!
 //! and optionally `status` (200, 400, 403, 404, 405, 409, 422, 429 or 500; 303 comes with
@@ -213,9 +214,10 @@ pub fn request_value(
 pub fn reply(id: &str, title: &str, answer: &str) -> Result<Reply, String> {
     let value = from_json(answer).ok_or("the answer is not a table")?;
     let Value::Map(_) = value else { return Err("the answer is not a table".into()) };
-    let present: Vec<&str> = ["html", "json", "redirect"].into_iter().filter(|k| value.get(k).is_some()).collect();
+    let present: Vec<&str> =
+        ["html", "json", "ics", "redirect"].into_iter().filter(|k| value.get(k).is_some()).collect();
     if present.len() != 1 {
-        return Err("an answer has exactly one of html, json and redirect".into());
+        return Err("an answer has exactly one of html, json, ics and redirect".into());
     }
     let status = match value.get("status") {
         None => None,
@@ -233,6 +235,21 @@ pub fn reply(id: &str, title: &str, answer: &str) -> Result<Reply, String> {
                 content_type: "text/html; charset=utf-8",
                 location: None,
                 body: page(title, html).into_bytes(),
+            })
+        }
+        "ics" => {
+            let ics = value.get("ics").and_then(Value::as_str).ok_or("ics is text")?;
+            if ics.len() > ANSWER_LIMIT {
+                return Err(format!("the calendar is over {} KB", ANSWER_LIMIT / 1024));
+            }
+            if !ics.starts_with("BEGIN:VCALENDAR") {
+                return Err("ics is a calendar: it starts with BEGIN:VCALENDAR".into());
+            }
+            Ok(Reply {
+                status: status.unwrap_or(200),
+                content_type: "text/calendar; charset=utf-8",
+                location: None,
+                body: ics.as_bytes().to_vec(),
             })
         }
         "json" => {
@@ -382,6 +399,67 @@ pub struct Served {
     pub log: String,
 }
 
+/// A data set as others may read it: without its private values (names starting with `_`).
+pub fn public(data: &Value) -> Value {
+    match data {
+        Value::Map(entries) => Value::Map(entries.iter().filter(|(k, _)| !k.starts_with('_')).cloned().collect()),
+        _ => Value::map(),
+    }
+}
+
+/// The name of an export's format, in its `opentabula_export` value.
+const EXPORT_VERSION: i64 = 1;
+
+/// The backup of a device's own data: each source that serves pages or takes pushes, as
+/// `(id, kind, data)`, private values included.
+pub fn export(sources: &[(&str, &str, &Value)]) -> String {
+    let list = sources
+        .iter()
+        .map(|(id, kind, data)| {
+            let mut item = Value::map();
+            item.set("id", *id).set("kind", *kind).set("data", (*data).clone());
+            item
+        })
+        .collect::<Vec<_>>();
+    let mut out = Value::map();
+    out.set("opentabula_export", EXPORT_VERSION).set("sources", Value::from(list));
+    to_json(&out)
+}
+
+/// Reads an [`export`] for a device whose own sources are `here`, as `(id, kind)`: the new
+/// data set of each source the file fills. An entry goes to the source of the same id and
+/// kind, else to the only source of that kind. All of it is taken or none of it.
+pub fn import(text: &str, here: &[(&str, &str)]) -> Result<Vec<(String, Value)>, String> {
+    let value = from_json(text).ok_or("not JSON")?;
+    if !matches!(value.get("opentabula_export"), Some(Value::Int(EXPORT_VERSION))) {
+        return Err("not an OpenTabula export".into());
+    }
+    let Some(Value::List(items)) = value.get("sources") else { return Err("the export lists no sources".into()) };
+    let mut out: Vec<(String, Value)> = Vec::new();
+    for item in items {
+        let part = |key: &str| item.get(key).and_then(Value::as_str).ok_or("an entry is missing its id or kind");
+        let (id, kind) = (part("id")?, part("kind")?);
+        let of_kind: Vec<&str> = here.iter().filter(|(_, k)| *k == kind).map(|(i, _)| *i).collect();
+        let target = match of_kind.iter().find(|i| **i == id) {
+            Some(same) => *same,
+            None if of_kind.len() == 1 => of_kind[0],
+            None => return Err(format!("no source here to take {id} ({kind})")),
+        };
+        let Some(data @ Value::Map(_)) = item.get("data") else { return Err(format!("{id}: no data")) };
+        if to_json(data).len() > crate::fetch::MAX_DATA_BYTES {
+            return Err(format!("{id}: the data is too large"));
+        }
+        if out.iter().any(|(t, _)| t == target) {
+            return Err(format!("two entries for {target}"));
+        }
+        out.push((target.to_string(), data.clone()));
+    }
+    if out.is_empty() {
+        return Err("the export is empty".into());
+    }
+    Ok(out)
+}
+
 /// Answers a request to a page app: checks the request, runs `handle(req, ctx)`, checks its
 /// answer and wraps it. Any failure is an error page and leaves the data alone.
 #[allow(clippy::too_many_arguments)]
@@ -401,6 +479,12 @@ pub fn serve(
         data: None,
         log,
     };
+    // The read-only local feed is the host's: the same for every app, and no script runs.
+    if method == "GET" && below == "/feed.json" {
+        let json = to_json(&public(data));
+        let reply = Reply { status: 200, content_type: "application/json", location: None, body: json.into_bytes() };
+        return Served { reply, data: None, log: String::new() };
+    }
     let req = match request_value(app.id, method, below, query, content_type, body) {
         Ok(req) => req,
         Err(e) => {
@@ -685,5 +769,36 @@ mod tests {
         assert_eq!(serve_with(script, &none, "GET", "/..", b"").reply.status, 400);
         let big = vec![b'x'; BODY_LIMIT + 1];
         assert_eq!(serve_with(script, &none, "POST", "/", &big).reply.status, 413);
+    }
+
+    #[test]
+    fn exports_and_imports_a_devices_own_data() {
+        let data = from_json(r#"{"note":"hi","_who":"Sam"}"#).unwrap();
+        assert_eq!(to_json(&public(&data)), r#"{"note":"hi"}"#, "feeds leave private values out");
+        let file = export(&[("room", "bookings/1", &data)]);
+        let same = import(&file, &[("room", "bookings/1")]).unwrap();
+        assert_eq!(same, [("room".to_string(), data.clone())], "a backup keeps them");
+        let other = import(&file, &[("door", "bookings/1"), ("n", "note/1")]).unwrap();
+        assert_eq!(other[0].0, "door", "the only source of that kind");
+        for (text, here) in [
+            (file.as_str(), vec![("n", "note/1")]),
+            (file.as_str(), vec![("a", "bookings/1"), ("b", "bookings/1")]),
+            ("{}", vec![("room", "bookings/1")]),
+            ("nonsense", vec![]),
+            (r#"{"opentabula_export":1,"sources":[]}"#, vec![]),
+            (
+                r#"{"opentabula_export":1,"sources":[{"id":"room","kind":"bookings/1","data":5}]}"#,
+                vec![("room", "bookings/1")],
+            ),
+        ] {
+            assert!(import(text, &here).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn answers_a_calendar() {
+        let ok = reply("room", "Room", r#"{"ics":"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"}"#).unwrap();
+        assert_eq!(ok.content_type, "text/calendar; charset=utf-8");
+        assert!(reply("room", "Room", r#"{"ics":"<script>"}"#).is_err());
     }
 }

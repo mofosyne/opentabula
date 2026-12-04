@@ -43,6 +43,73 @@ pub fn stays_on(on: bool, on_mains: bool) -> bool {
 /// The reason to show when `stays_on` turned it off.
 pub const TURNED_OFF_ON_BATTERY: &str = "Server mode turned off: the device is on battery.";
 
+/// How many low readings in a row, over at least [`LOW_SECONDS`], mean the device is on
+/// battery: one dip while the radio or the panel is busy does not.
+pub const LOW_READINGS: u32 = 3;
+pub const LOW_SECONDS: u64 = 90;
+
+/// Mains or battery, judged from voltage readings. The host says whether each reading was
+/// high enough for mains; the first one decides, and after that mains is given up only
+/// when low readings persist. One high reading restores it.
+#[derive(Debug, Default)]
+pub struct PowerWatch {
+    mains: bool,
+    low: Option<(u64, u32)>,
+}
+
+impl PowerWatch {
+    /// Takes a reading made at `now` (seconds on a steady clock); returns whether the
+    /// device counts as being on mains.
+    pub fn observe(&mut self, high: bool, now: u64) -> bool {
+        if high {
+            *self = PowerWatch { mains: true, low: None };
+        } else if self.mains {
+            let (since, count) = self.low.map_or((now, 1), |(since, count)| (since, count.saturating_add(1)));
+            self.low = Some((since, count));
+            self.mains = count < LOW_READINGS || now.saturating_sub(since) < LOW_SECONDS;
+        }
+        self.mains
+    }
+}
+
+/// How many bytes of flash writing requests may use at once, and how fast that comes back.
+/// With the 1 MB data partition this keeps even a flood of requests to about 24 erases of
+/// a block a day (assuming the store spreads wear evenly; not measured).
+pub const WRITE_BURST: u64 = 1024 * 1024;
+pub const WRITE_PER_HOUR: u64 = 1024 * 1024;
+/// What the smallest write counts as: a flash block.
+pub const WRITE_BLOCK: u64 = 4096;
+
+/// A budget for the flash writes that requests cause, so someone on the network cannot
+/// wear the store out. Shared by all sources; full after a restart.
+#[derive(Debug)]
+pub struct WriteBudget {
+    left: u64,
+    at: u64,
+}
+
+impl Default for WriteBudget {
+    fn default() -> Self {
+        WriteBudget { left: WRITE_BURST, at: 0 }
+    }
+}
+
+impl WriteBudget {
+    /// Takes a write of `bytes` at `now` (seconds on a steady clock), or says how many
+    /// seconds to wait for it.
+    pub fn take(&mut self, bytes: usize, now: u64) -> Result<(), u64> {
+        let back = now.saturating_sub(self.at).saturating_mul(WRITE_PER_HOUR) / 3600;
+        self.left = self.left.saturating_add(back).min(WRITE_BURST);
+        self.at = self.at.max(now);
+        let cost = (bytes as u64).clamp(WRITE_BLOCK, WRITE_BURST);
+        if cost > self.left {
+            return Err(((cost - self.left) * 3600).div_ceil(WRITE_PER_HOUR));
+        }
+        self.left -= cost;
+        Ok(())
+    }
+}
+
 /// Whether the device may deep sleep: not while serving.
 pub fn may_sleep(on: bool) -> bool {
     !on
@@ -66,6 +133,43 @@ mod tests {
         assert_eq!(may_ask_to_turn_on(false, true), Ok(()));
         assert!(may_ask_to_turn_on(false, false).unwrap_err().message.contains("mains"));
         assert_eq!(may_ask_to_turn_on(true, true).unwrap_err().status, 409);
+    }
+
+    #[test]
+    fn a_dip_is_not_a_battery() {
+        let mut watch = PowerWatch::default();
+        assert!(!watch.observe(false, 0), "unknown until a good reading");
+        assert!(watch.observe(true, 10));
+        assert!(watch.observe(false, 20), "one low reading");
+        assert!(watch.observe(false, 21) && watch.observe(false, 22), "many, but close together");
+        assert!(watch.observe(true, 30) && watch.observe(false, 200), "a good one starts over");
+        assert!(watch.observe(false, 230));
+        assert!(!watch.observe(false, 290), "three over ninety seconds");
+        assert!(!watch.observe(false, 300) && watch.observe(true, 330));
+        let mut slow = PowerWatch::default();
+        slow.observe(true, 0);
+        assert!(slow.observe(false, 0) && slow.observe(false, 3600), "two are not enough however far apart");
+    }
+
+    #[test]
+    fn requests_can_only_write_so_much() {
+        let mut budget = WriteBudget::default();
+        let small = (WRITE_BURST / WRITE_BLOCK) as usize;
+        for i in 0..small {
+            assert_eq!(budget.take(200, 0), Ok(()), "write {i} of a burst");
+        }
+        let wait = budget.take(200, 0).unwrap_err();
+        assert!((1..=15).contains(&wait), "{wait}");
+        assert_eq!(budget.take(200, wait), Ok(()), "and then one more");
+        assert!(budget.take(200, wait).is_err());
+        // A large data set waits longer; a long rest fills the budget, no further.
+        assert!(budget.take(256 * 1024, wait + 60).unwrap_err() > 600);
+        for _ in 0..4 {
+            assert_eq!(budget.take(256 * 1024, 1_000_000), Ok(()));
+        }
+        assert!(budget.take(256 * 1024, 1_000_000).is_err());
+        // Nothing is ever too large to write at all.
+        assert_eq!(WriteBudget::default().take(10 * WRITE_BURST as usize, 0), Ok(()));
     }
 
     #[test]

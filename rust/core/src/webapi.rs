@@ -21,8 +21,11 @@ pub enum Endpoint {
     Wifi,
     Calendar,
     Secret,
+    Secrets,
     Password,
     Name,
+    Export,
+    Import,
 }
 
 pub struct Route {
@@ -33,7 +36,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 20] = [
+pub const ROUTES: [Route; 23] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -75,6 +78,13 @@ pub const ROUTES: [Route; 20] = [
         path: "/devices.json",
         content_type: "application/json",
         doc: "Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard.",
+    },
+    Route {
+        endpoint: Endpoint::Export,
+        post: false,
+        path: "/export.json",
+        content_type: "application/json",
+        doc: "Backup of the device's own data: each source on the screen that serves pages or takes pushes, private values included. Needs the code or password in `X-Code`.",
     },
     Route {
         endpoint: Endpoint::Packages,
@@ -130,7 +140,14 @@ pub const ROUTES: [Route; 20] = [
         post: true,
         path: "/settings/secret",
         content_type: "text/plain; charset=utf-8",
-        doc: "Fields `id` (a source of the scene), `key` (one of its `secret_site` or `secret_text` settings) and `url` (an `https://` or `webcal://` address, or a token for a `secret_text`), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The value is never returned and is not in the scene.",
+        doc: "Fields `id` (a source of the scene), `key` (one of its `secret_site` or `secret_text` settings) and `url` (an `https://` or `webcal://` address, an `http://` one on the local network, or a token for a `secret_text`), accepted only over the device's own access point; or `remove=1`, accepted from anywhere; or `relink=1`, which asks on the device to give a saved, disconnected secret to the source as it is now (top button held, or the password with `X-Approve: 1`). The value is never returned and is not in the scene.",
+    },
+    Route {
+        endpoint: Endpoint::Secrets,
+        post: false,
+        path: "/secrets.json",
+        content_type: "application/json",
+        doc: "For the secret form, never any value: `{settings: [{id, key, label, token, set, reuse}], saved: [{id, key, entered_for}]}`. `settings` are the secret settings of the scene's sources; `reuse` says what a saved secret that could be reused was entered for. `saved` are those no source gets at present. Needs the code or password in `X-Code`.",
     },
     Route {
         endpoint: Endpoint::Password,
@@ -161,11 +178,18 @@ pub const ROUTES: [Route; 20] = [
         doc: "Body: a scene as JSON, widgets from `/widgets.json` only. Saves it and shows it. `{\"widgets\": []}` goes back to the full-screen layout.",
     },
     Route {
+        endpoint: Endpoint::Import,
+        post: true,
+        path: "/settings/import",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Body: a file from `/export.json` (JSON). Replaces the data of the matching sources: the same id and kind, else the only source of that kind. All or nothing.",
+    },
+    Route {
         endpoint: Endpoint::Package,
         post: true,
         path: "/settings/package",
         content_type: "text/plain; charset=utf-8",
-        doc: "Fields `action` (`add`, `update` or `remove`), `url` (https, for add) and `id` (for update and remove). The device downloads the package and shows what it asks for; it runs only after the owner holds the top button on the device.",
+        doc: "Fields `action` (`add`, `update`, `remove`, `unload` or `load`), `url` (https, for add) and `id` (for the others). Unload deletes the file and keeps the approval and saved data; load downloads it again and takes only the approved file. The device downloads the package and shows what it asks for; it runs only after the owner holds the top button on the device.",
     },
     Route {
         endpoint: Endpoint::ServerMode,

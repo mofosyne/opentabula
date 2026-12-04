@@ -24,6 +24,7 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 | [widgets/sticky.lua](widgets/sticky.lua) | A short note left from a phone, in the largest type that fits. Needs the sticky source (see [Page apps](#page-apps)) | none |
 | [widgets/readings.lua](widgets/readings.lua) | Named values (a temperature, a door) as rows, from the Home Assistant source (`preview/home.json`) | `title` |
 | [widgets/room.lua](widgets/room.lua) | Whether a room is free now, what is next today and a sticky note. Needs a bookings source (see [Page apps](#page-apps)) | `title` |
+| [widgets/page.lua](widgets/page.lua) | A QR code to the page app, with its name and address. The device adds it when server mode is turned on (see [Page apps](#page-apps)) | none |
 | [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | `rain` |
 
 ## Manifests and settings
@@ -98,11 +99,15 @@ file) that must be refused; `preview/news.json` shows a feed in two widgets. The
 also reads JSON Feed (`tests/fixtures/feeds/jsonfeed.json`). `sources/ntfy.lua` shows the latest
 messages of an ntfy topic as feed items (`preview/ntfy.json`).
 
+`sources/room-feed.lua` reads another device's bookings (`ADDRESS/feed.json`, with its server mode
+on) into the same kind, `bookings/1`, so the `room` widget draws it on an overview display.
+
 `sources/homeassistant.lua` reads up to four entities of a Home Assistant (REST, `Authorization: Bearer`).
 Its access token is a `secret_text` setting, kept like a secret address: entered over the device's own
-access point or USB, never in the scene, and sent only by this source's fetch run. The address has to be
-`https://` with no port, so a Home Assistant at `http://homeassistant.local:8123` is out of reach; Home
-Assistant Cloud or your own reverse proxy with a certificate works. The test fakes a server that wants the
+access point or USB (or with the admin password), never in the scene, and sent only by this source's
+fetch run. On your local network the address may be plain `http://` with a port, such as
+`http://homeassistant.local:8123`; the token then travels unencrypted. From outside it has to be
+`https://` with no port (Home Assistant Cloud, or your own reverse proxy with a certificate). The test fakes a server that wants the
 token (`opentabula-emu fetch --bearer URL=TOKEN`). Written and tested without a real Home Assistant: the
 REST shape is from its documentation, not tried against one.
 
@@ -188,7 +193,10 @@ A source can also take pushes from your own system: `"push": true` in its manife
 `POST /data/ID` with the key in `X-Key` (see `sources/stock-push.lua`, `preview/push.json`;
 `serve --push-key KEY`).
 
-This is checked on the PC only. The device does not serve `/apps/` or `/data/` yet.
+On the device, `/apps/` and `/data/` answer only in server mode. Turning it on puts the `page`
+widget (a QR code for phones) in a free cell of a scene with a page app; if there is none, or it is
+removed, a small mark in the bottom right corner shows that the device takes input. The widget
+reads `slot("page")`, which the device and `serve` fill.
 
 ## Weather data
 

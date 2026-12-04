@@ -15,7 +15,7 @@ use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
 use opentabula_core::encoding::base64;
 use opentabula_core::json::from_json;
-use opentabula_core::settings::{accept_change, allow_reading, check_code, Change, Form, Reply};
+use opentabula_core::settings::{accept_change, allow_reading, approved_reply, check_code, Change, Form, Reply};
 use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 
 use crate::{apps, render_main, Secrets, Shared};
@@ -77,6 +77,7 @@ fn parse_form(body: &str) -> Form {
             "password" => form.password = value,
             "url" => form.url = value,
             "key" => form.key = value,
+            "relink" => form.relink = value,
             "remove" => form.remove = value,
             "name" => form.name = value,
             "action" => form.action = value,
@@ -88,6 +89,10 @@ fn parse_form(body: &str) -> Form {
 }
 
 fn read_body(request: &mut Request<&mut EspHttpConnection>) -> Result<Option<String>, Error> {
+    read_up_to(request, BODY_LIMIT)
+}
+
+fn read_up_to(request: &mut Request<&mut EspHttpConnection>, limit: usize) -> Result<Option<String>, Error> {
     let mut body = Vec::new();
     let mut chunk = [0u8; 512];
     loop {
@@ -95,7 +100,7 @@ fn read_body(request: &mut Request<&mut EspHttpConnection>) -> Result<Option<Str
         if n == 0 {
             break;
         }
-        if body.len() + n > BODY_LIMIT {
+        if body.len() + n > limit {
             return Ok(None);
         }
         body.extend_from_slice(&chunk[..n]);
@@ -138,8 +143,10 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, a
     let answer = accept_change(endpoint, &mut s.access, code, form, own_link);
     let reply = match answer {
         Ok((change, mut reply)) => {
+            let approved = approve && s.access.used_password();
+            let approved_message = approved_reply(&change).filter(|_| approved);
             s.pending = Some(change);
-            s.pending_approved = approve && s.access.used_password();
+            s.pending_approved = approved;
             s.ap_used_at = Instant::now();
             if own_link {
                 // There is no internet here to talk about.
@@ -152,6 +159,9 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, a
                     _ if form.remove.is_empty() => "Saved. The calendar loads after the access point is closed.",
                     _ => reply.message,
                 };
+            }
+            if let Some(message) = approved_message {
+                reply.message = message;
             }
             reply
         }
@@ -353,6 +363,39 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         Endpoint::Api => {
             let doc = api_document(&opentabula_script::api_markdown());
             reply(request, 200, route.content_type, doc.as_bytes())
+        }
+        Endpoint::Secrets => {
+            let mut s = shared.lock().unwrap();
+            if let Err(refusal) = check_code(&mut s.access, &code) {
+                drop(s);
+                return refuse(request, refusal);
+            }
+            let json = to_json(&s.secrets_info);
+            drop(s);
+            reply(request, 200, route.content_type, json.as_bytes())
+        }
+        Endpoint::Export => {
+            if let Err(refusal) = check_code(&mut shared.lock().unwrap().access, &code) {
+                return refuse(request, refusal);
+            }
+            match crate::apps::export(shared) {
+                Some(json) => reply(request, 200, route.content_type, json.as_bytes()),
+                None => refuse(request, Reply { status: 404, message: "Nothing on the screen holds data of its own." }),
+            }
+        }
+        Endpoint::Import => {
+            // The code first: a large body is read only for someone who may import.
+            if let Err(refusal) = check_code(&mut shared.lock().unwrap().access, &code) {
+                return refuse(request, refusal);
+            }
+            // The export wraps a data set in a little more.
+            let Some(body) = read_up_to(&mut request, opentabula_script::fetch::MAX_DATA_BYTES + 4096)? else {
+                return refuse(request, Reply { status: 413, message: "Request too large." });
+            };
+            match crate::apps::import(shared, &body) {
+                Ok(done) => reply(request, 200, route.content_type, format!("{done}\n").as_bytes()),
+                Err(e) => reply(request, 400, route.content_type, format!("{e}\n").as_bytes()),
+            }
         }
         Endpoint::Packages => {
             let json = to_json(&shared.lock().unwrap().packages_info);

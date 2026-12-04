@@ -3,6 +3,9 @@
 -- It has no fetch: it runs only when a page is asked for. Its data set (kind
 -- bookings/1): bookings (a list of id, title, day, start, till: "YYYY-MM-DD", "HH:MM"),
 -- note (a sticky note), updated. _next (the next id) is private: widgets never see it.
+-- GET /feed.ics gives the bookings as a calendar (local times, no zone) to subscribe to;
+-- the host serves the data set as /feed.json, which sources/room-feed.lua reads on
+-- another device.
 -- Setting: max_minutes (bookings.json). Try it: opentabula-emu serve layouts/preview/room.json
 
 local html = require("html")
@@ -42,6 +45,32 @@ local function save(list)
   data.set("updated", time.format(time.now(), "%Y-%m-%d %H:%M"))
 end
 
+-- Text as iCalendar writes it.
+local function ics_text(text)
+  return (tostring(text):gsub("[\\;,]", "\\%0"):gsub("[\r\n]+", " "))
+end
+
+local function calendar(list)
+  local out = { "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//OpenTabula//Bookings//EN" }
+  for _, b in ipairs(list) do
+    local day = b.day:gsub("-", "")
+    local from, till = day .. "T" .. b.start:gsub(":", "") .. "00", day .. "T" .. b.till:gsub(":", "") .. "00"
+    for _, l in ipairs({
+      "BEGIN:VEVENT",
+      "UID:booking-" .. b.id .. "-" .. day .. "@opentabula",
+      "DTSTAMP:" .. from .. "Z", -- required; the device does not keep when it was booked
+      "DTSTART:" .. from,
+      "DTEND:" .. till,
+      "SUMMARY:" .. ics_text(b.title),
+      "END:VEVENT",
+    }) do
+      out[#out + 1] = l
+    end
+  end
+  out[#out + 1] = "END:VCALENDAR"
+  return table.concat(out, "\r\n") .. "\r\n"
+end
+
 local function page(req, ctx, today, problem)
   local list = data.get("bookings") or {}
   local out = { "<h1>Meeting room</h1>" }
@@ -65,6 +94,7 @@ local function page(req, ctx, today, problem)
   out[#out + 1] = html.post(req, "/note",
     html.field("note", "Shown on the display", { value = data.get("note"), maxlength = MAX_NOTE })
       .. "<p><button>Save note</button></p>")
+  out[#out + 1] = '<p class="muted"><a href="' .. html.esc(req.base) .. '/feed.ics">Calendar feed</a></p>'
   return { html = table.concat(out) }
 end
 
@@ -75,6 +105,9 @@ local function refuse(req, ctx, today, status, why)
 end
 
 function handle(req, ctx)
+  if req.path == "/feed.ics" and req.method == "GET" then
+    return { ics = calendar(data.get("bookings") or {}) }
+  end
   local today = time.today()
   if not today then
     return { status = 409, html = '<h1>Meeting room</h1><p class="error">The device clock is not set yet, so it cannot take bookings.</p>' }

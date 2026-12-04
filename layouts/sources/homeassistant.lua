@@ -7,9 +7,9 @@
 -- and never in the data set or in an error); entity1 to entity4, such as
 -- "sensor.living_room_temperature" or "binary_sensor.front_door" (four, as a fetch run makes at
 -- most four requests; empty ones are skipped).
--- The address must be https:// with no port (the host's rule for every source): Home Assistant
--- Cloud (Nabu Casa) or your own reverse proxy with a certificate. A plain http://homeassistant.local:8123
--- cannot be reached.
+-- The address is https:// (Home Assistant Cloud, or your own reverse proxy with a certificate)
+-- or, on your local network, plain http:// with a port, such as http://homeassistant.local:8123.
+-- Plain http is not encrypted: others on the network can read the token.
 -- Try it: opentabula-emu fetch layouts/sources/homeassistant.lua --time 2026-11-28T10:40
 --   --set url=https://ha.example.com --set entity1=sensor.living_room_temperature --secret token=abc123
 --   --bearer https://ha.example.com/api/states/sensor.living_room_temperature=abc123

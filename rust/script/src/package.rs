@@ -303,6 +303,32 @@ fn widget_part(value: &Value, files: &[(String, Vec<u8>)]) -> Result<Part, Strin
     Ok(Part { entry: entry.to_string(), lua, pages: None, requires, modules, manifest, manifest_text })
 }
 
+/// The Lua of the library a script of `package` gets for `require(name)`: a library
+/// package that it lists in `uses` (same major version), or that one of those lists in
+/// turn. Any other installed package is out of its reach. A name has `_` where the
+/// id has `-`.
+pub fn library_for<'a>(package: &Package, all: &'a [Package], name: &str) -> Option<&'a str> {
+    let wanted = name.replace('_', "-");
+    let mut todo: Vec<&str> = package.uses.iter().map(String::as_str).collect();
+    let mut seen: Vec<&str> = Vec::new();
+    while let Some(entry) = todo.pop() {
+        let (id, major) = entry.split_once('@').unwrap_or((entry, ""));
+        if seen.contains(&id) {
+            continue;
+        }
+        let found = all
+            .iter()
+            .find(|p| p.id == id && p.kind == PackageKind::Library && p.version.split('.').next() == Some(major));
+        let Some(found) = found else { continue };
+        if id == wanted {
+            return found.library.as_ref().map(|part| part.lua.as_str());
+        }
+        seen.push(id);
+        todo.extend(found.uses.iter().map(String::as_str));
+    }
+    None
+}
+
 impl Package {
     /// The libraries this package `uses` that `find` cannot supply, as `id@major`:
     /// `find(id)` gives the kind and version of an approved, loaded package of that
@@ -539,5 +565,32 @@ mod tests {
         let not_a_library = |_: &str| Some((PackageKind::Widget, "1.0.0".to_string()));
         assert_eq!(p.missing_libraries(&not_a_library), ["feed@1", "icons@2"]);
         assert!(parse(&build(MANIFEST)).unwrap().missing_libraries(&none).is_empty());
+    }
+
+    #[test]
+    fn require_reaches_only_what_uses_lists() {
+        let library = |id: &str, version: &str, uses: &str| {
+            let manifest = format!(
+                r#"{{"kind":"library","id":"{id}","name":"L","version":"{version}","uses":[{uses}],"entry":"lib.lua"}}"#
+            );
+            parse(&build(&manifest)).unwrap()
+        };
+        let all = [
+            library("line-charts", "1.0.0", r#""shapes@2""#),
+            library("shapes", "2.1.0", r#""line-charts@1""#), // a loop ends
+            library("secrets", "1.0.0", ""),
+        ];
+        let widget = |uses: &str| {
+            let manifest =
+                MANIFEST.replace(r#""version": "1.2.0","#, &format!(r#""version": "1.2.0", "uses": [{uses}],"#));
+            parse(&build(&manifest)).unwrap()
+        };
+        let p = widget(r#""line-charts@1""#);
+        assert!(library_for(&p, &all, "line_charts").is_some());
+        assert!(library_for(&p, &all, "shapes").is_some(), "what a used library uses");
+        assert!(library_for(&p, &all, "secrets").is_none(), "installed, but not listed");
+        assert!(library_for(&p, &all, "missing").is_none());
+        assert!(library_for(&widget(r#""line-charts@2""#), &all, "line_charts").is_none(), "another major version");
+        assert!(library_for(&widget(""), &all, "line_charts").is_none());
     }
 }

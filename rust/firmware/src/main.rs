@@ -41,6 +41,7 @@ use opentabula_core::servermode;
 use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, PackageChange};
 use opentabula_core::json::{from_json, to_json};
 use opentabula_core::slots::Value;
+use opentabula_core::text::wrap;
 use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
 use opentabula_core::schedule::{self, Job, Plan};
 use opentabula_script::fetch::{FetchEnv, MAX_BODY};
@@ -48,6 +49,7 @@ use opentabula_script::library::Library;
 use opentabula_script::manifest::Manifest;
 use opentabula_script::package::Package;
 use opentabula_script::scene::{self, Placed, SourceSpec};
+use opentabula_script::secrets;
 use opentabula_script::{run, run_fetch, Context, Limits, ZoneName};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
@@ -76,6 +78,8 @@ const APPROVAL_LAPSES: Duration = Duration::from_secs(10 * 60);
 /// being charged reads below it. Both fail safe: the first turns server mode off after a
 /// while, the second refuses it. A sure answer needs a USB power signal the board lacks.
 const MAINS_VOLTS: f32 = 4.10;
+/// How often the power is read while server mode is on.
+const POWER_EVERY: Duration = Duration::from_secs(30);
 
 /// What the web copy of the panel must hide.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -135,6 +139,7 @@ pub struct Shared {
     /// The packages on the device, as `/packages.json` lists them, and what the
     /// last change to them came to.
     pub packages_info: Value,
+    pub secrets_info: Value,
     pub package_note: String,
     /// Server mode: page apps under /apps/ and pushes at /data/ are answered. Needs mains power.
     pub server_mode: bool,
@@ -150,6 +155,8 @@ pub struct Shared {
     pub pending_approved: bool,
     /// A page app or a push changed a data set: the main loop redraws.
     pub redraw: bool,
+    /// What page apps and pushes may still write to flash.
+    pub write_budget: servermode::WriteBudget,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
     /// "in use by another device".
     pub name_state: String,
@@ -181,6 +188,7 @@ impl Shared {
         if let Some(calendar) = slots.get_mut("cal") {
             calendar.set("stale", self.calendar_stale);
         }
+        slots.set("page", scene::page_slot(&self.sources, &builtin::manifest, self.server_mode, &self.ip));
         slots
     }
 
@@ -250,10 +258,6 @@ fn without(map: &Value, key: &str) -> Value {
     }
 }
 
-fn is_empty_map(map: &Value) -> bool {
-    matches!(map, Value::Map(entries) if entries.is_empty())
-}
-
 /// Draws the layout script's picture of `slots`; on an error, a screen saying
 /// so. Returns the summary for the status page.
 pub fn render_main(frame: &mut [u8], slots: &Value, data: &Value, context: Context, placed: &[Placed]) -> String {
@@ -268,6 +272,7 @@ pub fn render_main(frame: &mut [u8], slots: &Value, data: &Value, context: Conte
     }
     let outcome = run(LAYOUT, "weather.lua", frame, slots, context, Limits::default());
     if outcome.ok {
+        scene::mark_serving(frame, &[], slots);
         return format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory);
     }
     // Never leave a blank or half-drawn screen.
@@ -275,6 +280,7 @@ pub fn render_main(frame: &mut [u8], slots: &Value, data: &Value, context: Conte
     canvas.clear(White);
     canvas.text(find_font("bold32").unwrap(), 24, 24, "Script error", Black, Align::Left, 0);
     canvas.text(find_font("sans18").unwrap(), 24, 90, &outcome.error, Black, Align::Left, 752);
+    scene::mark_serving(frame, &[], slots);
     format!("error: {}", outcome.error)
 }
 
@@ -286,7 +292,7 @@ pub fn draw_scene(
     data: &Value,
     context: Context,
 ) -> opentabula_script::Outcome {
-    let library = |name: &str| builtin::library(name);
+    let library = |script: &str, name: &str| builtin::library(script, name);
     scene::draw(placed, frame, slots, data, context, Limits::default(), &builtin::widget, &builtin::manifest, Some(&library))
 }
 
@@ -330,9 +336,19 @@ enum Question {
         hosts: Vec<(String, String)>,
     },
     /// Keep a package file and let it run.
-    Package { library: Library, package: Box<Package>, bytes: Vec<u8>, host: String, update: bool },
+    Package {
+        library: Library,
+        package: Box<Package>,
+        bytes: Vec<u8>,
+        host: String,
+        update: bool,
+        /// For an update: the saved secrets the new version will get ("home token").
+        keeps: Vec<String>,
+    },
     /// Turn on server mode: the device then answers anyone on the network.
     ServerMode,
+    /// Give a saved secret to a source that is not what it was entered for.
+    Relink { source: String, key: String, from: String, to: String },
 }
 
 struct Approval {
@@ -380,6 +396,37 @@ struct AccessPoint {
     message: String,
 }
 
+/// Where fetch runs keep their data: flash, merged with what page apps and pushes kept
+/// while the run was under way, and in memory at the same time, so neither undoes the other.
+struct FetchStore(Arc<Mutex<Shared>>);
+
+impl schedule::DataStore for FetchStore {
+    fn load(&self, key: &str) -> Option<(Value, i64)> {
+        keep::load(key)
+    }
+
+    fn save(&mut self, key: &str, value: &Value, at: i64) -> Result<bool, String> {
+        schedule::DataStore::save(&mut keep::Store, key, value, at)
+    }
+
+    fn remove(&mut self, key: &str) {
+        keep::remove(key)
+    }
+
+    fn commit(&mut self, key: &str, base: &Value, new: &Value, at: i64) -> Result<schedule::Commit, String> {
+        let _data = keep::lock_data();
+        let done = schedule::commit(self, key, base, new, at)?;
+        if let (schedule::Commit::Kept(_), Some((set, _))) = (done, keep::load(key)) {
+            let mut s = self.0.lock().unwrap();
+            let id = s.sources.iter().find(|spec| schedule::store_key(&spec.id) == key).map(|spec| spec.id.clone());
+            if let Some(id) = id {
+                s.data.set(&id, set);
+            }
+        }
+        Ok(done)
+    }
+}
+
 type Panel = panel::Panel<'static>;
 
 struct Device {
@@ -392,6 +439,9 @@ struct Device {
     /// The slots hold data kept in flash, not fetched since the restart.
     showing_kept: bool,
     battery: Option<battery::Battery>,
+    /// Mains or battery, judged over several readings.
+    power: servermode::PowerWatch,
+    power_read_at: Instant,
     /// The forecast place's time zone name, for the calendar.
     zone: String,
     calendar_fetched_at: Option<Instant>,
@@ -435,7 +485,9 @@ impl Device {
 
     fn read_battery(&mut self) {
         let volts = self.battery.as_mut().and_then(|b| b.volts());
-        let on_mains = volts.is_none_or(|v| v >= MAINS_VOLTS);
+        let high = volts.is_none_or(|v| v >= MAINS_VOLTS);
+        self.power_read_at = Instant::now();
+        let on_mains = self.power.observe(high, self.epoch.elapsed().as_secs());
         let turn_off = {
             let mut s = self.shared();
             s.battery = volts;
@@ -483,14 +535,31 @@ impl Device {
         println!("admin password: {}", if record.is_some() { "set" } else { "removed" });
     }
 
-    /// Turns server mode on or off and keeps the choice.
+    /// Turns server mode on or off and keeps the choice. Turning it on puts the page
+    /// widget on the screen if the scene has a page app and a free cell.
     fn set_server_mode(&mut self, on: bool) {
         self.config.server_mode = on;
+        if on {
+            let added = {
+                let mut s = self.shared();
+                let added = scene::add_page_widget(&s.sources, &s.scene, &builtin::manifest);
+                added.map(|placed| {
+                    let text = scene::format_scene(&s.sources, &placed);
+                    s.scene = placed;
+                    text
+                })
+            };
+            if let Some(text) = added {
+                println!("server mode: added the page widget to the scene");
+                self.config.scene = text;
+            }
+        }
         self.save();
         {
             let mut s = self.shared();
             s.server_mode = on;
             s.server_note = if on { "Server mode is on." } else { "Server mode is off." }.into();
+            s.redraw = true;
         }
         println!("server mode: {}", if on { "on" } else { "off" });
     }
@@ -936,31 +1005,115 @@ impl Device {
         self.show();
     }
 
-    /// Applies a scene, with the addresses just approved.
-    fn commit_scene(&mut self, text: String, sources: Vec<SourceSpec>, placed: Vec<Placed>, allow: Vec<String>) {
-        // What a source that is gone had kept is not needed any more.
-        let gone: Vec<String> = {
-            let s = self.shared();
-            s.sources.iter().filter(|old| !sources.iter().any(|n| n.id == old.id)).map(|o| o.id.clone()).collect()
-        };
-        for id in &gone {
+    /// Drops the kept data of these source ids. Their secrets stay saved, and
+    /// reach a source only if it is what they were entered for.
+    fn forget_sources(&mut self, ids: &[String]) {
+        let _data = keep::lock_data();
+        for id in ids {
             keep::remove(&schedule::store_key(id));
         }
-        // And neither are its secret addresses.
-        let json = {
-            let mut s = self.shared();
-            if !gone.iter().any(|id| s.source_secrets.get(id).is_some()) {
-                None
-            } else {
-                for id in &gone {
-                    s.source_secrets = without(&s.source_secrets, id);
-                }
-                Some(to_json(&s.source_secrets))
-            }
-        };
-        if let Some(json) = json {
-            let _ = keep::save_secrets(&json);
+        let mut s = self.shared();
+        for id in ids {
+            s.data = without(&s.data, id);
         }
+    }
+
+    /// What `spec`'s secrets are kept against.
+    fn binding_of(&self, spec: &SourceSpec) -> Option<String> {
+        secrets::binding(spec, &builtin::manifest, &self.origin_of(&spec.script))
+    }
+
+    /// The address a package's source came from; empty for a built-in one.
+    fn origin_of(&self, script: &str) -> String {
+        scene::package_script(script)
+            .and_then(|(id, _)| self.library.records.iter().find(|r| r.id == id))
+            .map(|r| r.url.clone())
+            .unwrap_or_default()
+    }
+
+    fn save_secret_store(&mut self, store: Value) -> bool {
+        let json = to_json(&store);
+        self.shared().source_secrets = store;
+        self.refresh_secrets_info();
+        keep::save_secrets(&json).map_err(|e| println!("secret: cannot keep it: {e}")).is_ok()
+    }
+
+    /// Says which saved secrets the scene's sources do not get as things are.
+    fn note_disconnected(&self) {
+        let (specs, store) = {
+            let s = self.shared();
+            (s.sources.clone(), s.source_secrets.clone())
+        };
+        for spec in &specs {
+            let Some(binding) = self.binding_of(spec) else { continue };
+            let Ok(manifest) = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()) else { continue };
+            for key in secrets::disconnected(&store, &binding) {
+                if manifest.secret_keys().contains(&key.as_str()) {
+                    println!(
+                        "secret: {} {key}: a saved one was entered for another address or script. Enter it again, or reuse \
+                         the saved one: secret {} {key} relink",
+                        spec.id, spec.id
+                    );
+                }
+            }
+        }
+    }
+
+    /// The saved secrets that approving `package` (from `url`) would hand to the
+    /// scene's sources, as "ID KEY": for an update, the ones it still has; for a
+    /// package added again, the ones entered for this same package before.
+    fn secrets_for_package(&self, package: &Package, url: &str, update: bool) -> Vec<String> {
+        let Some(part) = package.source.as_ref() else { return Vec::new() };
+        let script = scene::package_script_name(&package.id, scene::PackagePart::Source);
+        let (specs, store) = {
+            let s = self.shared();
+            (s.sources.clone(), s.source_secrets.clone())
+        };
+        let mut out = Vec::new();
+        for spec in specs.iter().filter(|spec| spec.script == script) {
+            let (from, keys) = if update {
+                let old = builtin::manifest(&script).and_then(|text| Manifest::parse(&text).ok());
+                let keys = old.map(|old| part.manifest.secrets_carried_from(&old)).unwrap_or_default();
+                (self.binding_of(spec), keys)
+            } else {
+                let new = |_: &str| Some(part.manifest_text.clone());
+                (secrets::binding(spec, &new, url), part.manifest.secret_keys())
+            };
+            let Some(from) = from else { continue };
+            let has = secrets::connected(&store, &from);
+            out.extend(keys.into_iter().filter(|k| has.get(k).is_some()).map(|k| format!("{} {k}", spec.id)));
+        }
+        out
+    }
+
+    /// After an approved update, moves the secrets the approval named to what the
+    /// new version is; any other stays saved, disconnected.
+    fn carry_secrets(&mut self, before: Vec<(String, String)>, kept: &[String]) {
+        let specs = self.shared().sources.clone();
+        let mut store = self.shared().source_secrets.clone();
+        for (id, from) in before {
+            let Some(to) = specs.iter().find(|s| s.id == id).and_then(|s| self.binding_of(s)) else { continue };
+            let keys: Vec<&str> = kept.iter().filter_map(|k| k.strip_prefix(&format!("{id} ")).map(|_| &k[id.len() + 1..])).collect();
+            store = secrets::carry(&store, &from, &to, &keys);
+        }
+        self.save_secret_store(store);
+    }
+
+    /// The ids of the scene's sources that are this package's.
+    fn sources_of_package(&self, package: &str) -> Vec<String> {
+        let script = scene::package_script_name(package, scene::PackagePart::Source);
+        self.shared().sources.iter().filter(|s| s.script == script).map(|s| s.id.clone()).collect()
+    }
+
+    /// Applies a scene, with the addresses just approved.
+    fn commit_scene(&mut self, text: String, sources: Vec<SourceSpec>, placed: Vec<Placed>, allow: Vec<String>) {
+        // What was kept for a source that is gone, new, or now another script or
+        // another server's: its data and its secrets go.
+        let reset = {
+            let s = self.shared();
+            scene::sources_to_reset(&s.sources, &sources, &builtin::manifest)
+        };
+        self.forget_sources(&reset);
         for host in allow {
             if !self.config.hosts.contains(&host) {
                 self.config.hosts.push(host);
@@ -977,10 +1130,10 @@ impl Device {
             let mut s = self.shared();
             s.scene = placed;
             s.sources = sources;
-            s.data = Value::map();
             s.source_status = Value::map();
         }
         self.plan_sources();
+        self.note_disconnected();
         if !self.show_settings {
             self.show();
         }
@@ -998,7 +1151,10 @@ impl Device {
                 let allow = hosts.into_iter().map(|(_, host)| host).collect();
                 self.commit_scene(scene, sources, placed, allow);
             }
-            Question::Package { library, package, bytes, .. } => self.commit_package(library, *package, &bytes),
+            Question::Package { library, package, bytes, update, .. } => {
+                self.commit_package(library, *package, &bytes, update)
+            }
+            Question::Relink { source, key, .. } => self.relink_secret(&source, &key),
             Question::ServerMode => {
                 // The power may have changed while the question waited.
                 let (on, mains) = {
@@ -1021,6 +1177,7 @@ impl Device {
         let Some(approval) = self.approval.take() else { return };
         match approval.question {
             Question::Hosts { .. } => println!("scene: not allowed ({why}), unchanged"),
+            Question::Relink { source, key, .. } => println!("secret: {source} {key} not reconnected ({why})"),
             Question::ServerMode => {
                 println!("server mode: not turned on ({why})");
                 self.shared().server_note = format!("Server mode not turned on: {why}");
@@ -1041,14 +1198,46 @@ impl Device {
             Question::Hosts { hosts, .. } => {
                 canvas.text(font("bold32"), 32, 24, "Allow a new address?", Black, Align::Left, 736);
                 canvas.fill_rect(32, 70, 736, 2, Black);
-                let mut y = 90;
-                for (id, host) in hosts.iter().take(4) {
+                // Every address is shown whole, on as many lines as it takes.
+                let plain = hosts.iter().any(|(_, host)| host.starts_with("http://"));
+                let bottom = if plain { 326 } else { 366 };
+                let (mut y, mut shown) = (90, 0);
+                for (id, host) in hosts {
+                    let lines = wrap(font("bold24"), host, 736, 0);
+                    if shown > 0 && y + 26 + 28 * lines.len() as i32 > bottom {
+                        break;
+                    }
                     canvas.text(font("sans18"), 32, y, &format!("\"{id}\" will fetch from"), Black, Align::Left, 736);
-                    canvas.text(font("bold24"), 32, y + 26, host, Black, Align::Left, 736);
-                    y += 78;
+                    y += 26;
+                    for line in lines {
+                        canvas.text(font("bold24"), 32, y, &line, Black, Align::Left, 736);
+                        y += 28;
+                    }
+                    y += 24;
+                    shown += 1;
                 }
-                if hosts.len() > 4 {
-                    canvas.text(font("sans18"), 32, y, &format!("and {} more", hosts.len() - 4), Black, Align::Left, 736);
+                if hosts.len() > shown {
+                    canvas.text(font("sans18"), 32, y - 12, &format!("and {} more", hosts.len() - shown), Black, Align::Left, 736);
+                }
+                if plain {
+                    canvas.text(font("bold24"), 32, 336, "http:// is not encrypted.", Black, Align::Left, 736);
+                    canvas.text(font("sans18"), 32, 366, "Others on your network can read what is sent, tokens too.", Black, Align::Left, 736);
+                }
+            }
+            Question::Relink { source, key, from, to } => {
+                canvas.text(font("bold32"), 32, 24, "Reconnect a saved secret?", Black, Align::Left, 736);
+                canvas.fill_rect(32, 70, 736, 2, Black);
+                canvas.text(font("bold24"), 32, 90, &format!("\"{source}\", setting {key}"), Black, Align::Left, 736);
+                let mut y = 138;
+                for (label, what) in [("It was entered for", from), ("From now on it is given to", to)] {
+                    canvas.text(font("sans18"), 32, y, label, Black, Align::Left, 736);
+                    y += 26;
+                    // Whole, so that no part of an address (its port, say) is hidden.
+                    for line in wrap(font("bold24"), what, 736, 3) {
+                        canvas.text(font("bold24"), 32, y, &line, Black, Align::Left, 736);
+                        y += 28;
+                    }
+                    y += 20;
                 }
             }
             Question::ServerMode => {
@@ -1067,7 +1256,7 @@ impl Device {
                     y += 30;
                 }
             }
-            Question::Package { package, host, update, .. } => {
+            Question::Package { package, host, update, keeps, .. } => {
                 let title = if *update { "Update this package?" } else { "Add this package?" };
                 canvas.text(font("bold32"), 32, 24, title, Black, Align::Left, 736);
                 canvas.fill_rect(32, 70, 736, 2, Black);
@@ -1082,6 +1271,10 @@ impl Device {
                 for line in lines.iter().take(6) {
                     canvas.text(font("sans18"), 44, y, &format!("- {line}"), Black, Align::Left, 724);
                     y += 26;
+                }
+                if !keeps.is_empty() {
+                    let kept = format!("It gets what you saved: {}", keeps.join(", "));
+                    canvas.text(font("bold24"), 32, 366, &kept, Black, Align::Left, 736);
                 }
                 if lines.len() > 6 {
                     canvas.text(font("sans18"), 44, y, &format!("and {} more", lines.len() - 6), Black, Align::Left, 724);
@@ -1188,7 +1381,8 @@ impl Device {
                     Ok((library, package, bytes)) => {
                         self.package_note(format!("{} {}: waiting for you to hold the top button", package.name, package.version));
                         let host = net::host_of(&url);
-                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update: false });
+                        let keeps = self.secrets_for_package(&package, &url, false);
+                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update: false, keeps });
                     }
                     Err(e) => self.package_note(format!("not added: {e}")),
                 }
@@ -1207,9 +1401,34 @@ impl Device {
                     Ok((library, package, bytes)) => {
                         self.package_note(format!("{} {}: waiting for you to hold the top button", package.name, package.version));
                         let host = net::host_of(&url);
-                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update: true });
+                        let keeps = self.secrets_for_package(&package, &url, true);
+                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update: true, keeps });
                     }
                     Err(e) => self.package_note(format!("not updated: {e}")),
+                }
+            }
+            PackageChange::Unload(id) => {
+                let mut library = self.library.clone();
+                if let Err(e) = library.unload(&id) {
+                    return self.package_note(e);
+                }
+                // The data its sources fetched and the secrets saved for them stay.
+                self.keep_library(library, Some(&id), format!("{id} unloaded"));
+            }
+            PackageChange::Load(id) => {
+                let Some(url) = self.library.records.iter().find(|r| r.id == id).map(|r| r.url.clone()) else {
+                    return self.package_note(format!("{id} is not in the library"));
+                };
+                self.package_note("downloading");
+                let result = self.download_package(&url).and_then(|bytes| {
+                    let mut library = self.library.clone();
+                    library.load(&id, &bytes)?;
+                    pkgstore::write(&id, &bytes).map_err(|e| e.to_string())?;
+                    Ok(library)
+                });
+                match result {
+                    Ok(library) => self.keep_library(library, None, format!("{id} loaded")),
+                    Err(e) => self.package_note(format!("not loaded: {e}")),
                 }
             }
             PackageChange::Remove(id) => {
@@ -1218,6 +1437,9 @@ impl Device {
                     return self.package_note(e);
                 }
                 pkgstore::remove(&id);
+                // Another file under the same id must not take these over.
+                let using = self.sources_of_package(&id);
+                self.forget_sources(&using);
                 match keep::save_library(&library.to_json()) {
                     Ok(()) => {
                         self.library = library;
@@ -1234,9 +1456,35 @@ impl Device {
         }
     }
 
+    /// Saves a changed library and lets the scene see it; `drop_file` names a
+    /// package whose file goes once the library says so.
+    fn keep_library(&mut self, library: Library, drop_file: Option<&str>, done: String) {
+        if let Err(e) = keep::save_library(&library.to_json()) {
+            return self.package_note(format!("cannot save the library: {e}"));
+        }
+        if let Some(id) = drop_file {
+            pkgstore::remove(id);
+        }
+        self.library = library;
+        self.load_packages();
+        self.plan_sources();
+        self.package_note(done);
+        if !self.show_settings {
+            self.show();
+        }
+    }
+
     /// The owner held the button: keeps the file, records the approval, and
     /// lets the scene use the package.
-    fn commit_package(&mut self, mut library: Library, package: Package, bytes: &[u8]) {
+    fn commit_package(&mut self, mut library: Library, package: Package, bytes: &[u8], update: bool) {
+        // Worked out against the version still installed.
+        let url = library.records.iter().find(|r| r.id == package.id).map(|r| r.url.clone()).unwrap_or_default();
+        let carried = if update { self.secrets_for_package(&package, &url, true) } else { Vec::new() };
+        let using = self.sources_of_package(&package.id);
+        let before: Vec<(String, String)> = {
+            let specs = self.shared().sources.clone();
+            specs.iter().filter(|s| using.contains(&s.id)).filter_map(|s| Some((s.id.clone(), self.binding_of(s)?))).collect()
+        };
         if let Err(e) = library.approve(&package.id, &package.hash, true) {
             return self.package_note(format!("not approved: {e}"));
         }
@@ -1248,8 +1496,16 @@ impl Device {
             return self.package_note(format!("cannot save the library: {e}"));
         }
         self.library = library;
+        // An update keeps the data; a package added afresh starts without it.
+        if !update {
+            self.forget_sources(&using);
+        }
         self.load_packages();
+        if update {
+            self.carry_secrets(before, &carried);
+        }
         self.plan_sources();
+        self.note_disconnected();
         self.package_note(format!("{} {} allowed and kept", package.name, package.version));
         if !self.show_settings {
             self.show();
@@ -1266,9 +1522,11 @@ impl Device {
     /// Starts the schedule for the scene's sources: loads what was kept, and
     /// counts a kept data set that is recent as already fetched.
     fn plan_sources(&mut self) {
+        self.refresh_secrets_info();
         let sources = self.shared().sources.clone();
         let (now, wall) = (self.clock(), net::unix_time() as i64);
         let mut jobs = Vec::new();
+        let kept_data = keep::lock_data();
         let mut data = Value::map();
         for spec in &sources {
             let Ok(manifest) = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()) else { continue };
@@ -1290,6 +1548,7 @@ impl Device {
             jobs.push(job);
         }
         self.shared().data = data;
+        drop(kept_data);
         self.next_sources = (!jobs.is_empty()).then(Instant::now);
         self.jobs = jobs;
     }
@@ -1326,22 +1585,27 @@ impl Device {
             (s.sources.clone(), s.context())
         };
         let approved = self.config.hosts.clone();
-        let secrets = self.shared().source_secrets.clone();
+        // Each source gets what was saved for exactly what it is now.
+        let saved = self.shared().source_secrets.clone();
+        let handed: Vec<(String, Value)> = specs
+            .iter()
+            .filter_map(|spec| Some((spec.id.clone(), secrets::connected(&saved, &self.binding_of(spec)?))))
+            .collect();
         let no_secrets = Value::map();
         let now = self.clock();
-        let mut store = keep::Store;
+        let mut store = FetchStore(self.shared.clone());
         let (reports, next) = schedule::run_wake(&mut self.jobs, now, &mut store, MAX_BATCH, |id, current, _| {
             let spec = specs.iter().find(|s| s.id == id).ok_or("unknown source")?;
             let lua = builtin::source(&spec.script).ok_or("no such source")?;
             let manifest = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default())?;
-            let settings = manifest.resolve_with_secrets(&spec.settings, secrets.get(id).unwrap_or(&no_secrets));
+            let settings = manifest.resolve_with_secrets(&spec.settings, handed.iter().find(|(i, _)| i == id).map_or(&no_secrets, |(_, v)| v));
             // What a source may contact: its manifest's hosts, and the addresses
             // of its `site` settings that the owner approved.
             let mut hosts = manifest.hosts.clone();
             hosts.extend(manifest.site_hosts(&settings).into_iter().filter(|h| approved.contains(h)));
             let http = |url: &str, headers: &[(String, String)]| net::http_get(url, headers, &hosts, MAX_BODY, false);
             let env = FetchEnv { hosts: &hosts, http: &http };
-            let library = |name: &str| builtin::library(name);
+            let library = |name: &str| builtin::library(&spec.script, name);
             let ctx = Context { width: 0, height: 0, ..context };
             let out = run_fetch(&lua, &spec.script, current, &settings, &env, ctx, Limits::fetch(), Some(&library));
             info!("source {id}: {} requests, {} ms", out.requests, out.outcome.milliseconds);
@@ -1354,6 +1618,7 @@ impl Device {
         let mut changed = false;
         for report in &reports {
             use schedule::Outcome::*;
+            let _data = keep::lock_data();
             let kept = keep::load(&schedule::store_key(&report.id)).map(|(set, _)| set);
             let (text, did_change) = match &report.outcome {
                 Fetched { changed } => ("ok".to_string(), *changed),
@@ -1408,7 +1673,11 @@ impl Device {
     /// source's manifest here, and its host is approved: it was typed over the device's own access
     /// point, which is as much as holding the top button. It is never printed.
     fn set_secret(&mut self, source: &str, key: &str, address: Option<String>) {
+        if address.is_none() {
+            return self.remove_secret(source, key);
+        }
         let spec = self.shared().sources.iter().find(|s| s.id == source).cloned();
+        let spec_now = spec.clone();
         let manifest = spec
             .and_then(|spec| builtin::manifest(&spec.script))
             .and_then(|text| Manifest::parse(&text).ok());
@@ -1428,7 +1697,7 @@ impl Device {
             Some(text) => match opentabula_script::manifest::normalize_secret_site(text) {
                 Some(url) => Some(url),
                 None => {
-                    println!("secret: not an address a source may use (https://, a public name)");
+                    println!("secret: not an address a source may use (https://, or http:// on the local network)");
                     return;
                 }
             },
@@ -1443,29 +1712,161 @@ impl Device {
                 self.shared().approved_hosts = self.config.hosts.clone();
             }
         }
-        let json = {
-            let mut s = self.shared();
-            let mut own = s.source_secrets.get(source).cloned().unwrap_or_else(Value::map);
-            match &url {
-                Some(url) => {
-                    own.set(key, url.as_str());
+        let (Some(url), Some(spec)) = (url.as_deref(), spec_now) else { return };
+        let Some(binding) = self.binding_of(&spec) else { return };
+        let store = self.shared().source_secrets.clone();
+        match secrets::set(&store, &binding, key, url) {
+            Ok(store) => {
+                if self.save_secret_store(store) {
+                    println!("secret: {source} {key} saved");
+                    self.refetch(source);
                 }
-                None => own = without(&own, key),
             }
-            if is_empty_map(&own) {
-                s.source_secrets = without(&s.source_secrets, source);
-            } else {
-                s.source_secrets.set(source, own);
-            }
-            to_json(&s.source_secrets)
-        };
-        match keep::save_secrets(&json) {
-            Ok(()) => println!("secret: {source} {key} {}", if url.is_some() { "saved" } else { "removed" }),
-            Err(e) => println!("secret: cannot keep it: {e}"),
+            Err(e) => println!("secret: {e}"),
         }
-        self.shared().data.set(source, Value::map()); // nothing fetched with the old address stays
+    }
+
+    /// Nothing fetched with another secret stays; the source runs again.
+    fn refetch(&mut self, source: &str) {
+        self.shared().data.set(source, Value::map());
         keep::remove(&schedule::store_key(source));
         self.plan_sources();
+    }
+
+    /// The web's "reconnect": shows what would be sent where, and waits.
+    fn ask_relink(&mut self, source: &str, key: &str) {
+        let store = self.shared().source_secrets.clone();
+        let spec = self.shared().sources.iter().find(|s| s.id == source).cloned();
+        let now = spec.as_ref().and_then(|s| self.binding_of(s));
+        let (Some(spec), Some(now)) = (spec, now) else { return println!("secret: no source called {source}") };
+        let Some(from) = secrets::reusable(&store, &now, key) else {
+            return println!("secret: nothing saved for {source} {key} to reuse");
+        };
+        println!("secret: {} {key}: waiting for the owner to hold the top button", spec.id);
+        let (from, to) = (secrets::describe(&from), secrets::describe(&now));
+        self.ask(Question::Relink { source: spec.id, key: key.into(), from, to });
+    }
+
+    /// For the web's secret form, never any value: `settings`, one entry for each
+    /// secret setting of the scene's sources (whether it is set, and what a saved
+    /// one that could be reused was entered for), and `saved`, the ones kept that
+    /// no source gets at present.
+    fn refresh_secrets_info(&mut self) {
+        let (store, specs) = {
+            let s = self.shared();
+            (s.source_secrets.clone(), s.sources.clone())
+        };
+        let mut settings = Vec::new();
+        for spec in &specs {
+            let manifest = builtin::manifest(&spec.script).and_then(|text| Manifest::parse(&text).ok());
+            let (Some(manifest), Some(binding)) = (manifest, self.binding_of(spec)) else { continue };
+            let has = secrets::connected(&store, &binding);
+            for key in manifest.secret_keys() {
+                let set = has.get(key).is_some();
+                let label = manifest.settings.iter().find(|s| s.key == key).map_or(key, |s| s.label.as_str());
+                let reuse = (!set).then(|| secrets::reusable(&store, &binding, key)).flatten();
+                let mut item = Value::map();
+                item.set("id", spec.id.as_str())
+                    .set("key", key)
+                    .set("label", label)
+                    .set("token", manifest.secret_is_text(key))
+                    .set("set", set)
+                    .set("reuse", reuse.map(|b| secrets::describe(&b)));
+                settings.push(item);
+            }
+        }
+        let mut saved = Vec::new();
+        for binding in secrets::bindings(&store) {
+            let id = binding.split('\n').next().unwrap_or("").to_string();
+            if specs.iter().any(|s| s.id == id && self.binding_of(s).as_deref() == Some(binding.as_str())) {
+                continue;
+            }
+            let Value::Map(values) = secrets::connected(&store, &binding) else { continue };
+            for (key, _) in &values {
+                let mut item = Value::map();
+                item.set("id", id.as_str()).set("key", key.as_str()).set("entered_for", secrets::describe(&binding));
+                saved.push(item);
+            }
+        }
+        let mut info = Value::map();
+        info.set("settings", Value::from(settings)).set("saved", Value::from(saved));
+        self.shared().secrets_info = info;
+    }
+
+    /// Uses a saved but disconnected secret for the source as it is now. It
+    /// sends a secret somewhere it was not entered for: from the USB console, or
+    /// after the question on the panel is answered.
+    fn relink_secret(&mut self, source: &str, key: &str) {
+        let spec = self.shared().sources.iter().find(|s| s.id == source).cloned();
+        let manifest = spec.as_ref().and_then(|s| Manifest::parse(&builtin::manifest(&s.script)?).ok());
+        let (Some(spec), Some(manifest)) = (spec, manifest) else {
+            println!("secret: no source called {source} in the scene");
+            return;
+        };
+        if !manifest.secret_keys().contains(&key) {
+            println!("secret: {source} has no secret setting {key}");
+            return;
+        }
+        let store = self.shared().source_secrets.clone();
+        let Some(moved) = self.binding_of(&spec).and_then(|binding| secrets::relink(&store, &binding, key)) else {
+            println!("secret: nothing saved for {source} {key} to relink");
+            return;
+        };
+        // A secret address approves its host, as entering it did.
+        let value = self.binding_of(&spec).map(|b| secrets::connected(&moved, &b)).and_then(|v| v.get(key).and_then(Value::as_str).map(str::to_string));
+        if let Some(value) = value.filter(|_| !manifest.secret_is_text(key)) {
+            self.approve_secret_host(&value);
+        }
+        if self.save_secret_store(moved) {
+            println!("secret: {source} {key} relinked");
+            self.refetch(source);
+        }
+    }
+
+    fn approve_secret_host(&mut self, url: &str) {
+        if let Ok(host) = opentabula_script::manifest::site_host(url) {
+            if !self.config.hosts.contains(&host) {
+                self.config.hosts.push(host);
+                self.save();
+                self.shared().approved_hosts = self.config.hosts.clone();
+            }
+        }
+    }
+
+    /// Removes every saved copy of a secret.
+    fn remove_secret(&mut self, source: &str, key: &str) {
+        let store = self.shared().source_secrets.clone();
+        let left = secrets::remove(&store, source, key);
+        if left == store {
+            println!("secret: nothing saved for {source} {key}");
+        } else if self.save_secret_store(left) {
+            println!("secret: {source} {key} removed");
+            if self.shared().sources.iter().any(|s| s.id == source) {
+                self.refetch(source);
+            }
+        }
+    }
+
+    /// The saved secrets by name, never their values.
+    fn list_secrets(&self) {
+        let (store, specs) = {
+            let s = self.shared();
+            (s.source_secrets.clone(), s.sources.clone())
+        };
+        let Value::Map(entries) = &store else { return };
+        if entries.is_empty() {
+            println!("secrets: none saved");
+        }
+        for (binding, values) in entries {
+            let mut parts = binding.split('\n');
+            let (id, script, hosts) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            let on = specs.iter().any(|s| self.binding_of(s).as_deref() == Some(binding.as_str()));
+            let Value::Map(values) = values else { continue };
+            for (key, _) in values {
+                let at = if hosts.is_empty() { String::new() } else { format!(" at {hosts}") };
+                println!("secret {id} {key}: {} (entered for {script}{at})", if on { "connected" } else { "saved, not connected" });
+            }
+        }
     }
 
     /// Saves the new network only once it has been joined, so a mistake typed
@@ -1524,6 +1925,7 @@ impl Device {
             Change::Location { position, place } => self.set_location(position, &place),
             Change::Calendar(url) => self.set_calendar(url),
             Change::Secret { source, key, address } => self.set_secret(&source, &key, address),
+            Change::Relink { source, key } => self.ask_relink(&source, &key),
             Change::Password(password) => self.set_admin_password(password),
             Change::Wifi { ssid, password } => self.try_wifi(ssid, password),
             Change::Name(name) => self.set_name(name),
@@ -1696,7 +2098,9 @@ impl Device {
                     "add" => self.change_package(PackageChange::Add(rest.trim().to_string())),
                     "update" => self.change_package(PackageChange::Update(rest.trim().to_string())),
                     "remove" => self.change_package(PackageChange::Remove(rest.trim().to_string())),
-                    _ => println!("usage: package [list] | add URL | update ID | remove ID"),
+                    "unload" => self.change_package(PackageChange::Unload(rest.trim().to_string())),
+                    "load" => self.change_package(PackageChange::Load(rest.trim().to_string())),
+                    _ => println!("usage: package [list] | add URL | update ID | remove ID | unload ID | load ID"),
                 }
             }
             "server" => match console::take_word(&mut rest, separator) {
@@ -1722,12 +2126,14 @@ impl Device {
                     self.make_key(&id);
                 }
             }
+            "secrets" => self.list_secrets(),
             "secret" => {
                 let source = console::take_word(&mut rest, separator).to_string();
                 let key = console::take_word(&mut rest, separator).to_string();
                 match (source.is_empty() || key.is_empty(), rest.trim()) {
-                    (true, _) | (false, "") => println!("usage: secret SOURCE_ID KEY ADDRESS | secret SOURCE_ID KEY remove"),
+                    (true, _) | (false, "") => println!("usage: secret SOURCE_ID KEY VALUE | secret SOURCE_ID KEY relink | secret SOURCE_ID KEY remove"),
                     (false, "remove") => self.set_secret(&source, &key, None),
+                    (false, "relink") => self.relink_secret(&source, &key),
                     (false, address) => self.set_secret(&source, &key, Some(address.to_string())),
                 }
             }
@@ -1776,7 +2182,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID], button top|middle|bottom [hold], fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], fetch, redraw, settings, \
                  ap, forget"
             ),
         }
@@ -1786,6 +2192,7 @@ impl Device {
 fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    net::keep_addresses_out_of_the_log();
     let mut console = console::Console::start();
     info!("opentabula: rust firmware starting");
     if !keep::init() {
@@ -1869,6 +2276,7 @@ fn main() {
         source_status: Value::map(),
         approved_hosts: config.hosts.clone(),
         packages_info: Value::from(Vec::<Value>::new()),
+        secrets_info: Value::from(Vec::<Value>::new()),
         package_note: String::new(),
         server_mode: config.server_mode,
         // Known after the first battery reading.
@@ -1878,6 +2286,7 @@ fn main() {
         pending_approved: false,
         source_secrets: keep::load_secrets().and_then(|text| from_json(&text)).filter(|v| matches!(v, Value::Map(_))).unwrap_or_else(Value::map),
         redraw: false,
+        write_budget: Default::default(),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
@@ -1903,6 +2312,8 @@ fn main() {
         showing_kept: false,
         kept_age: None,
         battery,
+        power: Default::default(),
+        power_read_at: Instant::now(),
         zone: String::new(),
         calendar_fetched_at: None,
         drawn_stale: false,
@@ -1924,6 +2335,13 @@ fn main() {
         },
     };
     device.load_packages();
+    // Secrets saved before they were bound to what they were entered for.
+    let saved = device.shared().source_secrets.clone();
+    let current: Vec<String> = device.shared().sources.clone().iter().filter_map(|s| device.binding_of(s)).collect();
+    let bound = secrets::migrate(&saved, &current);
+    if bound != saved {
+        device.save_secret_store(bound);
+    }
     device.plan_sources();
 
     let mut last_refresh = Instant::now() - REFRESH_AT_MOST;
@@ -1985,6 +2403,10 @@ fn main() {
             device.update();
         } else {
             device.show_main_if_due(false);
+        }
+        // While serving, the power is watched even when nothing else happens.
+        if device.power_read_at.elapsed() >= POWER_EVERY && device.shared().server_mode {
+            device.read_battery();
         }
         if device.next_sources.is_some_and(|at| Instant::now() >= at) {
             device.run_sources();

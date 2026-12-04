@@ -4,6 +4,7 @@
 //! No hardware, no dependencies and no `unsafe`.
 #![forbid(unsafe_code)]
 
+pub mod address;
 pub mod canvas;
 pub mod dates;
 pub mod encoding;

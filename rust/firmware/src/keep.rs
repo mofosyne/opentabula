@@ -125,6 +125,15 @@ impl opentabula_core::schedule::DataStore for Store {
     }
 }
 
+/// Held while a source's data set is changed from what it was: the main loop (fetch runs)
+/// and the web server (page apps, pushes, import) both do that. Taken before `Shared`'s
+/// lock, never while holding it.
+static DATA: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn lock_data() -> std::sync::MutexGuard<'static, ()> {
+    DATA.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The key the package library is kept under: a `~` cannot start a source id.
 const LIBRARY_KEY: &str = "~library";
 

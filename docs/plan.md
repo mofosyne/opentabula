@@ -150,8 +150,9 @@ the web route, with the code) downloads, shows what the package asks for and kee
 when the top button is held; packages are stored in raw slots of the `packages` partition,
 checked against their approved hash at every start, named in scenes as
 `package:ID/widget|source`, listed in the editor, updated (new hash, new approval) and
-removed; a sample at `site/packages/hello.zip`. Left: unload/load, limiting `require` to
-`uses`, signing, and page apps on the device (phase 6b).
+removed; a sample at `site/packages/hello.zip`. 2026-12-04: unload and load (tried on the
+board), and `require` limited to what `uses` lists (PC tests). Left: signing (undecided),
+and page apps on the device (phase 6b).
 
 Package list with URL and SHA-256, approval by holding the top button, settings
 forms drawn by the host, fetch runs with `http`, `publish`, `results`, waking and
@@ -206,9 +207,11 @@ contract). PC part done (2026-12-02): request runs in the Lua host (`handle(req,
 a failed run changes nothing), `rust/script/src/pages.rs` (request and answer checks, page
 wrapper, content policy), `serve` answers `/apps/ID/...` in the emulator, and a first app:
 `layouts/sources/bookings.lua` with the `room` widget, and the sticky note (2026-12-03):
-`layouts/sources/sticky.lua` with the `sticky` widget (PC only). Pushes too: `POST /data/ID` with a key (`pages::push`, emulator route). On the device (written 2026-12-03 without the board, not compiled or tried): `/apps`, `/data`,
-server mode with the top-button question, hashed push keys. Not done: the `.local` name, server mode and the page widget, access codes, export and import,
-local feeds, a sticky-note package (the source and widget exist, not packaged).
+`layouts/sources/sticky.lua` with the `sticky` widget (PC only). Pushes too: `POST /data/ID` with a key (`pages::push`, emulator route). On the device (tried 2026-12-03): `/apps`, `/data`,
+server mode with the top-button question, hashed push keys. Not done: the `.local` name, access codes,
+a sticky-note package (the source and widget exist, not packaged). 2026-12-04: local feeds
+(`feed.json`, bookings `feed.ics`), JSON export and import, and a room feed source for overviews.
+2026-12-05: the server mode page widget (QR code) and mark; scanning it with a phone not tried.
 **Done when** a note left from a phone shows on the device, a room booking app
 exports its bookings as iCal and imports them on a second device, and an
 overview display on battery shows two rooms.

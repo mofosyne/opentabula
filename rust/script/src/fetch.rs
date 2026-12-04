@@ -4,6 +4,7 @@
 //! A run that fails changes nothing. The network itself is the embedder's: the
 //! emulator answers from files, the firmware will use its HTTPS client.
 
+use opentabula_core::address;
 use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
 
@@ -51,7 +52,7 @@ pub type Http<'a> = &'a dyn Fn(&str, &[(String, String)]) -> Result<HttpReply, S
 
 /// What a fetch run may reach.
 pub struct FetchEnv<'a> {
-    /// Exact, lower case host names the run may contact.
+    /// The origins ([`address::origin`]) the run may contact: mostly plain host names.
     pub hosts: &'a [String],
     pub http: Http<'a>,
 }
@@ -84,27 +85,15 @@ pub(crate) struct FetchState<'a> {
     pub body: Vec<u8>,
 }
 
-fn host_char(b: u8) -> bool {
-    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-'
-}
-
-/// Checks that `url` is `https://HOST/...` with HOST one of `hosts`: no login, no
-/// port, no spaces or control characters.
+/// Checks that `url` is an address a source may use ([`address::origin`]) and that
+/// its origin is one of `hosts`.
 pub fn check_url(url: &str, hosts: &[String]) -> Result<(), String> {
-    if url.len() > MAX_URL || url.bytes().any(|b| b <= b' ' || b == 0x7F) {
+    if url.len() > MAX_URL {
         return Err("not a usable URL".into());
     }
-    let rest = url.strip_prefix("https://").ok_or("only https:// addresses can be fetched")?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.contains('@') || authority.contains(':') {
-        return Err("an address with a login or a port cannot be fetched".into());
-    }
-    let host = authority.to_ascii_lowercase();
-    if host.is_empty() || !host.bytes().all(host_char) {
-        return Err("not a usable host name".into());
-    }
-    if !hosts.contains(&host) {
-        return Err(format!("{host} is not an approved host for this source"));
+    let origin = address::origin(url)?;
+    if !hosts.contains(&origin) {
+        return Err(format!("{origin} is not an approved host for this source"));
     }
     Ok(())
 }
@@ -202,7 +191,8 @@ mod tests {
             ("https://api.example.com/\n", "usable URL"),
             ("https:///x", "usable host"),
             ("https://[::1]/", "login or a port"),
-            ("https://127.0.0.1/", "not an approved host"),
+            ("https://127.0.0.1/", "usable host"),
+            ("http://192.168.1.5:8123/", "not an approved host"),
             ("", "https://"),
         ] {
             let err = check_url(bad, &h).unwrap_err();

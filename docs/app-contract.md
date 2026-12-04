@@ -176,15 +176,21 @@ minutes lapses). Files go in the `packages` partition in 16 raw slots of up to
 400 KB, header last; the library is kept in the data store; at start each
 approved file is read back and checked against its approved hash
 (`Library::open`). A scene names a package's halves `package:ID/widget` and
-`package:ID/source`; the editor shows them as `pkg:ID`. A package that `uses` a
+`package:ID/source`; the editor shows them as `pkg:ID`. **Unload and load** (2026-12-04:
+`package unload ID` / `package load ID`, or the same `action` on the web route): unload deletes
+the file and keeps the entry, the approval, saved data and saved secrets; load downloads it
+again and takes only the approved file. Tried on the board with the sample over USB: its box
+read "package not on this device" while unloaded, also after a reset, and drew again once
+loaded. While unloaded, saving a scene that still names it is refused. A package that `uses` a
 library that is not installed (same major version) shows that in its box
 instead of running; a library package is reached with `require("name")`, `_` in
-the name standing for `-` in the id, after the built-in libraries. Differences
-from the sketch: the host does not yet limit `require` to what a package's
-`uses` lists (it checks that those are installed); a package's `hosts` count as
+the name standing for `-` in the id, after the built-in libraries. Since 2026-12-04 a
+script reaches only the library packages its package's `uses` lists, and those they list
+in turn (`package::library_for`; tested on the PC only); built-in scripts reach none.
+Differences from the sketch: a package's `hosts` count as
 approved with the package, and its `site` settings ask for approval like any
 source's. Removing a package leaves scenes that use it with an error in the
-widget's box. Not yet: unload and load, updating several at once, packages
+widget's box. Not yet: updating several at once, packages
 reading data of other devices, page apps and pushes on the device.
 
 ## Library and loading
@@ -338,6 +344,16 @@ asking for one the firmware lacks is refused, with its name.
   - **Both at once:** a package that reaches a local address and an internet
     one could carry data from one to the other, so approval warns about that
     combination. A Home Assistant app normally needs only the local one.
+  - **As built (2026-12-04, `rust/core/src/address.rs`):** local means a private IPv4 address (10/8,
+    172.16/12, 192.168/16) or a name under `.local`, `.lan`, `.internal` or `.home.arpa`; loopback,
+    link-local and IPv6 addresses are refused. Local `site` and `secret_site` settings may use
+    `http://` or `https://` with any port; a manifest's `hosts` and a `site` default stay public.
+    Each scheme and port is approved on its own, and the device's question says that `http://` is not
+    encrypted. A package itself still comes only over `https://`. **Not built:** the check on the
+    address a name resolves to, the warning for local and internet hosts together, and the picker of
+    devices found over mDNS. Tried on the board (2026-12-04) against a stand-in server on a PC, by IP
+    address and by `.local` name: the question and warning on the panel, the token sent as a bearer
+    header, the reading drawn, and a public `http://` address refused.
 - **Errors:** a bad argument raises a Lua error with a message; an absent data
   set or value is `nil`.
 - **Data:** `slot`, `data.get` and `ctx.shared` return fresh Lua values each
@@ -500,14 +516,20 @@ Content-Type: application/json
   on the screen works during it. **Plain HTTP:** the password and the addresses sent with it can be
   read by anyone on a shared network, so use it on a network you trust; serving HTTPS from the
   device is a later step (a self-signed certificate means a browser warning; unmeasured on the board).
-  Built and tested on the PC (`rust/core/src/password.rs`, `settings.rs`); the firmware part (stored
-  as `adm`, console `password`, USB helper form) is written without the board and **not compiled or
-  tried**. **Approvals:** a request with the password and `X-Approve: 1` answers yes to the question
+  Built and tested on the PC (`rust/core/src/password.rs`, `settings.rs`). Tried on the board
+  (2026-12-04): set over USB (not echoed); accepted with the settings page closed; wrong tries 401,
+  the fifth locks (429), the right password refused meanwhile, 30 s then 60 s; kept across a restart;
+  removed over USB. A request with the right password took about 0.10 to 0.12 s, against 0.04 s with
+  none. Not tried: setting it over the access point or the web, the USB helper's form. **Approvals:** a request with the password and `X-Approve: 1` answers yes to the question
   that request itself makes the device ask (a new address for a source, a package added by URL or
   updated, server mode) instead of the top-button hold; a question already waiting is never answered
   by another request, and server mode still needs mains power. Without `X-Approve`, or without the
-  password (the screen's code does not count), the button is still required. Written without the board,
-  **not compiled or tried**. **Not done:** showing secrets on the admin page (the page is not built).
+  password (the screen's code does not count), the button is still required. Tried on the board
+  (2026-12-04): a waiting question was not answered by another request with `X-Approve`; a scene with
+  a new address and server mode were approved by their own request; `X-Approve` without the password
+  got 401. An approved request is no longer told to hold the button (server mode and relink replies
+  tried on the board; the package reply tested on the PC). Not tried: a
+  package, and `X-Approve` with the screen's code. **Not done:** showing secrets on the admin page (the page is not built).
 - **Secret settings (2026-12-03):** a setting of type `secret_site` is an `https://` address that is a
   secret itself (a calendar's secret address, a URL with a token). It has no default, a scene or
   package cannot carry it (a scene that does is refused), and it is not in `/scene.json`, errors, status
@@ -515,22 +537,52 @@ Content-Type: application/json
   ADDRESS` (`POST /settings/secret` with fields `id`, `key`, `url`; removing it is allowed from anywhere
   with the code). It is kept apart (`~secrets`), and only that source's fetch run reads it, as
   `ctx.settings.KEY`; entering it approves its host. The editor shows a note in place of a field. On
-  the PC (emulator `--secret KEY=VALUE`, or `ID.KEY=VALUE` for a scene) all of it is tested; on the
-  device it is written without the board and **not compiled or tried**. No form for it on the
-  device's settings page yet; the website's USB helper has one.
+  the PC (emulator `--secret KEY=VALUE`, or `ID.KEY=VALUE` for a scene) all of it is tested. Tried on
+  the board (2026-12-04) with made-up values: set over USB, kept across a restart, absent from the web
+  routes (with and without the password) and the token and address path absent from the USB log;
+  a `secret_site` approved its host; removing the source id from the scene dropped its secret.
+  **Found and fixed (2026-12-04):** a failed connection printed the secret address's host name on
+  the USB log (ESP-IDF's `esp-tls` message). That tag and `HTTP_CLIENT`, which can print a whole
+  address, are now silenced; the device's own errors stay. Tried on the board with a made-up address
+  that does not resolve: neither its host nor its path was in the log.
+- **A secret stays with what it was entered for (2026-12-04):** each is kept against the source id,
+  its script, the hosts its `site` settings name and, for a package, the address it came from
+  (`rust/script/src/secrets.rs`). A source is handed it only while all four match. Change one and the
+  secret is **disconnected, not deleted**: change back and it works again. Another path on the same
+  host, or other settings, keep it. Only the owner removes a secret (`remove=1`, or
+  `secret ID KEY remove` over USB). The source's kept **data** is still dropped on such a change
+  (`scene::sources_to_reset`). At most 24 saved bindings.
+- **Reconnecting:** the settings page's secret form (with an admin password set) lists the scene's
+  secret settings (`GET /secrets.json`, never a value) and, where one saved under the same source id
+  fits, offers "Reuse the saved one (entered for ...)" beside the field for typing a new one.
+  `relink=1` asks on the device (top button, or the password with `X-Approve: 1`), then moves the
+  saved value to the source as it is now. Over USB: `secrets` lists, `secret ID KEY relink` asks.
+  A package **update** carries the source's secrets over: the approval screen names them ("It gets
+  what you saved: home token"). A secret the new version lacks, or declares as another kind, stays
+  disconnected.
+- **Tried on the board (2026-12-04)** with made-up values: another server disconnects the token (the
+  fetch says none is set); reuse is offered; another button cancels the relink; approving with
+  `X-Approve` reconnects it and the fetch uses it; `/secrets.json` without the password gets 401; no
+  value in it or in the USB log. The web form was drawn with made-up list data; nobody has typed into
+  it in a browser, and the wording of the relink screen on the panel has not been looked at. Carrying
+  secrets across a package update is tested on the PC only. No secret form without an admin password;
+  the website's USB helper can still set them.
 - **Secret text (2026-12-04):** a setting of type `secret_text` is a token or password (up to 200
   printable characters, no spaces), for headers such as `Authorization = "Bearer " ..
   ctx.settings.token`. It is kept and handed over exactly like a `secret_site`, but it is no host to
   approve. `layouts/sources/homeassistant.lua` is the first user. `http.get` already took request
-  headers; it is still https only with no port, so a Home Assistant on the local network over plain
-  HTTP cannot be reached (changing that is a privacy decision for the owner). Emulator
-  `--bearer URL=TOKEN` fakes a server that wants the token. Device side: written without the board,
-  **not compiled or tried**.
+  headers; a Home Assistant on the local network may use plain `http://` and a port (the owner agreed,
+  2026-12-04), which sends the token unencrypted. Emulator
+  `--bearer URL=TOKEN` fakes a server that wants the token. On the board (2026-12-04): set, kept and
+  removed with made-up tokens, and used against a stand-in server; not tried against a real Home
+  Assistant.
 - **Not private** unless you mark the source private (`"private": true` in its manifest),
   which treats it like `cal`: the web screen and data need the device code while a widget
   shows it. As built (2026-12-03): the manifest key is read and `scene::reads_private` says
-  whether a shown widget reads the calendar or a private source. On the device (written
-  without the board, **not compiled or tried**): `private_data()` is true when a calendar
+  whether a shown widget reads the calendar or a private source. On the device (tried 2026-12-04:
+  the screen, slot data and preview refused without the code while a widget showed a private source,
+  also after a restart; with the source listed but not shown, the screen and data were open and the
+  preview still refused): `private_data()` is true when a calendar
   address is set or a shown widget reads a private source, so the web screen, the slot data
   and the error text follow the same rules as for the calendar. A scene preview needs the
   code when any source on the device is private or the scene previewed reads one, because it
@@ -678,16 +730,28 @@ only one page app (the check refuses two). A page app is a built-in source or a 
   below that. It is still a heuristic, **not measured on battery alone**: a full battery just
   unplugged passes until it sags, and a flat battery being charged reads low. Both fail safe
   (server mode turns itself off after a while; or is refused). Found to be on battery, the
-  device turns server mode off and says so in the status.
+  device turns server mode off and says so in the status. **Since 2026-12-04** one low reading is
+  not enough (the board, on USB, turned server mode off once while busy): it takes three in a row
+  over at least 90 s (`servermode::PowerWatch`), and the power is read every 30 s while serving.
 - **Push keys:** `key SOURCE_ID` on the console makes a key (16 random bytes, 32 hex digits),
   shows it once and keeps only its SHA-256; a new key ends the old one. A push needs the key
   in `X-Key`, and a source with no key yet refuses with 403.
-- **Known limits** (found in review, 2026-12-03): every accepted request to an app or a push
-  writes the data set to flash, so someone on the network could wear the store by sending many
-  (keys protect pushes; page apps are open): a minimum time between writes is wanted. A source
-  that both fetches and serves pages can lose a booking made while its fetch is running (the
-  fetch writes its older copy back). The web server's handler limit was raised from 32,
-  which the routes had just reached.
+- **Writes during a run (2026-12-05):** a fetch run keeps only the names it changed, on top of
+  whatever a page app or a push kept while it ran (`schedule::merge`); if both changed the same
+  name, the source runs once more on the new data, and fails if that happens again. A request or
+  a push whose data set changed under it is run again (three times, then 409). A write that
+  fails is now a 500 and changes nothing. Tested on the PC; **no built-in source both fetches
+  and serves pages, so the clash itself was not produced on the board**.
+- **Flash wear (2026-12-05):** the writes requests cause share one budget
+  (`servermode::WriteBudget`): 1 MB at once, coming back at 1 MB an hour, a write counting as at
+  least 4 KB. Over it, the answer is 429 with the seconds to wait and nothing changes; a request
+  that changes nothing writes nothing and is never refused. Fetch runs and the owner's import are
+  not counted. The budget is full again after a restart. That keeps a flood to about 24 erases
+  of each flash block a day if NVS spreads wear evenly (an estimate, not measured). It also
+  means someone flooding the app can keep others from writing for a while. Tried on the board
+  with large pushes: 11 accepted, then 429; a small booking still fitted.
+- **Known limit** (found in review, 2026-12-03): the web server's handler limit was raised from
+  32, which the routes had just reached.
 - **Tried on the board** (sample sources `bookings` and `stock-push` in a scene): off by default,
   `/apps/` and `/data/` answer 503; the question is on the panel and the middle button says no;
   the top button held turns it on (4.14 V counted as mains with the 4.10 V threshold); it
@@ -703,9 +767,29 @@ only one page app (the check refuses two). A page app is a built-in source or a 
   it as a press, through the same code as the buttons, so approvals can be tried with the board
   on a desk. There is no such web route on purpose: anyone on the network could then allow
   packages, addresses and server mode. USB is as much access as the buttons.
-- **Not built on the device:** the page widget with the QR code, the mark that stays, a
-  settings-page form for server mode, keys on the admin page, access codes for pages, the
-  `.local` name rule, export and import, local feeds. No deep sleep exists yet, so
+- **Local feeds (2026-12-04):** `GET /apps/ID/feed.json` is the data set without its private
+  values, served by the host for every page app; an app answers `{ ics = ... }` for a calendar
+  feed, as `bookings` does at `/feed.ics` (local times, no zone). Open like the pages, only in
+  server mode. `sources/room-feed.lua` reads another device's bookings for an overview.
+- **Export and import (2026-12-04):** `GET /export.json` and `POST /settings/import`, with the
+  code or password, and buttons on the device's web page (shown with an admin password set). The
+  file is JSON with every page app's and push source's data, private values included; import
+  replaces matching sources (same id and kind, else the only one of that kind), all or nothing.
+  **Differs from the sketch:** iCalendar is only a feed, not an export to import, and no time of
+  the last export is shown. Tried on the board with made-up bookings over the web routes: both
+  feeds (no private value in them), a backup, a cancelled booking restored from it, 401 without
+  the password, and a room feed reading the same board. Not tried: two devices, a calendar app
+  subscribing to the feed, the page's buttons with a real file.
+- **Page widget and mark (2026-12-05):** turning server mode on adds `widgets/page.lua`, one
+  cell, to a scene with a page app: the free cell nearest the bottom right (nothing if none is
+  free or it is there already). It shows a QR code and the address, and stays in the scene
+  after server mode is off, saying so. With server mode on and no page widget on the screen
+  (removed, a scene with only pushes, the full-screen layout), a 16-pixel mark is drawn in the
+  bottom right corner. The widget reads `slot("page")` (`on`, `title`, `host`, `path`, `url`).
+  Tried on the board: added on approval, the mark after removing it and on the full-screen
+  layout, gone when off. **Not tried:** scanning the code from the panel with a phone.
+- **Not built on the device:** a settings-page form for server mode, keys on the admin page, access codes for pages, the
+  `.local` name rule. No deep sleep exists yet, so
   "no sleep while serving" has nothing to stop. Data is in the same flash area as fetched data,
   which is erased if the area cannot be read, so bookings can be lost then.
 

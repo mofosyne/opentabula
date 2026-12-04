@@ -13,7 +13,8 @@
 //!     { "key": "url", "label": "Feed address", "type": "site", "default": "" } ] }
 //! ```
 //!
-//! A `site` is an `https://` address you choose (empty until you do). Its host is
+//! A `site` is an address you choose (empty until you do): `https://`, or `http://` and ports on
+//! the local network (`opentabula_core::address`). Its host is
 //! added to the hosts a source may contact, as if the manifest listed it. A `secret_site`
 //! is the same for an address that is a secret itself (a calendar's secret address): it has no
 //! default, is refused in a scene, is entered over the device's own access point, and only the
@@ -35,6 +36,7 @@
 //! widget reads it with `slot("stock")`. Numbers are whole. Shared by the emulator
 //! and the firmware.
 
+use opentabula_core::address;
 use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
 
@@ -145,27 +147,17 @@ impl Default for Manifest {
     }
 }
 
-/// The host of a `site`: `https://HOST/...`, with HOST a name a source may be approved
-/// for (see `valid_host`), no login and no port. Returned in lower case.
+/// A kind of data: a name and a version, such as `inventory/1` or `feed-items/2`.
+/// The host of a `site`, as it is approved: see [`address::origin`].
 pub fn site_host(url: &str) -> Result<String, String> {
     if url.len() > MAX_SITE || url.bytes().any(|b| b <= b' ' || b == 0x7F) {
-        return Err(format!("an https:// address of up to {MAX_SITE} characters, without spaces"));
+        return Err(format!("an address of up to {MAX_SITE} characters, without spaces"));
     }
-    let rest = url.strip_prefix("https://").ok_or("an address starting with https://")?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.contains('@') || authority.contains(':') {
-        return Err("an address without a login or a port".into());
-    }
-    let host = authority.to_ascii_lowercase();
-    if !valid_host(&host) {
-        return Err("an address on a public host name (not an IP address, localhost or a .local name)".into());
-    }
-    Ok(host)
+    address::origin(url)
 }
 
-/// A kind of data: a name and a version, such as `inventory/1` or `feed-items/2`.
 /// A secret address as it is kept: `webcal://` becomes `https://`; `None` unless the result is an
-/// `https://` address [`site_host`] accepts.
+/// address [`site_host`] accepts.
 pub fn normalize_secret_site(text: &str) -> Option<String> {
     let text = text.trim();
     let url = match text.get(..9) {
@@ -194,20 +186,10 @@ pub fn valid_kind(kind: &str) -> bool {
         && version.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// A host name a source may be approved for: letters, digits, dots and hyphens in
-/// lower case, with a dot, and not an address or a name on the local network.
+/// A host name a manifest's own `hosts` may list: on the internet only. The local
+/// network is reached only through a `site` setting the owner fills in.
 fn valid_host(host: &str) -> bool {
-    let labels_ok = host.split('.').all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'));
-    let address = host.bytes().all(|b| b.is_ascii_digit() || b == b'.');
-    host.len() <= 100
-        && host.contains('.')
-        && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
-        && labels_ok
-        && !address
-        && host != "localhost"
-        && !host.ends_with(".local")
-        && !host.ends_with(".localhost")
-        && !host.ends_with(".internal")
+    host.len() <= 100 && address::is_public(host)
 }
 
 fn valid_key(key: &str) -> bool {
@@ -352,7 +334,8 @@ fn read_setting(item: &Value) -> Result<Setting, String> {
         }
         "site" => {
             let default = text("default").ok_or(format!("{key}: no \"default\""))?;
-            if !default.is_empty() && site_host(default).is_err() {
+            // A default comes with the script, so it never points into the owner's network.
+            if !default.is_empty() && !site_host(default).is_ok_and(|h| address::is_public(&h)) {
                 return Err(format!("{key}: the default is empty or an https:// address"));
             }
             Kind::Site { default: default.to_string() }
@@ -528,6 +511,23 @@ impl Manifest {
             }
         }
         out
+    }
+
+    /// The secret settings a new version of a source still has, as the same kind
+    /// of secret as in `old`: the ones an update may hand on, once the owner has
+    /// approved it. A secret the new version lacks, or now means as another kind,
+    /// is not carried over.
+    pub fn secrets_carried_from(&self, old: &Manifest) -> Vec<&str> {
+        self.settings
+            .iter()
+            .filter(|s| matches!(s.kind, Kind::Secret | Kind::SecretText))
+            .filter(|s| {
+                old.settings
+                    .iter()
+                    .any(|o| o.key == s.key && core::mem::discriminant(&o.kind) == core::mem::discriminant(&s.kind))
+            })
+            .map(|s| s.key.as_str())
+            .collect()
     }
 
     /// The keys of the secret settings, in manifest order.
@@ -802,7 +802,7 @@ mod tests {
             r#"{"url":"feeds.example.org"}"#,
             r#"{"url":"https://127.0.0.1/a"}"#,
             r#"{"url":"https://localhost/a"}"#,
-            r#"{"url":"https://printer.local/a"}"#,
+            r#"{"url":"https://192.168.1.1.example.com:8443/a"}"#,
             r#"{"url":"https://example.com:8443/a"}"#,
             r#"{"url":"https://user@example.com/a"}"#,
             r#"{"url":"https://exam ple.com/a"}"#,
@@ -827,6 +827,13 @@ mod tests {
             assert!(Manifest::parse(bad).is_err(), "{bad}");
         }
         assert_eq!(site_host("https://A.b.example/x").unwrap(), "a.b.example");
+        // The owner may point a site at the local network; a script's own default may not.
+        let local = m.check(&map(r#"{"url":"http://192.168.1.5:8123"}"#)).unwrap();
+        assert_eq!(m.site_hosts(&m.resolve(&local)), ["http://192.168.1.5:8123", "news.example.com"]);
+        assert!(Manifest::parse(
+            r#"{"settings":[{"key":"u","label":"U","type":"site","default":"https://printer.local/"}]}"#
+        )
+        .is_err());
     }
 
     #[test]
@@ -935,5 +942,20 @@ mod tests {
 
     fn to_string(value: &Value) -> String {
         opentabula_core::json::to_json(value)
+    }
+
+    #[test]
+    fn an_update_carries_on_only_secrets_it_still_has_as_the_same_kind() {
+        let read =
+            |settings: &str| Manifest::parse(&format!(r#"{{"provides":"a/1","settings":[{settings}]}}"#)).unwrap();
+        let token = r#"{"key":"token","label":"T","type":"secret_text"}"#;
+        let url = r#"{"key":"url","label":"U","type":"secret_site"}"#;
+        let url_as_text = r#"{"key":"url","label":"U","type":"secret_text"}"#;
+        let more = r#"{"key":"extra","label":"E","type":"secret_text"}"#;
+        let old = read(&format!("{token},{url}"));
+        assert_eq!(read(&format!("{token},{url},{more}")).secrets_carried_from(&old), ["token", "url"]);
+        assert_eq!(read(url).secrets_carried_from(&old), ["url"]);
+        assert_eq!(read(&format!("{token},{url_as_text}")).secrets_carried_from(&old), ["token"]);
+        assert!(read("").secrets_carried_from(&old).is_empty());
     }
 }

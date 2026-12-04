@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use opentabula_script::package::{Package, PackageKind};
+use opentabula_script::package::{library_for, Package};
 use opentabula_script::scene::{package_script, PackagePart};
 
 include!(concat!(env!("OUT_DIR"), "/builtin.rs"));
@@ -99,16 +99,16 @@ pub fn manifest(script: &str) -> Option<String> {
     source_name(script).and_then(|name| find(SOURCE_MANIFESTS, name)).map(String::from)
 }
 
-/// A library for `require(name)`: one built into the firmware, else an approved
-/// library package, whose id has `-` where the name has `_`.
-pub fn library(name: &str) -> Option<String> {
+/// A library for `require(name)` in `script`: one built into the firmware, else, for
+/// a package's script, a library package it `uses` (`package::library_for`).
+pub fn library(script: &str, name: &str) -> Option<String> {
     if let Some(lua) = find(LIBRARIES, name) {
         return Some(lua.to_string());
     }
-    let id = name.replace('_', "-");
+    let (id, _) = package_script(script)?;
     let all = packages();
-    let package = all.iter().find(|p| p.id == id && p.kind == PackageKind::Library)?;
-    package.library.as_ref().map(|part| part.lua.clone())
+    let package = all.iter().find(|p| p.id == id)?;
+    library_for(package, &all, name).map(String::from)
 }
 
 /// A scene from `layouts/scenes/NAME.json`.
