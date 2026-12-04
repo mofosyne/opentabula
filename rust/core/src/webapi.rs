@@ -186,7 +186,7 @@ pub fn api_document(layout_api: &str) -> String {
     );
     out.push_str(&table(false));
     out.push_str(
-        "\n## Changing settings\n\nOnly while the settings page is open on the device (middle button, or its access point page: top button there, or hold the middle one). Send the code shown there in an `X-Code` header, and the fields as `application/x-www-form-urlencoded`. The reply is plain text: 202 accepted, 400 bad field, 401 wrong code, 403 settings page closed or not allowed over this link, 429 too many wrong codes. Traffic is not encrypted.\n\n| POST | What it does |\n|---|---|\n",
+        "\n## Changing settings\n\nOnly while the settings page is open on the device (middle button, or its access point page: top button there, or hold the middle one). Send the code shown there in an `X-Code` header, and the fields as `application/x-www-form-urlencoded`. The reply is plain text: 202 accepted, 400 bad field, 401 wrong code, 403 settings page closed or not allowed over this link, 429 too many wrong codes. With an admin password set (`/settings/password`), send it in `X-Code` instead: changes then work with the settings page closed. Add `X-Approve: 1` with the password to answer yes to the question the change makes the device ask (a new address for a source, a package, server mode), in place of holding the top button; only a question that request itself caused is answered, and server mode still needs mains power. Traffic is not encrypted.\n\n| POST | What it does |\n|---|---|\n",
     );
     out.push_str(&table(true));
     out.push('\n');

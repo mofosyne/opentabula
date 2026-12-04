@@ -502,8 +502,12 @@ Content-Type: application/json
   device is a later step (a self-signed certificate means a browser warning; unmeasured on the board).
   Built and tested on the PC (`rust/core/src/password.rs`, `settings.rs`); the firmware part (stored
   as `adm`, console `password`, USB helper form) is written without the board and **not compiled or
-  tried**. **Not done:** approving hosts, packages and server mode by password instead of the top
-  button (the button stays required), and showing secrets on the admin page.
+  tried**. **Approvals:** a request with the password and `X-Approve: 1` answers yes to the question
+  that request itself makes the device ask (a new address for a source, a package added by URL or
+  updated, server mode) instead of the top-button hold; a question already waiting is never answered
+  by another request, and server mode still needs mains power. Without `X-Approve`, or without the
+  password (the screen's code does not count), the button is still required. Written without the board,
+  **not compiled or tried**. **Not done:** showing secrets on the admin page (the page is not built).
 - **Secret settings (2026-12-03):** a setting of type `secret_site` is an `https://` address that is a
   secret itself (a calendar's secret address, a URL with a token). It has no default, a scene or
   package cannot carry it (a scene that does is refused), and it is not in `/scene.json`, errors, status

@@ -28,6 +28,9 @@ const EDITOR: &str = include_str!("../../emulator/src/editor.html");
 /// A custom header: another site's page cannot send it without a CORS preflight,
 /// which this server does not answer.
 const CODE_HEADER: &str = "X-Code";
+/// `X-Approve: 1`, with the admin password in `X-Code`, answers yes to the question the request
+/// makes the device ask (a new address, a package, server mode), as holding the top button does.
+const APPROVE_HEADER: &str = "X-Approve";
 /// Fits the longest calendar address, encoded, or a full scene.
 const BODY_LIMIT: usize = 4096;
 
@@ -129,13 +132,14 @@ fn screen(shared: &Mutex<Shared>, code: &str) -> Result<Vec<u8>, Reply> {
     Ok(encode_png(&copy))
 }
 
-fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form) -> Reply {
+fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, approve: bool) -> Reply {
     let mut s = shared.lock().unwrap();
     let own_link = s.access_point;
     let answer = accept_change(endpoint, &mut s.access, code, form, own_link);
     let reply = match answer {
         Ok((change, mut reply)) => {
             s.pending = Some(change);
+            s.pending_approved = approve && s.access.used_password();
             s.ap_used_at = Instant::now();
             if own_link {
                 // There is no internet here to talk about.
@@ -183,6 +187,7 @@ fn devices(shared: &Shared) -> Value {
 
 fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
     let code = request.header(CODE_HEADER).unwrap_or("").to_string();
+    let approve = request.header(APPROVE_HEADER) == Some("1");
     // Which requests arrive, never their contents: helps when a phone cannot
     // reach the page. The status page polls every 10 s, so it is left out.
     if route.endpoint != Endpoint::Status {
@@ -322,9 +327,13 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 Ok((sources, placed)) => {
                     let waiting = crate::new_hosts(&sources, &s.approved_hosts).len();
                     s.pending = Some(Change::Scene(opentabula_script::scene::format_scene(&sources, &placed)));
+                    let approved = approve && s.access.used_password();
+                    s.pending_approved = approved;
                     drop(s);
                     log::info!("web: scene accepted, {} widgets", placed.len());
-                    let message = if waiting > 0 {
+                    let message = if waiting > 0 && approved {
+                        "Accepted. It uses an address not allowed yet, which the password approves.\n"
+                    } else if waiting > 0 {
                         "Accepted. It uses an address not allowed yet: hold the top button on the device to allow it.\n"
                     } else {
                         "Saved. It shows when the settings page on the device is closed.\n"
@@ -360,7 +369,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };
-            let answer = change(shared, route.endpoint, &code, &parse_form(&body));
+            let answer = change(shared, route.endpoint, &code, &parse_form(&body), approve);
             reply(request, answer.status, route.content_type, format!("{}\n", answer.message).as_bytes())
         }
     }

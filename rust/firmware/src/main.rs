@@ -145,6 +145,9 @@ pub struct Shared {
     /// The addresses of sources' `secret_site` settings: source id, then setting key, then the
     /// address. Only that source's fetch run reads them; never the web, a scene or the status.
     pub source_secrets: Value,
+    /// The change waiting in `pending` came with the admin password and `X-Approve: 1`: if it
+    /// makes the device ask a question, that is answered yes at once, as the top button would.
+    pub pending_approved: bool,
     /// A page app or a push changed a data set: the main loop redraws.
     pub redraw: bool,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
@@ -1497,8 +1500,16 @@ impl Device {
     }
 
     fn apply_pending(&mut self) {
-        let Some(change) = self.shared().pending.take() else { return };
+        let (change, approved) = {
+            let mut s = self.shared();
+            let approved = std::mem::take(&mut s.pending_approved);
+            (s.pending.take(), approved)
+        };
+        let Some(change) = change else { return };
         FreeRtos::delay_ms(500); // let the reply leave before the network goes away
+        // Only a question this very change asks may be answered by the request, never one that
+        // was already waiting for the top button.
+        let waiting_before = self.approval.as_ref().map(|a| a.since);
         match change {
             Change::Location { position, place } => self.set_location(position, &place),
             Change::Calendar(url) => self.set_calendar(url),
@@ -1510,6 +1521,10 @@ impl Device {
             Change::Package(change) => self.change_package(change),
             Change::ServerMode(false) => self.set_server_mode(false),
             Change::ServerMode(true) => self.ask_server_mode(),
+        }
+        if approved && self.approval.as_ref().map(|a| a.since).is_some_and(|since| Some(since) != waiting_before) {
+            println!("approved with the admin password");
+            self.approve();
         }
     }
 
@@ -1850,6 +1865,7 @@ fn main() {
         on_mains: false,
         server_note: String::new(),
         push_keys: apps::load_keys(),
+        pending_approved: false,
         source_secrets: keep::load_secrets().and_then(|text| from_json(&text)).filter(|v| matches!(v, Value::Map(_))).unwrap_or_else(Value::map),
         redraw: false,
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
