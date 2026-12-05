@@ -40,7 +40,11 @@ use opentabula_core::canvas::{Align, Black, Canvas, White, FRAME_BYTES};
 use opentabula_core::firmware::{self, Trial};
 use opentabula_core::font::find_font;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
-use opentabula_core::pages::{draw_access_point, draw_settings, AccessPointInfo, SettingsInfo};
+use opentabula_core::pages::{
+    draw_access_point, draw_battery_empty, draw_settings, mark_low_battery, AccessPointInfo, SettingsInfo,
+};
+use opentabula_core::power::{self, Charge, ChargeWatch, Quiet};
+use opentabula_core::redraw;
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::servermode;
 use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy};
@@ -183,6 +187,9 @@ pub struct Shared {
     pub awake_because: &'static str,
     pub woke: &'static str,
     pub sleep_counts: Counts,
+    /// The hours without Wi-Fi, as chosen, and how the battery stands.
+    pub quiet: String,
+    pub charge: Charge,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
     /// "in use by another device".
     pub name_state: String,
@@ -213,6 +220,11 @@ impl Shared {
         }
         if let Some(calendar) = slots.get_mut("cal") {
             calendar.set("stale", self.calendar_stale);
+        }
+        // Ended events leave, and days move on, without fetching again.
+        let local = self.context().local_time;
+        if let (Some(calendar), true) = (slots.get_mut("cal"), local != 0) {
+            *calendar = redraw::calendar_at(calendar, local);
         }
         slots.set("page", scene::page_slot(&self.sources, &builtin::manifest, self.server_mode, &self.ip));
         slots
@@ -277,6 +289,8 @@ impl Shared {
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
             .set("uptime_s", self.started.elapsed().as_secs() as i64)
             .set("sleep", self.sleep_policy)
+            .set("quiet", self.quiet.as_str())
+            .set("charge", self.charge.name())
             .set("awake_because", self.awake_because)
             .set("woke", self.woke)
             .set("timer_wakes", self.sleep_counts.timer_wakes)
@@ -495,6 +509,16 @@ struct Device {
     picture: Option<u64>,
     /// The web copy of the panel has been drawn since this start or wake.
     web_copy: bool,
+    /// When the panel was last refreshed, and how long ago that was then.
+    refreshed: Option<(Instant, Duration)>,
+    /// When time alone next changes the screen.
+    redraw_at: Option<Instant>,
+    /// This start was a wake on the timer.
+    timer_woke: bool,
+    charge: ChargeWatch,
+    charge_changed: bool,
+    /// A console test: the battery voltage to pretend.
+    test_millivolts: Option<i64>,
     /// While a wake's fetches run: the screen is drawn once, after them.
     holding_draw: bool,
     draw_wanted: bool,
@@ -545,13 +569,27 @@ impl Device {
     }
 
     fn read_battery(&mut self) {
-        let volts = self.battery.as_mut().and_then(|b| b.volts());
+        let measured = self.battery.as_mut().and_then(|b| b.volts());
+        let volts = self.test_millivolts.map(|mv| mv as f32 / 1000.0).or(measured);
         let high = volts.is_none_or(|v| v >= MAINS_VOLTS);
         self.power_read_at = Instant::now();
         let on_mains = self.power.observe(high, self.epoch.elapsed().as_secs());
+        // A pretended voltage is also pretended to be all the power there is.
+        let usb = self.test_millivolts.is_none() && sleep::usb_host();
+        let powered = usb || volts.is_none_or(|v| v >= MAINS_VOLTS);
+        let before = self.charge.charge;
+        let charge = self.charge.observe(volts, powered, sleep::clock());
+        if charge != before {
+            println!("battery: {}", charge.name());
+            self.charge_changed = true;
+            if before == Charge::Empty {
+                self.next_update = Instant::now();
+            }
+        }
         let turn_off = {
             let mut s = self.shared();
             s.battery = volts;
+            s.charge = charge;
             s.on_mains = on_mains;
             let off = s.server_mode && !servermode::stays_on(s.server_mode, on_mains);
             if off {
@@ -686,6 +724,9 @@ impl Device {
             (s.slots_for_drawing(), s.data.clone(), s.context(), s.scene.clone())
         };
         let summary = render_main(&mut self.frame, &slots, &data, context, &placed);
+        if self.charge.charge == Charge::Low {
+            mark_low_battery(&mut Canvas::new(&mut self.frame));
+        }
         info!("script: {summary}");
         let mut s = self.shared();
         s.script = summary;
@@ -753,13 +794,16 @@ impl Device {
             self.draw_access_point_page();
         } else if self.show_settings {
             self.draw_settings_page();
+        } else if self.charge.charge == Charge::Empty {
+            self.draw_empty_page();
         } else {
             self.draw_main();
         }
         self.drawn_once = true;
         self.web_copy = true;
         let picture = rules::picture_hash(&self.frame);
-        if self.picture == Some(picture) {
+        let daily = self.refreshed.is_some_and(|(at, age)| redraw::refresh_due((at.elapsed() + age).as_secs() as i64));
+        if self.picture == Some(picture) && !daily {
             info!("panel: unchanged, not refreshed");
             let mut s = self.shared();
             if s.shown != self.frame {
@@ -767,6 +811,8 @@ impl Device {
                 s.shown.copy_from_slice(&self.frame);
                 s.screen_version = s.screen_version.wrapping_add(1);
             }
+            drop(s);
+            self.plan_redraw();
             return;
         }
         self.picture = None;
@@ -775,6 +821,7 @@ impl Device {
             Ok(Some(ms)) => {
                 self.panel_ok = true;
                 self.picture = Some(picture);
+                self.refreshed = Some((Instant::now(), Duration::ZERO));
                 info!("panel: refreshed, busy {ms} ms, {} ms in all", started.elapsed().as_millis())
             }
             Ok(None) => info!("panel: no completion signal"),
@@ -783,6 +830,49 @@ impl Device {
         let mut s = self.shared();
         s.shown.copy_from_slice(&self.frame);
         s.screen_version = s.screen_version.wrapping_add(1);
+        drop(s);
+        self.plan_redraw();
+    }
+
+    fn draw_empty_page(&mut self) {
+        let volts = self.shared().battery;
+        draw_battery_empty(&mut Canvas::new(&mut self.frame), volts);
+        let mut s = self.shared();
+        s.page = "battery";
+        s.secrets = Secrets::None;
+    }
+
+    /// The local time, once the clock and the place are known.
+    fn local_now(&self) -> Option<i64> {
+        Some(self.shared().context().local_time).filter(|t| *t != 0)
+    }
+
+    /// Seconds until time alone changes the screen, or the panel wants its daily refresh.
+    fn redraws_due(&self) -> Vec<i64> {
+        let mut due = Vec::new();
+        if let Some(local) = self.local_now() {
+            due.push(redraw::next_change(local, self.shared().slots.get("cal")));
+        }
+        if let Some((at, age)) = self.refreshed {
+            due.push(redraw::REFRESH_AT_LEAST - (at.elapsed() + age).as_secs() as i64);
+        }
+        due.into_iter().map(|d| d.max(rules::MIN_SLEEP)).collect()
+    }
+
+    fn plan_redraw(&mut self) {
+        self.redraw_at = self.redraws_due().into_iter().min().map(|d| self.instant_in(d));
+    }
+
+    /// Why scheduled use of Wi-Fi is to wait, if it is: the battery is empty, or these are
+    /// the quiet hours and the device woke by itself on battery. What the owner asks for
+    /// still runs, except on an empty battery.
+    fn network_held(&self) -> Option<&'static str> {
+        if self.charge.charge == Charge::Empty {
+            return Some("the battery is empty");
+        }
+        let asleep_by_itself = self.timer_woke && self.pressed_at.is_none() && self.conditions().on_battery_terms();
+        let quiet = Quiet::parse(&self.config.quiet).filter(|_| asleep_by_itself)?;
+        quiet.holds(self.local_now()?).then_some("quiet hours")
     }
 
     fn show_main_if_due(&mut self, changed: bool) {
@@ -1943,6 +2033,10 @@ impl Device {
         self.forecast_failures = carried.forecast_failures;
         self.test_left = carried.test_left;
         self.test_seconds = carried.test_seconds;
+        self.test_millivolts = carried.test_millivolts;
+        self.charge = carried.charge;
+        self.refreshed = carried.refreshed_age.map(|a| (Instant::now(), age(a)));
+        self.shared().charge = carried.charge.charge;
         self.next_update = self.instant_in(carried.forecast_in - slept);
         self.zone = carried.zone.clone();
         let kept = keep::load("weather");
@@ -1970,6 +2064,18 @@ impl Device {
             if let Some((_, status)) = carried.sources.iter().find(|(id, _)| *id == job.id) {
                 job.status = rules::from_ages(*status, slept, now);
             }
+        }
+        // How each source's last run went, for the web page, which would otherwise show
+        // nothing until the next run.
+        for job in self.jobs.iter().filter(|job| job.status.last_attempt.is_some()) {
+            let kept = keep::load(&schedule::store_key(&job.id)).map(|(set, _)| set);
+            let why = kept.as_ref().and_then(|set| set.get("error")).and_then(Value::as_str);
+            let text = match (job.status.failures, why) {
+                (0, None) => "ok",
+                (_, Some(why)) => why,
+                (_, None) => "the last run failed",
+            };
+            self.shared().source_status.set(&job.id, text.to_string());
         }
         self.next_sources = schedule::next_wake(&self.jobs, now).map(|at| self.instant_in(at - now));
     }
@@ -2001,6 +2107,9 @@ impl Device {
             calendar,
             calendar_age: self.calendar_got.map(|(at, age)| secs(at.elapsed() + age)),
             last_calendar: s.last_calendar.clone(),
+            refreshed_age: self.refreshed.map(|(at, age)| secs(at.elapsed() + age)),
+            charge: self.charge,
+            test_millivolts: self.test_millivolts,
             sources: self.jobs.iter().map(|j| (j.id.clone(), rules::to_ages(j.status, clock))).collect(),
             counts,
             test_left: self.test_left,
@@ -2020,25 +2129,42 @@ impl Device {
         // The calendar is not in flash: if it could not be carried, it is fetched again
         // before anything is drawn without it.
         let calendar_lost = !self.config.calendar.is_empty() && self.calendar_got.is_none();
-        let forecast = calendar_lost || rules::runs_now(forecast_in, FORECAST_TOLERANCE, sources_due);
+        let held = self.network_held();
+        let forecast = held.is_none() && (calendar_lost || rules::runs_now(forecast_in, FORECAST_TOLERANCE, sources_due));
         self.holding_draw = true;
-        if forecast {
-            self.update();
-        }
-        if sources_due || (forecast && !self.jobs.is_empty()) {
-            self.run_sources(forecast);
+        if let Some(why) = held {
+            info!("wake: no Wi-Fi, {why}");
+        } else {
+            if forecast {
+                self.update();
+            }
+            if sources_due || (forecast && !self.jobs.is_empty()) {
+                self.run_sources(forecast);
+            }
         }
         self.holding_draw = false;
-        let wanted = std::mem::take(&mut self.draw_wanted);
-        self.show_main_if_due(wanted);
+        self.draw_wanted = false;
+        // Drawn on every timer wake, since time alone may have changed it; the panel is only
+        // refreshed if the picture differs. Not without a calendar that is there to be shown.
+        let incomplete = held.is_some() && calendar_lost && self.charge.charge != Charge::Empty;
+        if !incomplete {
+            self.show_main_if_due(true);
+        }
     }
 
     /// Seconds until each thing that needs the device awake again.
     fn deadlines(&self) -> Vec<i64> {
+        if self.charge.charge == Charge::Empty {
+            return vec![power::EMPTY_CHECK];
+        }
         let now = Instant::now();
         let until = |at: Instant| at.saturating_duration_since(now).as_secs() as i64;
-        let mut due = vec![until(self.next_update)];
-        due.extend(self.next_sources.map(until));
+        // Wi-Fi waits out the quiet hours; the screen does not.
+        let quiet = Quiet::parse(&self.config.quiet).zip(self.local_now());
+        let network = |due_in: i64| quiet.map_or(due_in, |(q, local)| q.defer(due_in, local));
+        let mut due = vec![network(until(self.next_update))];
+        due.extend(self.next_sources.map(|at| network(until(at))));
+        due.extend(self.redraws_due());
         // Data going out of date changes the screen.
         let forecast_age = self
             .fetched_at
@@ -2114,6 +2240,44 @@ impl Device {
         } else {
             println!("usage: sleep | sleep auto|always|never | sleep test CYCLES [SECONDS]");
         }
+    }
+
+    fn quiet_command(&mut self, rest: &str) {
+        let chosen = match rest.trim() {
+            "" => {
+                let set = if self.config.quiet.is_empty() { "none" } else { &self.config.quiet };
+                return println!("quiet hours: {set} (quiet HH:MM-HH:MM | quiet off)");
+            }
+            "off" => String::new(),
+            text => match Quiet::parse(text) {
+                Some(quiet) => quiet.text(),
+                None => return println!("usage: quiet HH:MM-HH:MM | quiet off"),
+            },
+        };
+        self.config.quiet = chosen.clone();
+        self.save();
+        println!("quiet hours: {}", if chosen.is_empty() { "none" } else { &chosen });
+        self.shared().quiet = chosen;
+    }
+
+    fn battery_command(&mut self, rest: &str, separator: char) {
+        let mut rest = rest;
+        let first = console::take_word(&mut rest, separator);
+        if first == "test" {
+            let volts = rest.trim().parse::<f64>().ok().filter(|v| (2.6..=4.3).contains(v));
+            if volts.is_none() && rest.trim() != "off" {
+                return println!("usage: battery test VOLTS | battery test off");
+            }
+            self.test_millivolts = volts.map(|v| (v * 1000.0).round() as i64);
+            self.charge = ChargeWatch::default();
+            self.charge_changed = true;
+            self.read_battery();
+            return;
+        }
+        self.read_battery();
+        let volts = self.shared().battery.map_or("not read".into(), |v| format!("{v:.2} V"));
+        let pretend = if self.test_millivolts.is_some() { " (pretended)" } else { "" };
+        println!("battery: {volts}{pretend}, {}", self.charge.charge.name());
     }
 
     /// `None` goes back to the device's own name only.
@@ -2605,6 +2769,8 @@ impl Device {
                 }
             }
             "sleep" => self.sleep_command(rest, separator),
+            "quiet" => self.quiet_command(rest),
+            "battery" => self.battery_command(rest, separator),
             "firmware" => match rest {
                 "check" => self.firmware_from_site(false),
                 "install" => self.firmware_from_site(true),
@@ -2670,7 +2836,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], battery [test VOLTS|off], fetch, redraw, settings, \
                  ap, forget"
             ),
         }
@@ -2838,6 +3004,8 @@ fn main() {
         awake_because: "",
         woke,
         sleep_counts,
+        quiet: config.quiet.clone(),
+        charge: Charge::Fine,
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
@@ -2859,6 +3027,12 @@ fn main() {
         drawn_once: false,
         picture: None,
         web_copy: false,
+        refreshed: None,
+        redraw_at: None,
+        timer_woke: cause == sleep::Cause::Timer,
+        charge: Default::default(),
+        charge_changed: false,
+        test_millivolts: None,
         holding_draw: false,
         draw_wanted: false,
         forecast_failures: 0,
@@ -2986,7 +3160,14 @@ fn main() {
             info!("access point: closed after {AP_IDLE_MINUTES} minutes unused");
             device.close_settings();
         }
-        if Instant::now() >= device.next_update {
+        if std::mem::take(&mut device.charge_changed) {
+            device.show_main_if_due(true);
+        }
+        if device.redraw_at.is_some_and(|at| Instant::now() >= at) && !device.show_settings && device.approval.is_none() {
+            device.redraw_at = None;
+            device.show();
+        }
+        if Instant::now() >= device.next_update && device.network_held().is_none() {
             device.update();
         } else {
             device.show_main_if_due(false);
@@ -2995,7 +3176,7 @@ fn main() {
         if device.power_read_at.elapsed() >= POWER_EVERY {
             device.read_battery();
         }
-        if device.next_sources.is_some_and(|at| Instant::now() >= at) {
+        if device.next_sources.is_some_and(|at| Instant::now() >= at) && device.network_held().is_none() {
             device.run_sources(false);
         }
         let conditions = device.conditions();

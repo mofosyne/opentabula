@@ -8,7 +8,7 @@ Reading is open to anyone on the same network, except what is marked private bel
 |---|---|
 | `/` | Web page: the current screen, status and settings. |
 | `/screen.png` | What is on the panel now: 800x480, 1-bit. On the settings page the QR code and access code are blanked. With a calendar set, the main screen is private: send the code in `X-Code` to get it, as it would be drawn now. |
-| `/status.json` | Network, battery, last update and script result. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. A sleeping device does not answer. |
+| `/status.json` | Network, battery, last update and script result. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). A sleeping device does not answer. |
 | `/slots.json` | Every slot with its current value, as `slot(name)` returns it. `{}` when there is no data. With a calendar set, needs the code in `X-Code`. |
 | `/api.md` | This document. |
 | `/devices.json` | Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard. |

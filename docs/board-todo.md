@@ -31,6 +31,11 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
    **To try:** the "Screen" list and calendar form in a browser against the board, over the
    access point, News allowed with the top button, and a real calendar (never commit it).
 
+9. **Deep sleep** ([sleep.md](sleep.md), "Not tried"). Unplug USB with `sleep always` set: does it
+   sleep, wake on time and wake on each button (top and bottom refresh, middle opens settings, held
+   middle the access point)? Leave it over midnight and with quiet hours set. Then measure the sleep
+   current and the charge of a wake, and check the low and empty voltages as the battery runs down.
+
 ## Build next (needs the board)
 
 0. **Firmware updates** (`docs/updates.md`): upload, rollback and updating from the website

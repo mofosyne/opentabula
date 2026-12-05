@@ -9,6 +9,9 @@ use esp_idf_svc::hal::adc::ADC1;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Gpio1, Gpio6, Output, PinDriver};
 
+/// At least 20 ms: three ticks.
+const SETTLE_MS: u32 = 30;
+
 pub struct Battery {
     read: Box<dyn FnMut() -> Option<u16>>,
     enable: PinDriver<'static, Output>,
@@ -27,7 +30,9 @@ impl Battery {
     /// Volts at the battery, or `None` when no battery is read (below 2.5 V).
     pub fn volts(&mut self) -> Option<f32> {
         self.enable.set_high().ok()?;
-        FreeRtos::delay_ms(10);
+        // The divider takes a few milliseconds to come up (seen on the board), and a delay
+        // of 10 ms here is one 10 ms tick, which can end at once.
+        FreeRtos::delay_ms(SETTLE_MS);
         let readings: Vec<u32> = (0..16).filter_map(|_| (self.read)().map(u32::from)).collect();
         let _ = self.enable.set_low();
         if readings.is_empty() {

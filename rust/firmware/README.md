@@ -124,8 +124,12 @@ one until this one matches it.
 - `button top|middle|bottom [hold]` on the USB console presses a button as if by hand
   (not over the network, by design).
 
+- Deep sleep on battery, with quiet hours and low and empty battery screens: see
+  [docs/sleep.md](../../docs/sleep.md). Console: `sleep [auto|always|never]`,
+  `sleep test CYCLES [SECONDS]`, `quiet [HH:MM-HH:MM|off]`, `battery [test VOLTS|off]`.
+  **Not yet tried on the battery alone.**
+
 **Not yet:**
-- Deep sleep.
 - Turning server mode and page apps on (phase 6b).
 
 Settings use the C++ firmware's keys and formats, so switching between the two

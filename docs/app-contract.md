@@ -431,7 +431,8 @@ alone (a starting guess).
 **Cost.** The settings page shows how often each widget wakes the board and for
 how long. What costs most: Wi-Fi sessions, then panel refreshes (a full refresh
 takes about 4 s), then waking at all; the reading itself and a Lua run are small.
-Measured figures come with deep sleep.
+Deep sleep is built ([sleep.md](sleep.md)); the wake counts per widget and measured
+figures are not.
 
 ## Sensors
 
@@ -789,8 +790,8 @@ only one page app (the check refuses two). A page app is a built-in source or a 
   Tried on the board: added on approval, the mark after removing it and on the full-screen
   layout, gone when off. **Not tried:** scanning the code from the panel with a phone.
 - **Not built on the device:** a settings-page form for server mode, keys on the admin page, access codes for pages, the
-  `.local` name rule. No deep sleep exists yet, so
-  "no sleep while serving" has nothing to stop. Data is in the same flash area as fetched data,
+  `.local` name rule. Server mode keeps the device from
+  [sleeping](sleep.md) (not tried on the board). Data is in the same flash area as fetched data,
   which is erased if the area cannot be read, so bookings can be lost then.
 
 ### Server mode

@@ -35,8 +35,8 @@ Liked, not yet decided: CBOR for release metadata, and ROMFS inside ROMFS as the
 - Rollback is on (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). New firmware is kept once a frame
   has reached the panel, the web server runs and 60 s have passed. A reset or crash before
   then goes back; so does a failed test after 10 minutes, and a separate task restarts a hung
-  trial after 11. The internet is not part of the test. There is no deep sleep yet; when there
-  is, the trial must end before the first one.
+  trial after 11. The internet is not part of the test. The device does not
+  [sleep](sleep.md) while firmware is on trial.
 - `status.json`: `firmware_version`, `firmware_slot`, `firmware_on_trial`, `firmware_note`.
   Console: `firmware`.
 - The version is `git describe` at build time (`build.sh` makes ESP-IDF pick up a new one). Two

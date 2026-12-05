@@ -1,0 +1,153 @@
+# Deep sleep
+
+**Status, 2026-12-05:** built into the Rust firmware, and tried on the board only on USB power,
+with a console test that makes it sleep anyway. **Not yet tried on the battery alone, and nothing
+about battery life is measured.**
+
+Rules: `rust/core/src/sleep.rs`, `power.rs` and `redraw.rs` (host tests). Device side: `rust/firmware/src/sleep.rs` and
+`main.rs`.
+
+## When it sleeps
+
+The device sleeps when nothing keeps it awake. These always keep it awake: new firmware on trial,
+an update arriving or waiting, a question on the screen, the access point, the settings page,
+server mode, a change from the web not yet applied, a button pressed in the last 30 seconds, and
+the first 60 seconds after a reset or power-on.
+
+Then the power decides:
+
+| `sleep` on the USB console | Computer on USB | Battery reads 4.10 V or more | Reads less |
+|---|---|---|---|
+| `auto` (default) | awake | awake | sleeps |
+| `always` | awake | sleeps | sleeps |
+| `never` | awake | awake | awake |
+
+- **There is no USB power signal on this board.** ESP-IDF sees a computer on the USB port, but a
+  charger without data can only be guessed from the battery voltage. In `auto`, a freshly charged
+  battery therefore stays awake until it drops below 4.10 V (how long is not measured); `always`
+  avoids that, and then also sleeps on a charger.
+- The choice is kept in flash. It is set on the console only; the web page has no control yet.
+
+## While asleep
+
+- The radio and the panel's power are off. The picture stays on the panel.
+- The web page, mDNS, server mode and page apps are not reachable. The USB port disappears.
+- **To reach it:** press the middle button (settings page; on battery it closes after 10 minutes
+  without a button, console line or change) or hold it (access point). With a computer on USB, any
+  button wakes it and it then stays awake, so flashing needs no BOOT button.
+
+## Waking
+
+- A timer, set for the earliest of: the next forecast, the next source run, the moment data
+  becomes out of date, and the next change that time alone brings (below). Never less than 30
+  seconds, never more than a day.
+- **Redraw without Wi-Fi:** at midnight, when one of today's events ends, and a day after the last
+  panel refresh. The calendar is moved on from what was fetched: ended events leave, "tomorrow"
+  becomes "today". The panel is refreshed at least daily, changed or not.
+- A source within its tolerance shares the forecast's Wi-Fi session, and a forecast due within 10
+  minutes shares a source's. The screen is drawn once, after both, and refreshed only if the
+  picture differs from the one on the panel.
+- The three buttons (GPIO 2, 3 and 5, low when pressed). Top or bottom refreshes. A button that
+  is held or stuck when the device goes to sleep does not wake it.
+- On battery a failed forecast backs off as sources do (a quarter of 30 minutes but at least 10
+  minutes, then 30, 60 and at most 120), instead of retrying every 2 minutes.
+
+## Quiet hours
+
+`quiet 23:00-06:00` on the USB console (`quiet off` ends it); none by default. In those hours a
+device on battery that wakes by itself does not use Wi-Fi: the forecast and sources wait for the
+end. The screen is still redrawn for the date and the calendar, and a button still fetches. Set on
+the console only.
+
+## Low and empty battery
+
+| Charge | Entered | What happens |
+|---|---|---|
+| low | 3.55 V or less | a small battery mark in the top right corner |
+| empty | 3.40 V or less, twice, at least 60 s apart | a "Please charge" screen; no scheduled Wi-Fi or refresh by button; it looks again every hour |
+
+- Each state is left only 0.08 V above where it was entered. A computer on USB, or 4.10 V or more,
+  ends both.
+- **The two voltages are first guesses**, not taken from a discharge of this battery.
+- `battery test VOLTS` on the console pretends a reading (`battery test off` ends it).
+  `status.json` has `charge`.
+
+## Kept across sleep
+
+- In flash, as before: settings, data sets, the forecast.
+- In RTC memory (6 KB), which a reset or power cut empties: the schedule, a hash of the picture on
+  the panel, the time zone, wake counts, and the calendar. **The calendar is never written to
+  flash.** If it does not fit, it is left out and fetched again on the next wake.
+- The clock runs through sleep and is set again from the network whenever the device is online.
+
+## Looking at it
+
+- `sleep` on the console: the choice, what keeps it awake, what started it, wake counts, and how
+  long it was awake before the last sleep. `status.json` has the same.
+- `sleep test CYCLES [SECONDS]`: the next sleeps ignore USB and mains power, each at most
+  `SECONDS` long if given. Everything else that keeps it awake still does. A reset ends the test.
+
+## Tried on the board
+
+On USB power, 2026-12-05, with `sleep test` (sleeps of 15 to 40 s unless said):
+
+- Sleeping and waking on the timer. A computer on USB otherwise kept it awake.
+- A wake with nothing to fetch: about 3.1 s awake (`last_awake_ms`, without the bootloader), and the
+  panel not refreshed because the picture was the same.
+- New firmware on trial (forced by marking the boot selector) did not sleep; it was kept after about
+  60 s, then slept, woke and was not rolled back.
+- The settings page held it awake and closed itself after 10 minutes unused.
+- With pretended voltages: the low mark, then the empty state after about 60 s, its screen, and two
+  wakes without Wi-Fi.
+- Quiet hours: a wake inside them skipped Wi-Fi.
+- A source: the project's sample feed on the News screen was fetched, and was still drawn after two
+  wakes, without being fetched again before it was due.
+- One sleep of its own length (about 22 minutes): woke on the timer, fetched the forecast, still
+  drew the news, and did not refresh the panel because the picture was the same.
+
+**A fault found and fixed:** the version first published (commit `4e47731`) could read the battery
+before the voltage divider had settled, because a one-tick delay may end at once. A missing or low
+reading could then keep a battery device awake. The reading now waits 30 ms.
+
+## Not tried
+
+- Running on the battery alone, and charging from a charger without data.
+- Waking with a physical button (console presses cannot wake a sleeping board).
+- Midnight, event-end and daily redraws on the board (host tests only).
+- The calendar carried across sleep, and a failed fetch backing off.
+- A source fetched on a wake, and its status carried across the sleep.
+- The buttons and settings page while the battery reads empty.
+- The low and empty voltages against a battery running down.
+- Any measurement of current or charge.
+
+## Measuring
+
+Battery life depends on two numbers that nobody has measured on this board: the current while
+asleep, and the charge of one wake. No estimate is given before they are.
+
+**Setup.** Unplug USB: the charger and the USB port would otherwise feed the board. Put the meter
+in the battery's positive lead (connector J3; pin 2 is the battery's thermistor, so check which
+wire is which before cutting or splicing anything). Set `sleep always` first, or a full battery
+keeps it awake.
+
+- **Best: a power profiler** that logs current over time and integrates charge (for example a
+  Nordic PPK2, a Joulescope or an Otii). It can supply the board in place of the battery. Read the
+  mean current across a long sleep, and select each wake to read its charge in mC or µAh.
+- **A multimeter** can only give the sleep current. Its µA range drops enough voltage to brown
+  the board out when it wakes, so bridge the meter with a switch or wire, wait for the device to
+  sleep, then open the bridge. It cannot measure a wake.
+
+**Which wakes to measure**, each several times, noting `last_awake_ms` for each:
+
+1. forecast fetched, panel refreshed (the usual one);
+2. nothing to fetch and the picture unchanged (data going out of date can cause this);
+3. a failed fetch (network out of reach): likely the longest;
+4. a button press, with the 30 seconds it stays up afterwards.
+
+`last_awake_ms` starts when the program does: the bootloader, which checks the whole image on
+each wake, comes before it and only the meter sees it. If a wake's charge turns out high, things
+to try, each measured: skipping that check on wake (`CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`,
+needs a USB flash of the bootloader, and gives up some protection), skipping the PSRAM test at
+start, and sleeping sooner after a button press.
+
+Then: charge a day = sleep current × 24 h + wakes a day × charge of one wake.

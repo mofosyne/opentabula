@@ -59,7 +59,7 @@ pub const ROUTES: [Route; 26] = [
         post: false,
         path: "/status.json",
         content_type: "application/json",
-        doc: "Network, battery, last update and script result. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. A sleeping device does not answer.",
+        doc: "Network, battery, last update and script result. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). A sleeping device does not answer.",
     },
     Route {
         endpoint: Endpoint::SlotData,

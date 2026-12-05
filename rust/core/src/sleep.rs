@@ -3,6 +3,7 @@
 //! holds the bytes in memory that survives sleep, and puts the chip to sleep.
 
 use crate::json::{from_json, to_json};
+use crate::power::{Charge, ChargeWatch};
 use crate::press::PressEvent;
 use crate::schedule::{retry_delay, Status};
 use crate::slots::Value;
@@ -228,6 +229,11 @@ pub struct Carried {
     pub forecast_failures: u32,
     pub zone: String,
     pub last_update: String,
+    /// Seconds since the panel was last refreshed.
+    pub refreshed_age: Option<i64>,
+    pub charge: ChargeWatch,
+    /// A console test: the battery voltage to pretend, in millivolts.
+    pub test_millivolts: Option<i64>,
     /// The private calendar slot, if it fits.
     pub calendar: Option<Value>,
     pub calendar_age: Option<i64>,
@@ -275,6 +281,11 @@ impl Carried {
             .set("forecast_failures", i64::from(self.forecast_failures))
             .set("zone", self.zone.as_str())
             .set("last_update", self.last_update.as_str())
+            .set("refreshed_age", self.refreshed_age)
+            .set("charge", self.charge.charge.name())
+            .set("empty_readings", i64::from(self.charge.empty_readings))
+            .set("counted_at", self.charge.counted_at)
+            .set("test_millivolts", self.test_millivolts)
             .set("calendar_age", self.calendar_age)
             .set("last_calendar", self.last_calendar.as_str())
             .set("timer_wakes", self.counts.timer_wakes)
@@ -327,6 +338,16 @@ impl Carried {
             forecast_failures: count(v, "forecast_failures"),
             zone: text("zone"),
             last_update: text("last_update"),
+            refreshed_age: int(v, "refreshed_age"),
+            charge: ChargeWatch {
+                charge: [Charge::Low, Charge::Empty]
+                    .into_iter()
+                    .find(|c| c.name() == text("charge"))
+                    .unwrap_or_default(),
+                empty_readings: count(v, "empty_readings").min(255) as u8,
+                counted_at: int(v, "counted_at").unwrap_or(0),
+            },
+            test_millivolts: int(v, "test_millivolts"),
             calendar: v.get("calendar").filter(|c| matches!(c, Value::Map(_))).cloned(),
             calendar_age: int(v, "calendar_age"),
             last_calendar: text("last_calendar"),
@@ -491,6 +512,9 @@ mod tests {
             forecast_failures: 2,
             zone: "Australia/Melbourne".into(),
             last_update: "ok".into(),
+            refreshed_age: Some(4000),
+            charge: ChargeWatch { charge: Charge::Empty, empty_readings: 3, counted_at: 77 },
+            test_millivolts: Some(3300),
             calendar: Some(calendar),
             calendar_age: Some(30),
             last_calendar: "ok".into(),

@@ -114,6 +114,33 @@ fn draw_secrets(canvas: &mut Canvas, info: &SettingsInfo) -> i32 {
     SECRET_LEFT - 8 // keeps the QR code's quiet zone clear
 }
 
+/// A small, nearly empty battery in the top right corner of the main screen: small, so that
+/// it covers little of what a layout drew there.
+pub fn mark_low_battery(canvas: &mut Canvas) {
+    canvas.fill_rect(774, 0, 26, 12, White);
+    canvas.fill_rect(776, 1, 20, 10, Black);
+    canvas.fill_rect(778, 3, 16, 6, White);
+    canvas.fill_rect(796, 4, 3, 4, Black);
+    canvas.fill_rect(779, 4, 3, 4, Black);
+}
+
+/// The screen of a device that has stopped for want of charge.
+pub fn draw_battery_empty(canvas: &mut Canvas, volts: Option<f32>) {
+    canvas.clear(White);
+    // A battery, empty but for a sliver.
+    canvas.fill_rect(300, 90, 180, 90, Black);
+    canvas.fill_rect(308, 98, 164, 74, White);
+    canvas.fill_rect(480, 115, 20, 40, Black);
+    canvas.fill_rect(314, 104, 14, 62, Black);
+    let mut line = |font: &Font, y: i32, text: &str| centred_at(canvas, font, WIDTH / 2, y, text, WIDTH - 2 * MARGIN);
+    line(font::bold32(), 220, "Please charge");
+    line(font::sans18(), 290, "The battery is nearly empty, so updates have stopped.");
+    line(font::sans18(), 320, "Connect USB power. Updates start again within an hour, or press reset.");
+    if let Some(v) = volts {
+        line(font::sans18(), 380, &format!("{v:.2} V"));
+    }
+}
+
 pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo) {
     let edge = WIDTH - MARGIN;
     canvas.clear(White);

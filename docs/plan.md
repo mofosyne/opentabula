@@ -245,7 +245,8 @@ all four previewed and applied (News fetched the sample feed), and a made-up cal
 the screen private and was removed. The page itself has not been used against the board.
 A screen for thin-client use waits for the image receiver.
 
-**Battery estimates (proposed 2026-12-05), in this order:** deep sleep; measure the sleep
+**Battery estimates (proposed 2026-12-05), in this order:** deep sleep (built,
+[sleep.md](sleep.md); not yet tried on the battery alone); measure the sleep
 current and the charge of one wake on the board; then a calculator on the website from those
 figures, and "about N days left" on the device from its own battery history, shown only once there
 is enough of it. No estimate before the measurements. OpenDisplay's
@@ -275,7 +276,7 @@ Serving HTTPS from the device (admin page, editor, forms): a self-signed certifi
 warning, and its memory and speed on the board are unmeasured; it would also let an HTTPS site call the
 device. Later, after the optional admin password (2026-12-03, PC).
 
-Deep sleep and battery life, over-the-air updates (needed for security fixes),
+Battery life ([sleep.md](sleep.md), "Measuring"), over-the-air updates (needed for security fixes),
 request size limits. The 16 MB partition table is set (2026-12-01,
 `rust/firmware/partitions.csv`): two 4 MB app slots for over-the-air updates,
 1 MB of NVS for kept data, about 6.9 MB of FAT for packages, the C++

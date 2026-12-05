@@ -157,7 +157,7 @@ From the v1.0 driver board schematic (sheets 3 to 6); nothing here tried on the 
   Proposed instead (2026-12-01): a built-in `room` connector, since power and pins
   belong to the host and sensing is a side feature; Lua drivers deferred. See
   [app-contract.md](app-contract.md), "Sensors" and "Waking and power". Deep sleep
-  is to be implemented (user).
+  is to be implemented (user); built 2026-12-05 ([sleep.md](sleep.md)).
 
 ### Entering the bootloader
 - Hold BOOT, tap RESET, release BOOT. Or unplug, hold BOOT, plug in USB, release.
@@ -301,7 +301,7 @@ Superseded for ordering by [plan.md](plan.md) (2026-12-01); the history below is
 Done: schematic pin map, flash/PSRAM check, panel and button bring-up, Lua host + `render()` + draw API with PC preview, weather connector (Open-Meteo, adapted from crosspoint-reader).
 
 1. Done: settings page on a short press of Select (QR code of the IP URL; presses over 1.5 s are ignored); read-only web interface with `/`, `/screen.png`, `/status.json`, `/slots.json`, `/api.md`. Sample the buttons, do not use edge interrupts: GPIO3 fired 5 interrupts on one release (observed 2026-11-28), which broke the first, interrupt-based version. Done: location and Wi-Fi changes from the web page, protected by the access code; access point (Up on the settings page, or hold Select 3 s), WPA2 with a new name and 10-character password each time, closes after 10 minutes without changes. User reported that a phone joins it and opens the page (2026-11-29). Stop mDNS before any Wi-Fi mode change: leaving it running crashed the board (observed 2026-11-29). To do: automatic access point when no saved network is reachable (proposed, not agreed); getting the position from a phone (browser geolocation needs HTTPS; pasted coordinates are done; a hosted HTTPS helper page that returns the position is still an option; a place-name search using Open-Meteo geocoding was built and then removed on 2026-11-29 at the user's request, for privacy, so agree before adding anything that sends user data to another service); also hold gesture, Up/Down actions, firmware version on the page (section 5).
-2. Deep sleep between updates; wake on buttons.
+2. Deep sleep between updates; wake on buttons. Built in the Rust firmware ([sleep.md](sleep.md)).
 3. Script staging and last-known-good copy (needed once scripts can be uploaded); a watchdog for long C calls.
 4. iCal connector (`cal.events`).
 5. OpenDisplay receiver (model 1) filling `img.*`.
