@@ -59,7 +59,7 @@ use opentabula_core::text::wrap;
 use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
 use opentabula_core::schedule::{self, Job, Plan};
 use opentabula_script::fetch::{FetchEnv, MAX_BODY};
-use opentabula_script::library::Library;
+use opentabula_script::library::{Library, LOCAL_URL};
 use opentabula_script::manifest::Manifest;
 use opentabula_script::package::Package;
 use opentabula_script::scene::{self, Placed, SourceSpec};
@@ -1886,12 +1886,17 @@ impl Device {
                 canvas.text(font("bold32"), 32, 24, title, Black, Align::Left, 736);
                 canvas.fill_rect(32, 70, 736, 2, Black);
                 canvas.text(font("bold24"), 32, 82, &format!("{} {}", package.name, package.version), Black, Align::Left, 736);
-                canvas.text(font("sans18"), 32, 116, &format!("from {host}"), Black, Align::Left, 736);
+                let written = *host == net::host_of(LOCAL_URL);
+                let from = if written { "written in this device's editor".to_string() } else { format!("from {host}") };
+                canvas.text(font("sans18"), 32, 116, &from, Black, Align::Left, 736);
                 // The start of the hash: compare it with where you got the package.
                 let digest = package.hash.strip_prefix("sha256:").unwrap_or(&package.hash);
                 canvas.text(font("sans18"), 32, 140, &format!("sha256 {}...", &digest[..digest.len().min(16)]), Black, Align::Left, 736);
                 canvas.text(font("bold24"), 32, 174, "Approving it allows:", Black, Align::Left, 736);
-                let lines = package.permissions();
+                let mut lines = package.permissions();
+                if written {
+                    lines.insert(0, "Reads what the screen can show, your calendar included".to_string());
+                }
                 let mut y = 208;
                 for line in lines.iter().take(6) {
                     canvas.text(font("sans18"), 44, y, &format!("- {line}"), Black, Align::Left, 724);
@@ -2012,9 +2017,21 @@ impl Device {
                     Err(e) => self.package_note(format!("not added: {e}")),
                 }
             }
+            PackageChange::Write(bytes) => {
+                let mut library = self.library.clone();
+                match library.install_local(&bytes) {
+                    Ok((package, update)) => {
+                        self.package_note(format!("{} {}: waiting for you to hold the top button", package.name, package.version));
+                        let host = net::host_of(&format!("{LOCAL_URL}{}", package.id));
+                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update, keeps: Vec::new() });
+                    }
+                    Err(e) => self.package_note(format!("not installed: {e}")),
+                }
+            }
             PackageChange::Update(id) => {
-                let Some(url) = self.library.records.iter().find(|r| r.id == id).map(|r| r.url.clone()) else {
-                    return self.package_note(format!("{id} is not in the library"));
+                let url = match self.library.download_url(&id) {
+                    Ok(url) => url,
+                    Err(e) => return self.package_note(e),
                 };
                 self.package_note("downloading");
                 let result = self.download_package(&url).and_then(|bytes| {
@@ -2041,8 +2058,9 @@ impl Device {
                 self.keep_library(library, Some(&id), format!("{id} unloaded"));
             }
             PackageChange::Load(id) => {
-                let Some(url) = self.library.records.iter().find(|r| r.id == id).map(|r| r.url.clone()) else {
-                    return self.package_note(format!("{id} is not in the library"));
+                let url = match self.library.download_url(&id) {
+                    Ok(url) => url,
+                    Err(e) => return self.package_note(e),
                 };
                 self.package_note("downloading");
                 let result = self.download_package(&url).and_then(|bytes| {

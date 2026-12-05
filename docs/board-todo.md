@@ -40,6 +40,11 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
    reading alone tried on USB power; not on the battery, and with no room sensor. A wake takes about
    1 s, mostly starting up.
 
+11. **Package editor** (`/code`, [app-contract.md](app-contract.md), "Writing a package on the
+    device"): mostly tried 2026-12-05 on USB power. **Left:** the page in a browser, using the code
+    from the screen; physical buttons; a preview with a real calendar set; over the access point;
+    on battery.
+
 ## Build next (needs the board)
 
 0. **Firmware updates** (`docs/updates.md`): upload, rollback and updating from the website

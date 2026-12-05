@@ -11,6 +11,14 @@ use crate::package::{self, Package, PackageKind};
 
 pub const MAX_PACKAGES: usize = 16;
 const MAX_URL: usize = 200;
+/// Where a package written on the device "came from". It looks like an address, so that older
+/// firmware still reads the list, but the name `.invalid` never resolves (RFC 2606).
+pub const LOCAL_URL: &str = "https://on-device.invalid/";
+
+/// Whether a package was written on the device: its stored file is the only copy.
+pub fn is_local(url: &str) -> bool {
+    url.starts_with(LOCAL_URL)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Record {
@@ -47,7 +55,7 @@ impl Library {
     /// Adds a package downloaded from `url`. It is stored but not approved, so it cannot
     /// run yet. Returns what the approval screen shows.
     pub fn add(&mut self, url: &str, bytes: &[u8]) -> Result<Package, String> {
-        if !url_ok(url) {
+        if !url_ok(url) || is_local(url) {
             return Err("a package comes from an https:// address".into());
         }
         let package = package::parse(bytes)?;
@@ -69,6 +77,43 @@ impl Library {
         Ok(package)
     }
 
+    /// Adds or replaces a package written on the device. Like any other, it cannot run
+    /// until approved. It never replaces a package that came from an address. The flag
+    /// says whether it replaces an earlier one.
+    pub fn install_local(&mut self, bytes: &[u8]) -> Result<(Package, bool), String> {
+        let package = package::parse(bytes)?;
+        let url = format!("{LOCAL_URL}{}", package.id);
+        let known = self.records.iter().find(|r| r.id == package.id).map(|r| is_local(&r.url));
+        match known {
+            Some(false) => Err(format!("{} was added from an address; give yours another \"id\"", package.id)),
+            Some(true) => Ok((self.update(&package.id, bytes)?, true)),
+            None if self.records.len() >= MAX_PACKAGES => {
+                Err(format!("the library holds at most {MAX_PACKAGES} packages"))
+            }
+            None => {
+                self.records.push(Record {
+                    id: package.id.clone(),
+                    kind: package.kind,
+                    version: package.version.clone(),
+                    url,
+                    hash: package.hash.clone(),
+                    loaded: true,
+                    approved: None,
+                });
+                Ok((package, false))
+            }
+        }
+    }
+
+    /// The address to download a package from again; refused for one written on the device.
+    pub fn download_url(&self, id: &str) -> Result<String, String> {
+        let record = self.records.iter().find(|r| r.id == id).ok_or_else(|| format!("{id} is not in the library"))?;
+        if is_local(&record.url) {
+            return Err(format!("{id} was written on this device: change it in the editor"));
+        }
+        Ok(record.url.clone())
+    }
+
     /// Approves what the screen showed: `hash` must be the record's current hash, and the
     /// button must have been held. Anything else changes nothing.
     pub fn approve(&mut self, id: &str, hash: &str, button_held: bool) -> Result<(), String> {
@@ -85,7 +130,11 @@ impl Library {
 
     /// Removes the file but keeps the entry, the approval and anything using it.
     pub fn unload(&mut self, id: &str) -> Result<(), String> {
-        self.find(id)?.loaded = false;
+        let record = self.find(id)?;
+        if is_local(&record.url) {
+            return Err(format!("{id} was written on this device and cannot be downloaded again: remove it instead"));
+        }
+        record.loaded = false;
         Ok(())
     }
 
@@ -271,6 +320,25 @@ mod tests {
         // Added again, it is new: no approval.
         lib.add(URL, &v2).unwrap();
         assert!(!lib.approved("clock"));
+    }
+
+    #[test]
+    fn a_package_written_here_needs_approval_and_never_replaces_a_downloaded_one() {
+        let mut lib = Library::default();
+        let v1 = package("mine", "1.0.0", "widget");
+        let (shown, update) = lib.install_local(&v1).unwrap();
+        assert!(!update && !lib.approved("mine"));
+        lib.approve("mine", &shown.hash, true).unwrap();
+        assert_eq!(Library::from_json(&lib.to_json()).unwrap(), lib, "older firmware reads the list too");
+        assert!(lib.install_local(&v1).unwrap_err().contains("already"));
+        let (_, update) = lib.install_local(&package("mine", "1.0.1", "widget")).unwrap();
+        assert!(update && !lib.approved("mine"), "a change needs a new approval");
+        assert!(lib.unload("mine").unwrap_err().contains("remove it instead"));
+        assert!(lib.download_url("mine").unwrap_err().contains("editor"));
+        assert!(lib.add(&format!("{LOCAL_URL}x"), &package("x", "1.0.0", "widget")).is_err());
+        lib.add(URL, &package("theirs", "1.0.0", "widget")).unwrap();
+        assert_eq!(lib.download_url("theirs").unwrap(), URL);
+        assert!(lib.install_local(&package("theirs", "2.0.0", "widget")).unwrap_err().contains("another"));
     }
 
     #[test]

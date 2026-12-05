@@ -30,6 +30,11 @@ pub enum Endpoint {
     Import,
     Firmware,
     Update,
+    Code,
+    CodeOpen,
+    CodePreview,
+    CodePackage,
+    CodeInstall,
 }
 
 pub struct Route {
@@ -40,7 +45,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 27] = [
+pub const ROUTES: [Route; 32] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -229,6 +234,41 @@ pub const ROUTES: [Route; 27] = [
         path: "/settings/servermode",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `action`: `off` turns server mode off at once; `on` asks, and it turns on only after the owner holds the top button on the device, and only on mains power. While on, the device serves its page apps under `/apps/` and takes `POST /data/<source>`, and does not deep sleep.",
+    },
+    Route {
+        endpoint: Endpoint::Code,
+        post: false,
+        path: "/code",
+        content_type: "text/html; charset=utf-8",
+        doc: "Package editor: write a widget package (`manifest.json` and Lua), preview it, download it or install it.",
+    },
+    Route {
+        endpoint: Endpoint::CodeOpen,
+        post: true,
+        path: "/code/open",
+        content_type: "application/json",
+        doc: "Body `{}`: `{widgets, packages}`, what can be opened. `{\"widget\": NAME}` (a built-in one, copied as a new package) or `{\"package\": ID}` (installed): `{files: {NAME: TEXT}}`. Needs the code or password in `X-Code`. Changes nothing.",
+    },
+    Route {
+        endpoint: Endpoint::CodePreview,
+        post: true,
+        path: "/code/preview",
+        content_type: "application/json",
+        doc: "Body `{files: {NAME: TEXT}, size?: [columns, rows], settings?: {}, data?: {INPUT: DATA SET}}`: draws the widget without keeping it: `{image, ok, status, box, id, version, permissions, hash}`. The calendar it sees is made up. Always needs the code or password in `X-Code`. Changes nothing.",
+    },
+    Route {
+        endpoint: Endpoint::CodePackage,
+        post: true,
+        path: "/code/package",
+        content_type: "application/zip",
+        doc: "Body `{files: {NAME: TEXT}}`: the package as a ZIP, the same bytes installing it would keep. Needs the code or password in `X-Code`. Changes nothing.",
+    },
+    Route {
+        endpoint: Endpoint::CodeInstall,
+        post: true,
+        path: "/settings/code",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Body `{files: {NAME: TEXT}}`: asks to keep this widget package. It runs only after the owner holds the top button on the device (`X-Approve` does not do). Widgets only: a package with a source is refused.",
     },
 ];
 

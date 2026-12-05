@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Package editor</title>
+<style>
+:root { --bg: #f4f4f1; --panel: #fff; --fg: #1d1d1b; --muted: #66665f; --line: #d0d0ca; --accent: #2a64a8; --bad: #b42318; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1a1a19; --panel: #242423; --fg: #ecece8; --muted: #a2a29b; --line: #42423e; --accent: #7db0ea; --bad: #f97066; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 900px; padding: 12px 16px 32px; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+h1 { font-size: 18px; margin: 0 0 8px; }
+a { color: var(--accent); }
+.hint { color: var(--muted); font-size: 13px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 10px 0; }
+label { display: block; font-size: 13px; color: var(--muted); }
+input, select, textarea, button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+textarea { width: 100%; display: block; font: 13px/1.4 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; white-space: pre; tab-size: 2; resize: vertical; margin-top: 2px; }
+button { cursor: pointer; padding: 6px 14px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#view { position: relative; overflow: hidden; max-width: 100%; background: #fff; outline: 1px solid var(--line); margin: 10px 0; }
+#view img { display: block; max-width: none; image-rendering: pixelated; transform-origin: 0 0; }
+#status { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, monospace; }
+#status.bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>Package editor</h1>
+<p class="hint">Write a widget package: its <code>manifest.json</code> and Lua (<a href="/api.md">draw API</a>).
+  Widgets only: they draw, and cannot use the network. Once installed, place it with the <a href="/editor">scene editor</a>.
+  <a href="/">Device page</a>.</p>
+<p class="hint">This page uses plain HTTP: others on your network could read or change what you send, the code or password included.
+  Your text is also kept in this browser until you replace it.</p>
+
+<div class="row">
+  <label>Code on the device, or the admin password
+    <br><input id="code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"></label>
+  <label>Start from<br><select id="from"><option value="new">A new, empty widget</option></select></label>
+  <button type="button" id="list">List widgets</button>
+  <button type="button" id="open">Open</button>
+</div>
+
+<label>manifest.json<textarea id="manifest" rows="14" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
+<label><span id="entry">draw.lua</span><textarea id="lua" rows="22" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
+<p class="hint" id="others" hidden></p>
+<details>
+  <summary class="hint">Preview data (not part of the package)</summary>
+  <label>Settings and sample data, as JSON: <code>{"settings": {}, "data": {"input name": {}}}</code>
+    <textarea id="samples" rows="5" spellcheck="false">{}</textarea></label>
+</details>
+
+<div class="row">
+  <label>Size, cells (columns x rows)<br><select id="size"><option value="">Smallest it allows</option></select></label>
+  <button type="button" id="preview" class="primary">Preview</button>
+  <button type="button" id="download">Download ZIP</button>
+  <button type="button" id="install">Install on the device</button>
+</div>
+<p class="hint">Preview is drawn by the device, with a made-up calendar. An installed widget can read your real one.</p>
+<p id="status" role="status"></p>
+<div id="view" hidden><img id="image" alt="Preview of the widget"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DRAFT = "opentabula-draft";
+const NEW = {
+  "manifest.json": `{
+  "kind": "widget",
+  "id": "my-widget",
+  "name": "My widget",
+  "version": "1.0.0",
+  "widget": {
+    "entry": "draw.lua",
+    "sizes": [[1, 1]],
+    "requires": ["core/1", "draw/1", "slots/1"],
+    "modules": ["time/1", "text/1"]
+  }
+}
+`,
+  "draw.lua": `function render(ctx)
+  text(WIDTH // 2, HEIGHT // 2 - 12, "Hello", { font = "bold24", align = "center", max_w = WIDTH - 16 })
+end
+`,
+};
+// Every file of the draft; the manifest and the entry file are edited, the rest kept as they are.
+let files = { ...NEW };
+let entry = "draw.lua";
+
+for (let r = 1; r <= 4; r++) for (let c = 1; c <= 4; c++) $("size").add(new Option(`${c} x ${r}`, `${c},${r}`));
+
+// Indented JSON, with sizes and lists of names kept on one line.
+function pretty(value) {
+  return JSON.stringify(value, null, 2).replace(/\[[^\[\]{}]*\]/g, list => list.replace(/\s*\n\s*/g, " ").replace(/\[ /, "[").replace(/ \]/, "]"))
+    .replace(/\[\s*((?:\[[^\[\]{}]*\],?\s*)+)\]/g, (all, inner) => `[${inner.trim().replace(/\]\s*,\s*\[/g, "], [")}]`);
+}
+
+function entryOf(text) {
+  try { const e = JSON.parse(text).widget.entry; return typeof e === "string" ? e : null; } catch { return null; }
+}
+
+function show() {
+  entry = entryOf(files["manifest.json"]) || "draw.lua";
+  $("manifest").value = files["manifest.json"] || "";
+  $("lua").value = files[entry] || "";
+  $("entry").textContent = entry;
+  const others = Object.keys(files).filter(n => n !== "manifest.json" && n !== entry);
+  $("others").hidden = !others.length;
+  $("others").textContent = "Also in the package, kept as they are: " + others.join(", ");
+}
+
+function collect() {
+  files["manifest.json"] = $("manifest").value;
+  const named = entryOf($("manifest").value);
+  if (named && named !== entry && named !== "manifest.json") {
+    // The manifest renamed the entry file: the text moves with it.
+    delete files[entry];
+    entry = named;
+    $("entry").textContent = entry;
+  }
+  files[entry] = $("lua").value;
+  return files;
+}
+
+function keepDraft() {
+  try { localStorage.setItem(DRAFT, JSON.stringify({ files: collect(), samples: $("samples").value })); } catch {}
+}
+
+function say(text, bad) {
+  $("status").textContent = text;
+  $("status").className = bad ? "bad" : "";
+}
+
+function request(withPreviewData) {
+  const body = { files: collect() };
+  if (withPreviewData) {
+    const extra = JSON.parse($("samples").value || "{}");
+    if (extra.settings) body.settings = extra.settings;
+    if (extra.data) body.data = extra.data;
+    if ($("size").value) body.size = $("size").value.split(",").map(Number);
+  }
+  return body;
+}
+
+// Sent as typed: the device itself ignores dashes and spaces in its code, not in a password.
+function codeHeader() {
+  return { "X-Code": $("code").value };
+}
+
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", body: JSON.stringify(body), headers: codeHeader() });
+  if (!res.ok) throw new Error((await res.text()).trim() || `HTTP ${res.status}`);
+  return res;
+}
+
+function act(id, run) {
+  $(id).addEventListener("click", async () => {
+    $(id).disabled = true;
+    say("...");
+    try { await run(); } catch (e) { say(e.message, true); }
+    $(id).disabled = false;
+  });
+}
+
+act("list", async () => {
+  const found = await (await post("/code/open", {})).json();
+  $("from").length = 1;
+  for (const id of found.packages) $("from").add(new Option(`Installed package: ${id}`, `package:${id}`));
+  for (const name of found.widgets) $("from").add(new Option(`Copy of the widget: ${name}`, `widget:${name}`));
+  say("Pick one under \"Start from\", then Open.");
+});
+
+act("open", async () => {
+  const [what, name] = $("from").value.split(":");
+  const opened = what === "new" ? { files: { ...NEW } } : await (await post("/code/open", { [what]: name })).json();
+  const edited = JSON.stringify(collect()) !== JSON.stringify(NEW);
+  if (edited && !confirm("Replace what is in the editor?")) return say("");
+  files = opened.files;
+  // A copy comes as one long line; a package's own manifest keeps its layout.
+  if (what === "widget") files["manifest.json"] = pretty(JSON.parse(files["manifest.json"]));
+  show();
+  keepDraft();
+  $("view").hidden = true;
+  say("Opened. Nothing is saved on the device until you install it.");
+});
+
+let drawn = null;
+function fit() {
+  if (!drawn) return;
+  const [w, h] = drawn;
+  // Small boxes are shown double size; wide ones shrink to the page.
+  const room = document.body.clientWidth - 32;
+  const zoom = Math.min(w <= 400 ? 2 : 1, room / w);
+  $("view").style.width = `${w * zoom}px`;
+  $("view").style.height = `${h * zoom}px`;
+  $("image").style.transform = `scale(${zoom})`;
+}
+window.addEventListener("resize", fit);
+
+act("preview", async () => {
+  const out = await (await post("/code/preview", request(true))).json();
+  $("image").src = out.image;
+  $("view").hidden = false;
+  drawn = out.box;
+  fit();
+  say(`${out.status}\n${out.id} ${out.version}. Installing it allows: ${out.permissions.join("; ")}.`, !out.ok);
+});
+
+act("download", async () => {
+  const body = request(false);
+  const blob = await (await post("/code/package", body)).blob();
+  const link = document.createElement("a");
+  let id = "package";
+  try { id = JSON.parse(body.files["manifest.json"]).id; } catch {}
+  link.href = URL.createObjectURL(blob);
+  link.download = `${id}.zip`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  say("Downloaded.");
+});
+
+act("install", async () => {
+  say((await (await post("/settings/code", request(false))).text()).trim());
+});
+
+// Tab indents; Escape then Tab leaves the box.
+for (const box of [$("lua"), $("manifest"), $("samples")]) {
+  let escaped = false;
+  box.addEventListener("keydown", e => {
+    if (e.key === "Tab" && !e.shiftKey && !escaped) {
+      e.preventDefault();
+      box.setRangeText("  ", box.selectionStart, box.selectionEnd, "end");
+    }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("preview").click(); }
+    escaped = e.key === "Escape";
+  });
+  box.addEventListener("input", keepDraft);
+}
+
+try {
+  const kept = JSON.parse(localStorage.getItem(DRAFT));
+  if (kept && kept.files && kept.files["manifest.json"] !== undefined) { files = kept.files; $("samples").value = kept.samples || "{}"; }
+} catch {}
+if (location.hash) {
+  $("code").value = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname);
+}
+show();
+</script>
+</body>
+</html>

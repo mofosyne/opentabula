@@ -278,3 +278,10 @@ editor at `http://DEVICE/editor` (saving needs the code on the settings page) or
 `scene NAME` on the USB console; with no scene it shows the full-screen
 `firmware/scripts/weather.lua`. The format may still change with packages (see
 [../docs/app-contract.md](../docs/app-contract.md)).
+
+## Writing a package in the browser
+
+`opentabula-emu serve LAYOUT` and `edit SCENE` also serve the device's package editor at
+`/code`: edit a widget package's `manifest.json` and Lua, preview it, download the ZIP.
+"Install" writes the files to `packages/ID/`. See
+[docs/app-contract.md](../docs/app-contract.md), "Writing a package on the device".

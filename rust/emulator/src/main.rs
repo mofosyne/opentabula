@@ -41,6 +41,7 @@
 //!   --down A-B       simulate: no network from hour A to hour B after the start (repeatable)
 
 mod apps;
+mod code;
 mod editor;
 mod fetch;
 mod package;
@@ -532,6 +533,8 @@ struct Request {
     target: String,
     content_type: String,
     key: Option<String>,
+    /// Whether there was an `X-Code` header, which the package editor sends.
+    code: bool,
     body: Vec<u8>,
 }
 
@@ -543,24 +546,31 @@ fn read_request(stream: &TcpStream) -> Result<Request, &'static str> {
     reader.read_line(&mut line).map_err(|_| "400 Bad Request")?;
     let mut parts = line.split_whitespace();
     let (method, target) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("/").to_string());
-    let (mut length, mut content_type, mut key) = (0usize, String::new(), None);
+    let (mut length, mut content_type, mut key, mut code) = (0usize, String::new(), None, false);
     for _ in 0..64 {
         let mut header = String::new();
         reader.read_line(&mut header).map_err(|_| "400 Bad Request")?;
         let header = header.trim_end();
         if header.is_empty() {
             let mut body = Vec::new();
-            if length > opentabula_script::pages::BODY_LIMIT {
+            // A draft package is longer than anything a page app takes.
+            let limit = if target.starts_with("/code/") || target == "/settings/code" {
+                opentabula_script::authoring::MAX_BODY
+            } else {
+                opentabula_script::pages::BODY_LIMIT
+            };
+            if length > limit {
                 return Err("413 Content Too Large");
             }
             reader.take(length as u64).read_to_end(&mut body).map_err(|_| "400 Bad Request")?;
-            return Ok(Request { method, target, content_type, key, body });
+            return Ok(Request { method, target, content_type, key, code, body });
         }
         if let Some((name, value)) = header.split_once(':') {
             match name.trim().to_ascii_lowercase().as_str() {
                 "content-length" => length = value.trim().parse().map_err(|_| "400 Bad Request")?,
                 "content-type" => content_type = value.trim().to_string(),
                 "x-key" => key = Some(value.trim().to_string()),
+                "x-code" => code = true,
                 _ => {}
             }
         }
@@ -613,6 +623,7 @@ fn serve(options: &Options) -> Result<bool, String> {
     let listener = TcpListener::bind(("127.0.0.1", options.port)).map_err(|e| e.to_string())?;
     let mut apps = apps::Apps::load(options)?;
     println!("serving http://127.0.0.1:{}/ (Ctrl+C stops)", options.port);
+    println!("package editor at http://127.0.0.1:{}/code", options.port);
     if !apps.is_empty() {
         println!("page apps at http://127.0.0.1:{}/apps/ (their data lives in memory)", options.port);
     }
@@ -634,6 +645,11 @@ fn serve(options: &Options) -> Result<bool, String> {
         if let Some(id) = path.strip_prefix("/data/") {
             let reply = apps.push(options, request.method == "POST", id, request.key.as_deref(), &request.body);
             respond_page(&mut stream, &reply);
+            continue;
+        }
+        let folders = code::Folders::new(None, &options.lib);
+        if let Some(answer) = code::handle(options, &folders, &request.method, &path, &request.body, request.code) {
+            respond(&mut stream, answer.status, answer.content_type, &answer.body);
             continue;
         }
         if request.method != "GET" {

@@ -16,8 +16,11 @@ use opentabula_core::slots::Value;
 use opentabula_core::encoding::base64;
 use opentabula_core::firmware;
 use opentabula_core::json::from_json;
-use opentabula_core::settings::{accept_change, allow_reading, approved_reply, check_code, Change, Form, Reply};
+use opentabula_core::settings::{
+    accept_change, allow_reading, approved_reply, check_code, Change, Form, PackageChange, Reply,
+};
 use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
+use opentabula_script::authoring;
 
 use opentabula_core::sensorlog;
 use crate::{apps, render_main, update, Secrets, Shared};
@@ -28,6 +31,8 @@ const PAGE: &str = include_str!("../../../firmware/web/index.html");
 const SCREENS: &str = include_str!("../../../layouts/screens.json");
 /// The same scene editor the emulator serves.
 const EDITOR: &str = include_str!("../../emulator/src/editor.html");
+/// The same package editor the emulator serves.
+const CODE_PAGE: &str = include_str!("../../emulator/src/code.html");
 /// A custom header: another site's page cannot send it without a CORS preflight,
 /// which this server does not answer.
 const CODE_HEADER: &str = "X-Code";
@@ -298,6 +303,75 @@ fn devices(shared: &Shared) -> Value {
     Value::from(list)
 }
 
+/// The package editor's requests: always for someone with the code or password, calendar
+/// set or not, since they run Lua sent over the network.
+fn authoring_request(
+    shared: &Mutex<Shared>,
+    route: &Route,
+    mut request: Request<&mut EspHttpConnection>,
+    code: &str,
+) -> Result<(), Error> {
+    // The code first: nothing is read or run for someone who may not.
+    let checked = check_code(&mut shared.lock().unwrap().access, code);
+    if let Err(refusal) = checked {
+        return refuse(request, refusal);
+    }
+    let Some(body) = read_up_to(&mut request, authoring::MAX_BODY)? else {
+        return refuse(request, Reply { status: 413, message: "Request too large." });
+    };
+    let text = "text/plain; charset=utf-8";
+    let installed = crate::builtin::packages();
+    let answer: Result<(u16, &str, Vec<u8>), String> = match route.endpoint {
+        Endpoint::CodeOpen => authoring::open_request(&body)
+            .and_then(|what| match what {
+                authoring::Open::List => Ok(authoring::list_reply(
+                    crate::builtin::widget_names().map(|(name, _)| name),
+                    installed.iter().filter(|p| authoring::writable(p).is_ok()).map(|p| p.id.as_str()),
+                )),
+                authoring::Open::Widget(name) => {
+                    let (_, lua) = crate::builtin::widget_names()
+                        .find(|(n, _)| *n == name)
+                        .ok_or("there is no such widget")?;
+                    let manifest = crate::builtin::manifest(&format!("../widgets/{name}.lua"));
+                    authoring::copy_widget(&name, lua, manifest.as_deref())
+                }
+                authoring::Open::Package(id) => {
+                    let package = installed.iter().find(|p| p.id == id).ok_or("there is no such package")?;
+                    authoring::open_package(package)
+                }
+            })
+            .map(|reply| (200, route.content_type, to_json(&reply).into_bytes())),
+        Endpoint::CodePreview => {
+            let (slots, context) = {
+                let s = shared.lock().unwrap();
+                (s.slots_for_drawing(), s.context())
+            };
+            let built_in = |name: &str| crate::builtin::library("", name);
+            authoring::preview(&body, &slots, context, &installed, &built_in)
+                .map(|reply| (200, route.content_type, to_json(&reply).into_bytes()))
+        }
+        Endpoint::CodePackage => authoring::build(&body).map(|(bytes, _)| (200, route.content_type, bytes)),
+        _ => authoring::build(&body).map(|(bytes, _)| {
+            let mut s = shared.lock().unwrap();
+            if bytes.len() > crate::pkgstore::MAX_FILE {
+                (413, text, b"The package is too large to keep.\n".to_vec())
+            } else if s.pending.is_some() {
+                (409, text, b"The device is busy with another change. Try again.\n".to_vec())
+            } else {
+                s.pending = Some(Change::Package(PackageChange::Write(bytes)));
+                // Never answered by the request, password or not: it takes the button.
+                s.pending_approved = false;
+                s.ap_used_at = Instant::now();
+                (202, text, b"Look at the device: hold the top button to install it.\n".to_vec())
+            }
+        }),
+    };
+    match answer {
+        Ok((status, content_type, body)) => reply(request, status, content_type, &body),
+        Err(e) => reply(request, 400, text, format!("{e}\n").as_bytes()),
+    }
+}
+
 fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
     let code = request.header(CODE_HEADER).unwrap_or("").to_string();
     let approve = request.header(APPROVE_HEADER) == Some("1");
@@ -340,6 +414,10 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             }
         }
         Endpoint::Editor => reply(request, 200, route.content_type, EDITOR.as_bytes()),
+        Endpoint::Code => reply(request, 200, route.content_type, CODE_PAGE.as_bytes()),
+        Endpoint::CodeOpen | Endpoint::CodePreview | Endpoint::CodePackage | Endpoint::CodeInstall => {
+            authoring_request(shared, route, request, &code)
+        }
         Endpoint::Widgets => {
             let approved = crate::builtin::packages();
             let mut list: Vec<Value> = crate::builtin::widget_names()
@@ -624,7 +702,7 @@ pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error
     let mut server = EspHttpServer::new(&Configuration {
         stack_size: 32 * 1024,
         uri_match_wildcard: true,
-        max_uri_handlers: 48,
+        max_uri_handlers: 64,
         ..Default::default()
     })?;
     for route in ROUTES.iter() {

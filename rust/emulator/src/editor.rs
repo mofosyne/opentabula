@@ -3,6 +3,7 @@
 //! emulator, and saves the scene file. It writes only that one file, and only
 //! accepts widgets from the scene's `../widgets` folder.
 
+use crate::code;
 use std::io::{BufRead, BufReader, Read};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -22,6 +23,8 @@ const BODY_LIMIT: usize = 64 * 1024;
 struct Request {
     method: String,
     path: String,
+    /// Whether there was an `X-Code` header.
+    code: bool,
     body: Vec<u8>,
 }
 
@@ -33,6 +36,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     let method = parts.next()?.to_string();
     let path = parts.next()?.split('?').next()?.to_string();
     let mut length = 0usize;
+    let mut code = false;
     loop {
         let mut header = String::new();
         if reader.read_line(&mut header).ok()? == 0 {
@@ -46,6 +50,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
             if name.eq_ignore_ascii_case("content-length") {
                 length = value.trim().parse().ok()?;
             }
+            code |= name.eq_ignore_ascii_case("x-code");
         }
     }
     if length > BODY_LIMIT {
@@ -53,7 +58,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).ok()?;
-    Some(Request { method, path, body })
+    Some(Request { method, path, code, body })
 }
 
 /// The widgets a scene may use: `*.lua` in `../widgets` next to the scene's
@@ -145,12 +150,19 @@ pub fn edit(options: &Options) -> Result<bool, String> {
     let base = scene_path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let listener = TcpListener::bind(("127.0.0.1", options.port)).map_err(|e| e.to_string())?;
     println!("editing {} at http://127.0.0.1:{}/ (Ctrl+C stops)", scene_path.display(), options.port);
+    println!("package editor at http://127.0.0.1:{}/code", options.port);
+    let folders = code::Folders::new(Some(base.join("..")), &options.lib);
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
         let Some(request) = read_request(&stream) else {
             respond(&mut stream, "400 Bad Request", "text/plain", b"bad request");
             continue;
         };
+        if let Some(answer) = code::handle(options, &folders, &request.method, &request.path, &request.body, request.code)
+        {
+            respond(&mut stream, answer.status, answer.content_type, &answer.body);
+            continue;
+        }
         let known: Vec<(String, String)> = widgets(&scene_path);
         let names: Vec<String> = known.iter().map(|(n, _)| n.clone()).collect();
         let known_sources = sources(&scene_path);

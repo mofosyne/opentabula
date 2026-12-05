@@ -236,6 +236,9 @@ pub enum PackageChange {
     Unload(String),
     /// Download an unloaded package again: only the very file approved is taken.
     Load(String),
+    /// Keep a package written in the editor: its archive. The host makes this itself;
+    /// [`accept_change`] never does. Only the top button approves it.
+    Write(Vec<u8>),
 }
 
 /// An HTTP status and a sentence for the person.

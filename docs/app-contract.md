@@ -193,6 +193,69 @@ source's. Removing a package leaves scenes that use it with an error in the
 widget's box. Not yet: updating several at once, packages
 reading data of other devices, page apps and pushes on the device.
 
+## Writing a package on the device
+
+**Built 2026-12-05; tried on the PC and on the board ("Tried on the board" below).**
+The device serves a package editor at `/code` (`rust/emulator/src/code.html`, shared with the
+emulator): plain text boxes for `manifest.json` and the Lua, no downloaded libraries. A new
+widget can start empty, as a copy of a built-in widget, or from an installed package. Rules:
+`rust/script/src/authoring.rs`; routes in [api.md](api.md).
+
+- **Widgets only.** A draft with a `source` (which could use the network) or a library is
+  refused. At most 8 files and 32 KB of text.
+- **Every request needs the code or the admin password**, previews too, calendar set or not:
+  they run Lua sent over the network. With the code only, the settings page must be open on
+  the device.
+- **Preview** is drawn by the device with the usual limits, and shows Lua errors and
+  `print` output. The calendar it sees is made up, whatever name the widget reads it by.
+  Weather and sensor readings are the real ones. Sample data for other inputs can be typed in;
+  it is not part of the package.
+- **Install** builds the stored ZIP, shows name, version, the start of the hash and the
+  permissions on the panel, and waits for the top button. `X-Approve` does not do. The panel
+  says the widget reads what the screen can show, the calendar included: any widget can read
+  `slot("cal")`. A widget has no network, so it cannot send it anywhere.
+- **Download ZIP** gives the same bytes, to host and add on another device.
+- **The device's copy is the only one** (apart from a ZIP you downloaded, and the draft the
+  browser keeps). Unload, load and update by address are refused for it; installing a changed
+  draft replaces it after another button press, and removing it deletes it. It never replaces
+  a package added from an address. Its entry says it came from
+  `https://on-device.invalid/ID`, a name that never resolves, so that older firmware can
+  still read the list after a rollback (that older firmware has not been tried with it).
+- **Plain HTTP:** others on the network can read or alter the code, password, draft and
+  download on the way. The button press shows permissions and a hash, not the Lua, so it does
+  not show that the Lua arrived unaltered.
+- **Emulator:** `serve` and `edit` serve the same page. "Install" writes the files to
+  `layouts/packages/ID/` (beside the edited scene's folder for `edit`), with no code or
+  button. The emulator's scene editor cannot place a package yet.
+
+**Tried on the board** (2026-12-05, on USB power, over Wi-Fi with a temporary admin password and
+requests from a script; buttons pressed from the USB console):
+
+- The page served as built; all handlers registered.
+- Refused: settings page closed (403), no or a wrong code with it open (401), a wrong password,
+  a source, too much text or too large a body, and unload, load and update of a written package.
+- Previews of a copy of every built-in widget, at its smallest size and 4 x 4: all drew. The
+  slowest, `hourly` at 4 x 4, took 761 ms of drawing (1.2 s for the request).
+- Previews of Lua and syntax errors, an endless loop, running out of memory, endless recursion and
+  5000 nested brackets: each ended with an error in the reply, and the board did not restart.
+- The calendar in a preview was the made-up one (no calendar was set on the board, so keeping a
+  real one out was tried only in host tests).
+- The ZIP from the board was byte for byte the one `package build` makes.
+- Install with the password and `X-Approve: 1` still waited; middle or a short top press said no;
+  holding top kept it. The panel's question read as above, new and as an update.
+- Reopened, placed on the screen as a sixth widget, updated, still there after a restart, removed
+  (its box then said "package not on this device").
+
+**Not tried:** a successful request with the code shown on the screen (only the password); the page
+used in a browser against the board; physical buttons; with a real calendar set; over the access
+point; on battery; older firmware reading a library that holds a written package.
+
+A wart: `/settings/package` answers `update` and `load` of a written package with 202 and
+"Downloading..." before refusing; the refusal is in `status.json`'s `package`.
+
+Not yet: sources, library packages, editing static files that are not text, and removing a
+package from the page (use `/settings/package`).
+
 ## Library and loading
 
 The device keeps a list of packages:
