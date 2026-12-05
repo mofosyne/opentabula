@@ -597,6 +597,13 @@ pub fn draw(
             total.ok = false;
             total.error.push_str(&format!("{name}: {}\n", outcome.error));
         }
+        // A linked input's name stands for what it is linked to.
+        for name in &outcome.read {
+            let target = p.inputs.iter().find(|(input, _)| input == name).map_or(name, |(_, target)| target);
+            if !total.read.contains(target) {
+                total.read.push(target.clone());
+            }
+        }
         for line in outcome.log.lines() {
             total.log.push_str(&format!("{name}: {line}\n"));
         }
@@ -630,6 +637,30 @@ mod tests {
 
     fn placed(text: &str) -> Vec<Placed> {
         parse(&from_json(text).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn reports_the_slots_a_scene_reads() {
+        let source = |script: &str| {
+            Some(match script {
+                "a" => "function render() slot('weather') slot('weather') slot('nothing') end".to_string(),
+                _ => "function render() slot('events') end".to_string(),
+            })
+        };
+        let widget = |script: &str, at, inputs: Vec<(String, String)>| Placed {
+            script: script.into(),
+            at: (at, 0),
+            size: (1, 1),
+            settings: Value::map(),
+            inputs,
+        };
+        let placed = [widget("a", 0, Vec::new()), widget("b", 1, vec![("events".into(), "cal".into())])];
+        let mut frame = vec![0; FRAME_BYTES];
+        let (slots, data) = (Value::map(), Value::map());
+        let outcome =
+            draw(&placed, &mut frame, &slots, &data, Context::default(), Limits::default(), &source, &|_| None, None);
+        assert!(outcome.ok, "{}", outcome.error);
+        assert_eq!(outcome.read, ["weather", "nothing", "cal"]);
     }
 
     #[test]

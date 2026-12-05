@@ -31,6 +31,12 @@ pub struct Config {
     pub sleep: String,
     /// The hours without Wi-Fi, as `opentabula_core::power::Quiet` writes them; empty for none.
     pub quiet: String,
+    /// The sensor log's interval, as `opentabula_core::sensorlog::every` reads it.
+    pub sensors: String,
+    /// Whether a room sensor is fitted at J4.
+    pub room: bool,
+    /// Minutes between calendar fetches, as `opentabula_core::fetchplan` reads them.
+    pub calendar_every: String,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -91,6 +97,9 @@ pub fn load() -> Config {
         admin_password: get(c"adm").unwrap_or_default(),
         sleep: get(c"slp").unwrap_or_default(),
         quiet: get(c"qh").unwrap_or_default(),
+        sensors: get(c"sn").unwrap_or_default(),
+        room: get(c"rm").as_deref() == Some("1"),
+        calendar_every: get(c"ce").unwrap_or_default(),
     }
 }
 
@@ -118,5 +127,8 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"adm", &config.admin_password)?;
     text(c"slp", &config.sleep)?;
     text(c"qh", &config.quiet)?;
+    text(c"sn", &config.sensors)?;
+    text(c"rm", if config.room { "1" } else { "" })?;
+    text(c"ce", &config.calendar_every)?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

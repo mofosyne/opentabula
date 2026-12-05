@@ -421,12 +421,10 @@ instead. A push wakes nothing by itself.
 Frames are drawn when needed, not cached; across sleep the host keeps only a hash
 of the one on the panel.
 
-**Sensors.** Read only on wakes that happen anyway (a fetch, a button, the daily
-refresh), never on a schedule of their own. A new reading is an input like any
-other, so it redraws only if the frame comes out different: a widget showing whole
-degrees causes no refresh for a 0.1° change. A widget whose picture changes with
-every reading (a sparkline) is redrawn at most every 30 minutes for sensor data
-alone (a starting guess).
+**Sensors.** Changed 2026-12-05 (owner): readings have a schedule of their own, at least hourly by
+default, so there is a history whatever the screen shows; every wake takes one, and a wake for a
+reading alone does nothing else. A new reading is an input like any other: it redraws only if the
+screen reads it, and refreshes only if the frame comes out different. Built: [sensors.md](sensors.md).
 
 **Cost.** The settings page shows how often each widget wakes the board and for
 how long. What costs most: Wi-Fi sessions, then panel refreshes (a full refresh
@@ -435,6 +433,10 @@ Deep sleep is built ([sleep.md](sleep.md)); the wake counts per widget and measu
 figures are not.
 
 ## Sensors
+
+**Built 2026-12-05** as the `sensors` and `room` slots, a runtime setting instead of a build-time
+switch, with SHT4x and AHT20 support; no room sensor has been tried ([sensors.md](sensors.md)). The
+chip temperature is in `slot("sensors")`, not `ctx.chip_temp()`. The proposal as it was:
 
 Proposed, not built. A display first; sensing is optional and must not cost
 battery life when unused.

@@ -42,6 +42,7 @@ local function range_of(opts, lo, hi)
 end
 
 local function label(v, opts)
+  if opts.decimals then return string.format("%." .. opts.decimals .. "f", v) .. (opts.unit or "") end
   return string.format("%d", math.floor(v + 0.5)) .. (opts.unit or "")
 end
 
@@ -137,7 +138,7 @@ function chart.spark(x, y, w, h, values, opts)
 end
 
 -- A line graph with its top and bottom values labelled on the left.
--- opts: min, max, unit ("°"), fill ("solid", "lines", "dots"), width,
+-- opts: min, max, unit ("°"), decimals (in the value labels), fill ("solid", "lines", "dots"), width,
 -- mark (index of a point to mark with a dotted line, such as "now"),
 -- ticks (x axis labels: a list of {index, "text"}), labels (false to leave the
 -- value labels out).

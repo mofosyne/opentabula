@@ -7,6 +7,7 @@ use std::ffi::CString;
 
 use esp_idf_svc::sys;
 use opentabula_core::json::{from_json, to_json};
+use opentabula_core::sensorlog::{self, Reading};
 use opentabula_core::slots::Value;
 
 const PARTITION: &core::ffi::CStr = c"keep";
@@ -132,6 +133,57 @@ static DATA: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub fn lock_data() -> std::sync::MutexGuard<'static, ()> {
     DATA.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The sensor log (`opentabula_core::sensorlog`): chunks of readings, the one being filled
+/// numbered by "head", the oldest reused.
+const LOG: &core::ffi::CStr = c"slog";
+
+fn open_log(write: bool) -> Option<Handle> {
+    let mode = if write { sys::nvs_open_mode_t_NVS_READWRITE } else { sys::nvs_open_mode_t_NVS_READONLY };
+    let mut handle = 0;
+    let ok = unsafe { sys::nvs_open_from_partition(PARTITION.as_ptr(), LOG.as_ptr(), mode, &mut handle) };
+    (ok == sys::ESP_OK).then_some(Handle(handle))
+}
+
+fn chunk_key(number: u32) -> CString {
+    CString::new(format!("c{:02}", number % sensorlog::CHUNKS)).unwrap_or_default()
+}
+
+fn head(handle: &Handle) -> u32 {
+    read(handle, &CString::from(c"head")).and_then(|b| b.try_into().ok()).map_or(0, u32::from_le_bytes)
+}
+
+fn write(handle: &Handle, key: &core::ffi::CStr, bytes: &[u8]) -> bool {
+    unsafe { sys::nvs_set_blob(handle.0, key.as_ptr(), bytes.as_ptr() as *const _, bytes.len()) == sys::ESP_OK }
+}
+
+/// Adds readings to the log in flash; `false` if they could not be written.
+pub fn append_readings(new: &[Reading]) -> bool {
+    let Some(handle) = open_log(true) else { return false };
+    let mut number = head(&handle);
+    let mut chunk = read(&handle, &chunk_key(number)).unwrap_or_default();
+    for reading in new {
+        if chunk.len() >= sensorlog::CHUNK * sensorlog::RECORD {
+            if !write(&handle, &chunk_key(number), &chunk) {
+                return false;
+            }
+            number = number.wrapping_add(1);
+            chunk.clear();
+        }
+        chunk.extend(sensorlog::encode(core::slice::from_ref(reading)));
+    }
+    write(&handle, &chunk_key(number), &chunk)
+        && write(&handle, c"head", &number.to_le_bytes())
+        && unsafe { sys::nvs_commit(handle.0) == sys::ESP_OK }
+}
+
+/// The log in flash, oldest first.
+pub fn readings() -> Vec<Reading> {
+    let Some(handle) = open_log(false) else { return Vec::new() };
+    let number = head(&handle);
+    let first = number.saturating_sub(sensorlog::CHUNKS - 1);
+    (first..=number).filter_map(|n| read(&handle, &chunk_key(n))).flat_map(|bytes| sensorlog::decode(&bytes)).collect()
 }
 
 /// The key the package library is kept under: a `~` cannot start a source id.

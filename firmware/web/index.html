@@ -121,8 +121,16 @@
 </div>
 <h2>Status</h2>
 <table id="status"></table>
+<div id="graphs" hidden>
+  <h2>Sensors</h2>
+  <label>Show <select id="range"><option value="2">2 days</option><option value="14">2 weeks</option>
+    <option value="0">everything</option></select></label>
+  <div id="charts"></div>
+  <p>A filled red dot is a reading taken with Wi-Fi on, which warms the chip. Times are this browser's.</p>
+</div>
 <p><a href="/screen.png">screen.png</a> | <a href="/status.json">status.json</a> |
-  <a href="/slots.json">slots.json</a> | <a href="/api.md">api.md</a></p>
+  <a href="/slots.json">slots.json</a> |
+  <a href="/sensors.csv">sensors.csv</a> | <a href="/api.md">api.md</a></p>
 <script>
   const ROWS = [
     ["Page", s => s.page], ["IP address", s => s.ip], ["Name", s => {
@@ -133,6 +141,10 @@
     ["Wi-Fi", s => s.access_point ? "own access point" : `${s.ssid} (${s.rssi} dBm)`], ["Location", s => s.place],
     ["Last update", s => s.last_update], ["Script", s => s.script],
     ["Battery", s => s.battery_percent === null ? "unknown" : `${s.battery_percent}% (${s.battery_volts.toFixed(2)} V)`],
+    ["Chip temperature", s => s.chip_celsius == null ? "-" : `${s.chip_celsius.toFixed(1)} °C (the chip, not the room; ${
+      s.wifi_off_s === 0 ? "Wi-Fi on, which warms it" : s.wifi_off_s == null ? "Wi-Fi not used since the reset" :
+      `Wi-Fi off for ${Math.round(s.wifi_off_s / 60)} min`})`],
+    ["Room", s => s.room_celsius == null ? "no sensor" : `${s.room_celsius.toFixed(1)} °C, ${s.room_humidity.toFixed(0)} %`],
     ["Wi-Fi change", s => s.wifi_change ?? "-"],
     ["Firmware", s => s.firmware_version === undefined ? s.firmware ?? "-" :
       `${s.firmware_version} (${s.firmware_slot}${s.firmware_on_trial ? ", on trial" : ""}) ${s.firmware_note}`],
@@ -508,6 +520,89 @@
     setTimeout(refresh, 10000);
   }
   refresh();
+  // Graphs of the sensor log, drawn here from /sensors.csv; nothing is sent anywhere.
+  const SVG = "http://www.w3.org/2000/svg";
+  function element(name, attributes, text) {
+    const node = document.createElementNS(SVG, name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  // points: [{x, y, warm}]; lines join neighbours closer than `gap` in x.
+  function chart(title, points, { digits, unit, xLabel, gap }) {
+    if (!points.length) return null;
+    const W = 760, H = 180, L = 70, R = 10, T = 10, B = 28;
+    const xs = points.map(p => p.x), ys = points.map(p => p.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1);
+    let lo = Math.min(...ys), hi = Math.max(...ys);
+    if (hi - lo < 10 ** -digits * 4) { const m = (hi + lo) / 2; lo = m - 10 ** -digits * 2; hi = m + 10 ** -digits * 2; }
+    const px = x => L + (x - x0) / (x1 - x0) * (W - L - R), py = y => T + (hi - y) / (hi - lo) * (H - T - B);
+    const svg = element("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": title,
+      fill: "currentColor", "font-size": "13" });
+    for (const y of [hi, lo]) {
+      svg.append(element("line", { x1: L, x2: W - R, y1: py(y), y2: py(y), stroke: "#8886" }),
+        element("text", { x: L - 6, y: py(y) + 4, "text-anchor": "end" }, y.toFixed(digits) + unit));
+    }
+    svg.append(element("text", { x: L, y: H - 8 }, xLabel(x0)),
+      element("text", { x: W - R, y: H - 8, "text-anchor": "end" }, xLabel(x1)));
+    if (gap) {
+      let d = "";
+      points.forEach((p, i) => { d += (i && p.x - points[i - 1].x <= gap ? "L" : "M") + px(p.x) + " " + py(p.y); });
+      svg.append(element("path", { d, fill: "none", stroke: "currentColor", "stroke-width": "1.5" }));
+    }
+    for (const p of points) {
+      const dot = element("circle", { cx: px(p.x), cy: py(p.y), r: 2.5, fill: p.warm ? "#d33" : "currentColor" });
+      dot.append(element("title", {}, `${xLabel(p.x)}: ${p.y.toFixed(digits)}${unit}`));
+      svg.append(dot);
+    }
+    const box = document.createElement("figure");
+    box.style.margin = "0 0 12px";
+    const caption = document.createElement("figcaption");
+    caption.textContent = title;
+    box.append(caption, svg);
+    return box;
+  }
+  let log = [];
+  function drawGraphs() {
+    const days = Number(document.getElementById("range").value);
+    const rows = log.filter(r => !days || r.at >= Date.now() - days * 86400000);
+    const when = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const series = (key, warm) => rows.filter(r => r[key] !== null).map(r => ({ x: r.at, y: r[key], warm: warm && r.wifiOff === 0 }));
+    const time = { xLabel: when, gap: 3 * 3600000 };
+    const cooling = rows.filter(r => r.chip !== null && r.wifiOff !== null && r.wifiOff <= 3600)
+      .map(r => ({ x: r.wifiOff / 60, y: r.chip, warm: r.wifiOff === 0 }));
+    document.getElementById("charts").replaceChildren(...[
+      chart("Battery", series("volts"), { ...time, digits: 2, unit: " V" }),
+      chart("Chip temperature", series("chip", true), { ...time, digits: 1, unit: " °C" }),
+      chart("Room temperature", series("room"), { ...time, digits: 1, unit: " °C" }),
+      chart("Room humidity", series("humidity"), { ...time, digits: 0, unit: " %" }),
+      chart("Chip temperature by time since Wi-Fi was on (the first hour)", cooling,
+        { digits: 1, unit: " °C", xLabel: m => `${Math.round(m)} min` }),
+    ].filter(Boolean));
+  }
+  async function loadGraphs() {
+    try {
+      const reply = await fetch("/sensors.csv", { signal: AbortSignal.timeout(15000) });
+      if (reply.ok) {
+        const [header, ...lines] = (await reply.text()).trim().split("\n");
+        const names = header.split(",");
+        log = lines.map(line => {
+          const cells = line.split(",");
+          const cell = name => cells[names.indexOf(name)] ?? "";
+          const number = name => cell(name) === "" ? null : Number(cell(name));
+          return { at: Date.parse(cell("time_utc")), volts: number("battery_volts"), chip: number("chip_celsius"),
+            room: number("room_celsius"), humidity: number("room_humidity"), wifiOff: number("wifi_off_s") };
+        }).filter(r => Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
+        document.getElementById("graphs").hidden = log.length === 0;
+        drawGraphs();
+      }
+    } catch (error) {
+      // Asked again later.
+    }
+    setTimeout(loadGraphs, 5 * 60000);
+  }
+  document.getElementById("range").addEventListener("change", drawGraphs);
+  loadGraphs();
   // Found over mDNS by the device. Names come from the network: text only.
   // Firmware without the list answers 404, and the section stays hidden.
   async function findOthers() {

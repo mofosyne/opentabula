@@ -110,6 +110,8 @@ pub struct Outcome {
     pub milliseconds: u32,
     /// What the script printed.
     pub log: String,
+    /// The slots a draw run asked for, each once, there or not.
+    pub read: Vec<String>,
 }
 
 #[repr(C)]
@@ -169,6 +171,7 @@ struct Run<'a> {
     library_source: String,
     encoded: Vec<u8>,
     log: String,
+    read: Vec<String>,
     started: Instant,
 }
 
@@ -330,6 +333,7 @@ fn run_inner(
         library_source: String::new(),
         encoded: Vec::new(),
         log: String::new(),
+        read: Vec::new(),
         started: Instant::now(),
     };
     let c_name = std::ffi::CString::new(format!("={name}")).unwrap_or_default();
@@ -368,6 +372,7 @@ fn run_inner(
         peak_memory: result.peak_memory,
         milliseconds: result.milliseconds,
         log: run.log,
+        read: run.read,
     };
     (outcome, fetched)
 }
@@ -522,6 +527,10 @@ unsafe extern "C" fn ot_text_width(_: *mut c_void, s: *const c_char, len: usize,
 unsafe extern "C" fn ot_slot(ctx: *mut c_void, name: *const c_char, data: *mut *const u8, len: *mut usize) -> c_int {
     let run = run_of(ctx);
     let Ok(name) = CStr::from_ptr(name).to_str() else { return -1 };
+    // Bounded: a script may ask for any number of names.
+    if run.read.len() < 32 && name.len() <= 32 && !run.read.iter().any(|n| n == name) {
+        run.read.push(name.to_string());
+    }
     let Some(value) = run.slots.get(name) else { return -1 };
     // Kept until the next call; the C side copies it into Lua straight away.
     run.encoded.clear();
@@ -986,7 +995,10 @@ pub fn api_markdown() -> String {
         (
             "slot(name)",
             "Data from a built-in connector, or the data set linked to this widget's input of that name (without \
-             a source's private values); nil when there is none.",
+             a source's private values); nil when there is none. The board's own sensors are \
+             `slot(\"sensors\")` (`battery_volts`, `battery_percent`, `chip_temp`, `read_at`) and, with a room \
+             sensor, `slot(\"room\")` (`temp`, `humidity`, `read_at`). Temperatures are in °C; the chip's is \
+             not the room's.",
         ),
         ("print(...)", "Write to the device log."),
         (

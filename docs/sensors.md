@@ -1,0 +1,128 @@
+# Sensors and the sensor log
+
+**Status, 2026-12-05:** built into the Rust firmware, with host tests, and tried on the board on USB
+power only ("Tried on the board"). No room sensor has been connected.
+
+Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
+`rust/firmware/src/sensors.rs` and `main.rs`.
+
+## What is read
+
+| Reading | Note |
+|---|---|
+| Battery voltage | through the divider, switched on only for the reading |
+| Chip temperature | the ESP32-S3's own. Not the room's: Espressif advises against that use ([CONTEXT.md](CONTEXT.md), "Temperature sensing"). See "How the chip cools" |
+| Room temperature and humidity | only with a sensor you fit, and turned on |
+
+## The log
+
+- One reading at least every **60 minutes** (`sensors every MINUTES`, 1 to 1440, or `off`).
+- Every wake takes one, before Wi-Fi starts. If nothing else wakes the board in time, it wakes for
+  the reading alone: no Wi-Fi, layout or panel, then sleep again. Such wakes cost charge; how much is
+  not measured. Each takes about 1 s, mostly starting up (below).
+- If the screen shows readings, that wake draws the screen too, and refreshes the panel only if the
+  picture differs.
+- Quiet hours do not stop readings (they use no Wi-Fi). With an empty battery it looks once an hour.
+- Each line: time (UTC), battery volts, chip temperature, room temperature and humidity, why it was
+  read (`start`, `timer`, `button`, `sensor`, `awake`), how long the board was awake before the
+  sleep that ended, and how long since Wi-Fi was on (`wifi_off_s`: 0 while it is, empty if not since
+  the reset). Wi-Fi warms the chip, so this says how far to trust its temperature.
+- Readings wait in RTC memory and are written to flash six at a time (at once with a low battery).
+  A reset or power cut loses those waiting. Flash keeps the last 1500 or so, about two months at one
+  an hour.
+- Download: `http://opentabula.local/sensors.csv`, or `sensors log` on the USB console. Anyone on
+  your network can read it, as they can `status.json`; button wakes in it show when someone was there.
+  Nothing is sent anywhere.
+
+## Graphs
+
+- The web page draws the log: battery, chip temperature (readings with Wi-Fi on marked red), room, and
+  the chip temperature against the time since Wi-Fi was on, which shows how it cools. Drawn in the
+  browser from `/sensors.csv`.
+- On the panel, the `sensors` widget draws the last two days of one reading, in two-hour steps.
+
+## For widgets
+
+- `slot("sensors")`: `battery_volts`, `battery_percent`, `chip_temp` (°C), `wifi_on`, `wifi_off_s`,
+  `read_at` (`HH:MM`), and `history` (48 hours in 2 hour steps: `volts`, `chip`, `room`,
+  `humidity`; `false` where there is no reading).
+- `slot("room")`: `temp` (°C), `humidity` (%), `read_at`; nil without a sensor that answers.
+
+Sources, which can use the network, cannot read slots. The web page shows the same readings.
+
+## Room sensor (optional, no sensor tried)
+
+- Supported: Sensirion SHT4x (address 0x44) and Aosong AHT20 (0x38), on a breakout board with its own
+  pull-ups.
+- Wiring: SDA to GPIO41 and SCL to GPIO42 (header J4, not fitted on the board), power and ground from
+  an always-on 3.3 V point. Which J4 pin is which, and where to take power, check against Seeed's
+  schematic before soldering.
+- Turn on with `room on` on the USB console; off by default, and then the pins are left alone.
+- The SHT4x handling follows
+  [Sensirion's datasheet](https://sensirion.com/resource/datasheet/sht4x) (version 7.3, sections 4.4
+  to 4.6). The AHT20 handling follows the open-source
+  [aht20-driver](https://docs.rs/aht20-driver/latest/src/aht20_driver/lib.rs.html) crate; its
+  datasheet was not read.
+- Cost in firmware: about 12 KB of the 2.33 MB image (a build with the driver stubbed out, compared).
+
+## Fetching only what is shown
+
+The firmware notes what the screen reads when it draws it.
+
+- **Forecast:** every 30 minutes while something shows weather. Otherwise once a day, about 03:30
+  local, because the forecast is where the device gets its time zone. That still sends the location to
+  Open-Meteo once a day.
+- **Calendar:** fetched only while something shows it, every 30 minutes by default
+  (`calendar every MINUTES`, 15 to 1440). With a long interval it is marked out of date after twice
+  the interval.
+- If a widget fails to draw, everything is fetched, since it may not have got as far as reading.
+- A button refresh or the `fetch` command asks for the forecast and what is shown.
+
+## Tried on the board
+
+2026-12-05, on USB power:
+
+- 28 wakes for a reading alone (`sensors every 1`, `sleep test 1`), about 61 s apart. None used
+  Wi-Fi or refreshed the panel. Then the forecast fell due, the board woke fully, fetched it, and
+  left the panel alone because the picture was the same. `sensor_wakes` counted them and
+  `/sensors.csv` had one line for each.
+- Readings reached flash six at a time.
+- `room on` with nothing connected: "none answers", no hang.
+- A clock-only screen put the next forecast at about 03:30. The fetch itself was not waited for.
+- The `sensors` widget on the panel, with one reading. The web graphs only in a browser on the PC,
+  with made-up data.
+
+## How the chip cools
+
+From the 28 wakes above. The owner put the room at about 27 °C on a hot day; no thermometer was
+beside the board. USB stayed plugged in with the battery near full, which may add heat. Readings
+moved in steps of 1 °C.
+
+| Time since Wi-Fi was on | Chip temperature |
+|---|---|
+| 0 (Wi-Fi on, a few minutes after flashing) | 40 °C |
+| 52 s | 34 °C |
+| 2 min | 32 °C |
+| 3 min | 31 °C |
+| 5 to 7 min | 30 °C |
+| 8 to 27 min | 29 °C |
+| 28 to 29 min | 28 °C |
+
+- Within 1 °C of the last reading after about 8 minutes asleep; still creeping down at half an hour.
+- Awake with Wi-Fi again, it read 32 °C after 25 s and 34 °C after 55 s.
+- One run, at one room temperature. It does not say how far the chip sits from the air around it.
+
+## Time awake for a reading
+
+`last_awake_ms` was 124 ms, but it leaves out starting up. The log's clock already read about 0.9 s
+when the program began, so a wake for a reading is about 1 s. Where the 0.9 s goes was not broken
+down; the PSRAM memory test at start is a likely part. Things to try are in
+[sleep.md](sleep.md), "Measuring".
+
+## To try on the board
+
+- On the battery alone.
+- The chip temperature against a thermometer.
+- A calendar-only screen: one forecast a day, the calendar at the chosen interval.
+- The panel's `sensors` widget with two days of readings.
+- A real SHT4x or AHT20 at J4.

@@ -36,6 +36,10 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
    middle the access point)? Leave it over midnight and with quiet hours set. Then measure the sleep
    current and the charge of a wake, and check the low and empty voltages as the battery runs down.
 
+10. **Sensors and fetch schedule** ([sensors.md](sensors.md), "To try on the board"): wakes for a
+   reading alone tried on USB power; not on the battery, and with no room sensor. A wake takes about
+   1 s, mostly starting up.
+
 ## Build next (needs the board)
 
 0. **Firmware updates** (`docs/updates.md`): upload, rollback and updating from the website

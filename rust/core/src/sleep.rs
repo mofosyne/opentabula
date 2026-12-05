@@ -2,10 +2,12 @@
 //! means, and what is carried across sleep. Pure: the host reads the pins and the power,
 //! holds the bytes in memory that survives sleep, and puts the chip to sleep.
 
+use crate::fetchplan::Uses;
 use crate::json::{from_json, to_json};
 use crate::power::{Charge, ChargeWatch};
 use crate::press::PressEvent;
 use crate::schedule::{retry_delay, Status};
+use crate::sensorlog::{self, Reading};
 use crate::slots::Value;
 
 /// After a reset or power-on, time to reach the device before it first sleeps.
@@ -198,6 +200,23 @@ pub fn picture_hash(frame: &[u8]) -> u64 {
     fnv(frame)
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    text.as_bytes()
+        .chunks_exact(2)
+        .filter_map(|pair| u8::from_str_radix(core::str::from_utf8(pair).ok()?, 16).ok())
+        .collect()
+}
+
+/// Whether a wake on the timer, `slept` seconds into what was carried, is for a sensor
+/// reading alone: nothing else is due yet.
+pub fn reading_only(slept: i64, other_due: i64) -> bool {
+    slept < other_due - DUE_SLACK
+}
+
 fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
@@ -207,6 +226,8 @@ fn fnv(bytes: &[u8]) -> u64 {
 pub struct Counts {
     pub timer_wakes: i64,
     pub button_wakes: i64,
+    /// Wakes for a sensor reading alone.
+    pub sensor_wakes: i64,
     /// How long the device was awake before the last sleep, from start to sleeping.
     pub last_awake_ms: i64,
     /// How long the last sleep was meant to be.
@@ -227,6 +248,21 @@ pub struct Carried {
     pub forecast_in: i64,
     pub forecast_age: Option<i64>,
     pub forecast_failures: u32,
+    /// Seconds until the calendar is due, and its failed fetches in a row.
+    pub calendar_in: i64,
+    pub calendar_failures: u32,
+    /// The built-in data the screen reads.
+    pub uses: Uses,
+    /// Seconds since the last sensor reading, if there was one.
+    pub reading_age: Option<i64>,
+    /// Readings not yet written to flash.
+    pub readings: Vec<Reading>,
+    /// Seconds until something other than a sensor reading needs the device awake.
+    pub other_due: i64,
+    /// Seconds since Wi-Fi was last on, if it has been since the reset.
+    pub wifi_age: Option<i64>,
+    /// The battery read as mains power when it went to sleep.
+    pub high_power: bool,
     pub zone: String,
     pub last_update: String,
     /// Seconds since the panel was last refreshed.
@@ -279,6 +315,17 @@ impl Carried {
             .set("forecast_in", self.forecast_in)
             .set("forecast_age", self.forecast_age)
             .set("forecast_failures", i64::from(self.forecast_failures))
+            .set("calendar_in", self.calendar_in)
+            .set("calendar_failures", i64::from(self.calendar_failures))
+            .set("uses_weather", self.uses.weather)
+            .set("uses_calendar", self.uses.calendar)
+            .set("uses_sensors", self.uses.sensors)
+            .set("reading_age", self.reading_age)
+            .set("readings", hex(&sensorlog::encode(&self.readings)))
+            .set("other_due", self.other_due)
+            .set("high_power", self.high_power)
+            .set("wifi_age", self.wifi_age)
+            .set("sensor_wakes", self.counts.sensor_wakes)
             .set("zone", self.zone.as_str())
             .set("last_update", self.last_update.as_str())
             .set("refreshed_age", self.refreshed_age)
@@ -336,6 +383,18 @@ impl Carried {
             forecast_in: int(v, "forecast_in")?,
             forecast_age: int(v, "forecast_age"),
             forecast_failures: count(v, "forecast_failures"),
+            calendar_in: int(v, "calendar_in").unwrap_or(0),
+            calendar_failures: count(v, "calendar_failures"),
+            uses: Uses {
+                weather: !matches!(v.get("uses_weather"), Some(Value::Bool(false))),
+                calendar: !matches!(v.get("uses_calendar"), Some(Value::Bool(false))),
+                sensors: !matches!(v.get("uses_sensors"), Some(Value::Bool(false))),
+            },
+            reading_age: int(v, "reading_age"),
+            readings: sensorlog::decode(&unhex(&text("readings"))),
+            other_due: int(v, "other_due").unwrap_or(0),
+            high_power: matches!(v.get("high_power"), Some(Value::Bool(true))),
+            wifi_age: int(v, "wifi_age"),
             zone: text("zone"),
             last_update: text("last_update"),
             refreshed_age: int(v, "refreshed_age"),
@@ -355,6 +414,7 @@ impl Carried {
             counts: Counts {
                 timer_wakes: int(v, "timer_wakes").unwrap_or(0),
                 button_wakes: int(v, "button_wakes").unwrap_or(0),
+                sensor_wakes: int(v, "sensor_wakes").unwrap_or(0),
                 last_awake_ms: int(v, "last_awake_ms").unwrap_or(0),
                 last_sleep_s: int(v, "last_sleep_s").unwrap_or(0),
             },
@@ -399,6 +459,7 @@ impl Carried {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sensorlog::Why;
 
     fn battery() -> Conditions {
         Conditions { awake: 100, ..Default::default() }
@@ -510,6 +571,22 @@ mod tests {
             forecast_in: 900,
             forecast_age: Some(900),
             forecast_failures: 2,
+            calendar_in: 40_000,
+            calendar_failures: 1,
+            uses: Uses { weather: false, calendar: true, sensors: true },
+            reading_age: Some(12),
+            readings: vec![Reading {
+                at: 5,
+                millivolts: 3900,
+                chip: Some(215),
+                why: Why::Sensor,
+                awake_before: 9,
+                room: None,
+                wifi_off: Some(0),
+            }],
+            other_due: 7000,
+            high_power: true,
+            wifi_age: Some(40),
             zone: "Australia/Melbourne".into(),
             last_update: "ok".into(),
             refreshed_age: Some(4000),
@@ -519,7 +596,13 @@ mod tests {
             calendar_age: Some(30),
             last_calendar: "ok".into(),
             sources: vec![("news".into(), Status { last_attempt: Some(5), last_success: None, failures: 1 })],
-            counts: Counts { timer_wakes: 3, button_wakes: 1, last_awake_ms: 8000, last_sleep_s: 1800 },
+            counts: Counts {
+                timer_wakes: 3,
+                button_wakes: 1,
+                sensor_wakes: 2,
+                last_awake_ms: 8000,
+                last_sleep_s: 1800,
+            },
             test_left: 2,
             test_seconds: 60,
         }
@@ -531,7 +614,7 @@ mod tests {
         assert!(carried().pack(&mut room));
         assert_eq!(Carried::unpack(&room), Some(carried()));
         // Too small for the calendar: the rest still goes.
-        let mut small = [0u8; 600];
+        let mut small = [0u8; 800];
         assert!(carried().pack(&mut small));
         let back = Carried::unpack(&small).unwrap();
         assert_eq!((back.calendar, back.calendar_age, back.forecast_in), (None, None, 900));
@@ -547,6 +630,13 @@ mod tests {
         carried().pack(&mut long);
         long[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(Carried::unpack(&long), None);
+    }
+
+    #[test]
+    fn knows_a_wake_for_a_reading_alone() {
+        assert!(reading_only(3600, 7000));
+        assert!(!reading_only(7000 - DUE_SLACK, 7000));
+        assert!(!reading_only(10, 0));
     }
 
     #[test]

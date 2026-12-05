@@ -19,6 +19,7 @@ mod mdns;
 mod net;
 mod panel;
 mod pkgstore;
+mod sensors;
 mod sleep;
 mod store;
 mod update;
@@ -37,6 +38,7 @@ use esp_idf_svc::http::server::EspHttpServer;
 use log::info;
 
 use opentabula_core::canvas::{Align, Black, Canvas, White, FRAME_BYTES};
+use opentabula_core::fetchplan::{self, Uses};
 use opentabula_core::firmware::{self, Trial};
 use opentabula_core::font::find_font;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
@@ -46,6 +48,8 @@ use opentabula_core::pages::{
 use opentabula_core::power::{self, Charge, ChargeWatch, Quiet};
 use opentabula_core::redraw;
 use opentabula_core::press::{Press, PressEvent};
+use opentabula_core::room::Climate;
+use opentabula_core::sensorlog::{self, Reading, Why};
 use opentabula_core::servermode;
 use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy};
 use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange};
@@ -190,6 +194,20 @@ pub struct Shared {
     /// The hours without Wi-Fi, as chosen, and how the battery stands.
     pub quiet: String,
     pub charge: Charge,
+    /// The last readings of the chip's temperature (tenths of a degree) and the room sensor,
+    /// with when they were taken (UTC, 0 if the clock was not set).
+    pub chip: Option<i16>,
+    pub room: Option<Climate>,
+    pub read_at: i64,
+    /// Seconds since Wi-Fi was last on at that time, 0 if it was.
+    pub wifi_off: Option<u16>,
+    /// Readings not yet written to flash.
+    pub readings: Vec<Reading>,
+    /// The last two days of the log, as `sensorlog::history` gathers them for widgets.
+    pub history: Value,
+    /// The chosen intervals, in seconds; no sensor interval means the log is off.
+    pub sensor_every: Option<i64>,
+    pub calendar_every: i64,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
     /// "in use by another device".
     pub name_state: String,
@@ -225,6 +243,29 @@ impl Shared {
         let local = self.context().local_time;
         if let (Some(calendar), true) = (slots.get_mut("cal"), local != 0) {
             *calendar = redraw::calendar_at(calendar, local);
+        }
+        // What the board's own sensors last read; the room only with a sensor that answered.
+        let read_at = match self.utc_offset {
+            Some(offset) if self.read_at > 0 => updated_strings(self.read_at + offset).0,
+            _ => String::new(),
+        };
+        let mut sensors = Value::map();
+        sensors
+            .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
+            .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
+            .set("chip_temp", self.chip.map(tenths))
+            // Wi-Fi warms the chip.
+            .set("wifi_on", self.wifi_off == Some(0))
+            .set("wifi_off_s", self.wifi_off.map(i64::from))
+            .set("read_at", read_at.as_str())
+            .set("history", self.history.clone());
+        slots.set("sensors", sensors);
+        if let Some(climate) = self.room {
+            let mut room = Value::map();
+            room.set("temp", tenths(climate.temperature))
+                .set("humidity", f64::from(climate.humidity) / 10.0)
+                .set("read_at", read_at.as_str());
+            slots.set("room", room);
         }
         slots.set("page", scene::page_slot(&self.sources, &builtin::manifest, self.server_mode, &self.ip));
         slots
@@ -297,8 +338,96 @@ impl Shared {
             .set("button_wakes", self.sleep_counts.button_wakes)
             .set("last_sleep_s", self.sleep_counts.last_sleep_s)
             .set("last_awake_ms", self.sleep_counts.last_awake_ms)
+            .set("sensor_wakes", self.sleep_counts.sensor_wakes)
+            .set("chip_celsius", self.chip.map(tenths))
+            .set("wifi_off_s", self.wifi_off.map(i64::from))
+            .set("room_celsius", self.room.map(|c| tenths(c.temperature)))
+            .set("room_humidity", self.room.map(|c| f64::from(c.humidity) / 10.0))
+            .set("sensor_every_s", self.sensor_every)
+            .set("calendar_every_s", self.calendar_every)
             .set("wifi_change", self.wifi_change.as_deref().map(Value::from).unwrap_or(Value::Nil));
         status
+    }
+}
+
+fn tenths(value: i16) -> f64 {
+    f64::from(value) / 10.0
+}
+
+/// The wall clock for a reading: seconds since 1970, or 0 if it was never set.
+fn wall_clock() -> i64 {
+    let now = net::unix_time() as i64;
+    if now > CLOCK_SET_AFTER {
+        now
+    } else {
+        0
+    }
+}
+
+fn reading(why: Why, volts: Option<f32>, chip: Option<i16>, room: Option<Climate>, awake_ms: i64, wifi_off: Option<u16>) -> Reading {
+    Reading {
+        at: wall_clock() as u32,
+        millivolts: volts.map_or(0, |v| (v * 1000.0).round() as u16),
+        chip,
+        why,
+        awake_before: (awake_ms / 100).clamp(0, i64::from(u16::MAX)) as u16,
+        room,
+        wifi_off,
+    }
+}
+
+/// Writes the readings held in memory to flash. If that fails they are held, the oldest
+/// dropped once there are many.
+fn flush_readings(readings: &mut Vec<Reading>) {
+    if readings.is_empty() {
+        return;
+    }
+    if keep::append_readings(readings) {
+        readings.clear();
+    } else {
+        info!("sensors: cannot write the log");
+        let excess = readings.len().saturating_sub(4 * sensorlog::BATCH);
+        readings.drain(..excess);
+    }
+}
+
+/// A timer wake that is only for a sensor reading does that and nothing else: no Wi-Fi,
+/// layout or panel. Returns if this wake is for more, or something about the power has
+/// changed that the screen or the owner should know of.
+fn sensor_wake(carried: &Carried, config: &store::Config, battery: &mut Option<battery::Battery>, sensors: &mut sensors::Sensors, buttons: u64) {
+    let Some(every) = sensorlog::every(&config.sensors) else { return };
+    let slept = carried.slept(sleep::clock());
+    // A screen that shows readings is drawn again with each new one.
+    if carried.uses.sensors || !rules::reading_only(slept, carried.other_due) {
+        return;
+    }
+    let measured = battery.as_mut().and_then(|b| b.volts());
+    let volts = carried.test_millivolts.map(|mv| mv as f32 / 1000.0).or(measured);
+    let high = volts.is_none_or(|v| v >= MAINS_VOLTS);
+    let mut watch = carried.charge;
+    let charge = watch.observe(volts, high, sleep::clock());
+    // A charger appeared, or the battery's state changed.
+    if (high && !carried.high_power) || charge != carried.charge.charge {
+        return;
+    }
+    let chip = sensors::chip_temperature();
+    let room = if config.room { sensors.room() } else { None };
+    let mut next = carried.clone();
+    let wifi_off = sensorlog::wifi_age(carried.wifi_age.map(|age| age + slept));
+    next.readings.push(reading(Why::Sensor, volts, chip, room, carried.counts.last_awake_ms, wifi_off));
+    if next.readings.len() >= sensorlog::BATCH || charge != Charge::Fine {
+        flush_readings(&mut next.readings);
+    }
+    // Ages count from when the rest was saved: this reading was taken `slept` seconds after.
+    next.reading_age = Some(-slept);
+    next.charge = watch;
+    next.counts.sensor_wakes += 1;
+    next.counts.last_awake_ms = sleep::awake_ms();
+    let left = carried.other_due - carried.slept(sleep::clock());
+    let Some(seconds) = rules::sleep_for(&[left, every]) else { return };
+    println!("sensors: read, asleep again for {seconds} s");
+    if let Err(e) = sleep::enter(&next, seconds, buttons) {
+        println!("sleep: cannot sleep: {e}");
     }
 }
 
@@ -312,20 +441,23 @@ fn without(map: &Value, key: &str) -> Value {
 
 /// Draws the layout script's picture of `slots`; on an error, a screen saying
 /// so. Returns the summary for the status page.
-pub fn render_main(frame: &mut [u8], slots: &Value, data: &Value, context: Context, placed: &[Placed]) -> String {
+pub fn render_main(frame: &mut [u8], slots: &Value, data: &Value, context: Context, placed: &[Placed]) -> (String, Uses) {
     if !placed.is_empty() {
         // A widget that fails shows its error in its own box; the rest draw.
         let outcome = draw_scene(placed, frame, slots, data, context);
         return if outcome.ok {
-            format!("ok, {} widgets, {} ms, {} bytes", placed.len(), outcome.milliseconds, outcome.peak_memory)
+            let uses = Uses::from_read(outcome.read.iter().map(String::as_str));
+            (format!("ok, {} widgets, {} ms, {} bytes", placed.len(), outcome.milliseconds, outcome.peak_memory), uses)
         } else {
-            format!("error: {}", outcome.error.trim_end())
+            // A widget that failed may not have got as far as reading: fetch everything.
+            (format!("error: {}", outcome.error.trim_end()), Uses::default())
         };
     }
     let outcome = run(LAYOUT, "weather.lua", frame, slots, context, Limits::default());
     if outcome.ok {
         scene::mark_serving(frame, &[], slots);
-        return format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory);
+        let uses = Uses::from_read(outcome.read.iter().map(String::as_str));
+        return (format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory), uses);
     }
     // Never leave a blank or half-drawn screen.
     let mut canvas = Canvas::new(frame);
@@ -333,7 +465,7 @@ pub fn render_main(frame: &mut [u8], slots: &Value, data: &Value, context: Conte
     canvas.text(find_font("bold32").unwrap(), 24, 24, "Script error", Black, Align::Left, 0);
     canvas.text(find_font("sans18").unwrap(), 24, 90, &outcome.error, Black, Align::Left, 752);
     scene::mark_serving(frame, &[], slots);
-    format!("error: {}", outcome.error)
+    (format!("error: {}", outcome.error), Uses::default())
 }
 
 /// Draws a scene of built-in widgets.
@@ -537,6 +669,15 @@ struct Device {
     show_settings: bool,
     ap: Option<AccessPoint>,
     next_update: Instant,
+    next_calendar: Instant,
+    calendar_failures: u32,
+    /// The built-in data the screen read when last drawn: only that is fetched on schedule.
+    uses: Uses,
+    sensors: sensors::Sensors,
+    /// When Wi-Fi was last seen on, and how long ago that was then.
+    wifi_seen: Option<(Instant, Duration)>,
+    /// When the sensors were last read for the log, and how long ago that was then.
+    last_reading: Option<(Instant, Duration)>,
     /// The sources that fetch, with when each ran (`opentabula_core::schedule`).
     jobs: Vec<Job>,
     /// The schedule's steady clock starts here.
@@ -552,6 +693,10 @@ struct Device {
 
 impl Device {
     fn stale(&self) -> bool {
+        // Weather that is not shown cannot be out of date.
+        if !self.uses.weather {
+            return false;
+        }
         match (self.fetched_at, self.kept_age) {
             (Some(at), _) => at.elapsed() >= STALE_AFTER,
             (None, Some((loaded, age))) => loaded.elapsed() + age >= STALE_AFTER,
@@ -561,7 +706,104 @@ impl Device {
     }
 
     fn calendar_stale(&self) -> bool {
-        self.calendar_got.is_some_and(|(at, age)| at.elapsed() + age >= STALE_AFTER)
+        self.uses.calendar && self.calendar_got.is_some_and(|(at, age)| at.elapsed() + age >= self.calendar_stale_after())
+    }
+
+    fn calendar_every(&self) -> i64 {
+        fetchplan::calendar_every(&self.config.calendar_every)
+    }
+
+    fn calendar_stale_after(&self) -> Duration {
+        Duration::from_secs(fetchplan::stale_after(self.calendar_every()) as u64)
+    }
+
+    fn calendar_wanted(&self) -> bool {
+        !self.config.calendar.is_empty() && self.uses.calendar
+    }
+
+    /// Makes the forecast and the calendar due at once.
+    fn fetch_soon(&mut self) {
+        self.next_update = Instant::now();
+        self.next_calendar = Instant::now();
+    }
+
+    /// Fetches both now, whatever the screen shows: the owner asked, or what they are fetched
+    /// with has changed.
+    fn fetch_all(&mut self) {
+        self.fetch_soon();
+        self.update_due(true, false);
+    }
+
+    /// What the screen turned out to read. Data it now needs and has not had lately is
+    /// fetched soon.
+    fn note_uses(&mut self, uses: Uses) {
+        let before = std::mem::replace(&mut self.uses, uses);
+        if uses.weather && !before.weather {
+            let age = self.fetched_at.map(|at| at.elapsed()).or_else(|| self.kept_age.map(|(at, age)| at.elapsed() + age));
+            let wait = age.map_or(0, |age| fetchplan::FORECAST_EVERY - age.as_secs() as i64);
+            self.next_update = self.instant_in(wait.max(0));
+        }
+        if uses.calendar && !before.calendar {
+            let age = self.calendar_got.map(|(at, age)| at.elapsed() + age);
+            let wait = age.map_or(0, |age| self.calendar_every() - age.as_secs() as i64);
+            self.next_calendar = self.instant_in(wait.max(0));
+        }
+    }
+
+    // ------------------------------------------------------------ sensors
+
+    fn wifi_on(&self) -> bool {
+        self.ap.is_some() || self.net.as_ref().is_some_and(|n| n.connected())
+    }
+
+    /// Seconds since Wi-Fi was last on, 0 while it is.
+    fn wifi_age(&mut self) -> Option<i64> {
+        if self.wifi_on() {
+            self.wifi_seen = Some((Instant::now(), Duration::ZERO));
+            return Some(0);
+        }
+        self.wifi_seen.map(|(at, age)| (at.elapsed() + age).as_secs() as i64)
+    }
+
+    /// Reads the sensors for the status page and the `sensors` and `room` slots.
+    fn read_sensors(&mut self) {
+        self.read_battery();
+        let wifi_off = sensorlog::wifi_age(self.wifi_age());
+        let chip = sensors::chip_temperature();
+        let room = if self.config.room { self.sensors.room() } else { None };
+        let mut s = self.shared();
+        s.chip = chip;
+        s.room = room;
+        s.read_at = wall_clock();
+        s.wifi_off = wifi_off;
+    }
+
+    /// Reads them for the log, too.
+    fn take_reading(&mut self, why: Why) {
+        self.read_sensors();
+        self.last_reading = Some((Instant::now(), Duration::ZERO));
+        let low = self.charge.charge != Charge::Fine;
+        let mut s = self.shared();
+        if s.sensor_every.is_none() {
+            return;
+        }
+        let before = if matches!(why, Why::Timer | Why::Button) { s.sleep_counts.last_awake_ms } else { 0 };
+        let reading = reading(why, s.battery, s.chip, s.room, before, s.wifi_off);
+        s.readings.push(reading);
+        // With the battery running down, nothing waits in memory.
+        if s.readings.len() >= sensorlog::BATCH || low {
+            flush_readings(&mut s.readings);
+        }
+        let mut log = keep::readings();
+        log.extend_from_slice(&s.readings);
+        s.history = sensorlog::history(&log, wall_clock());
+    }
+
+    /// Seconds until the log wants its next reading; `None` if the log is off.
+    fn reading_due(&self) -> Option<i64> {
+        let every = self.shared().sensor_every?;
+        let age = self.last_reading.map(|(at, age)| (at.elapsed() + age).as_secs() as i64);
+        Some(sensorlog::due_in(age, every))
     }
 
     fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
@@ -583,7 +825,7 @@ impl Device {
             println!("battery: {}", charge.name());
             self.charge_changed = true;
             if before == Charge::Empty {
-                self.next_update = Instant::now();
+                self.fetch_soon();
             }
         }
         let turn_off = {
@@ -723,7 +965,8 @@ impl Device {
             s.calendar_stale = calendar_stale;
             (s.slots_for_drawing(), s.data.clone(), s.context(), s.scene.clone())
         };
-        let summary = render_main(&mut self.frame, &slots, &data, context, &placed);
+        let (summary, uses) = render_main(&mut self.frame, &slots, &data, context, &placed);
+        self.note_uses(uses);
         if self.charge.charge == Charge::Low {
             mark_low_battery(&mut Canvas::new(&mut self.frame));
         }
@@ -941,14 +1184,30 @@ impl Device {
         self.showing_kept = true;
     }
 
-    /// Joins the network, sets the clock and fetches the forecast; redraws the
-    /// main page if that changed anything.
+    /// Fetches the forecast and the calendar if they are due; redraws the main page if that
+    /// changed anything.
     fn update(&mut self) {
+        self.update_due(false, false);
+    }
+
+    /// `all`: the calendar even if the screen does not show it. `radio_on`: Wi-Fi is wanted
+    /// anyway, so what is nearly due runs too. Joins the network and sets the clock first.
+    fn update_due(&mut self, all: bool, radio_on: bool) {
         self.read_battery();
+        let wanted = if all { !self.config.calendar.is_empty() } else { self.calendar_wanted() };
+        let now = Instant::now();
+        let due_in = |at: Instant| at.saturating_duration_since(now).as_secs() as i64;
+        let (forecast_in, calendar_in) = (due_in(self.next_update), due_in(self.next_calendar));
+        let calendar = wanted && rules::runs_now(calendar_in, FORECAST_TOLERANCE, radio_on || forecast_in <= rules::DUE_SLACK);
+        let forecast = rules::runs_now(forecast_in, FORECAST_TOLERANCE, radio_on || calendar);
+        if !forecast && !calendar {
+            return;
+        }
         if self.ap.is_some() {
             // Joining a network would end the access point.
             info!("update: waiting, the access point is on");
             self.next_update = Instant::now() + RETRY_EVERY;
+            self.next_calendar = Instant::now() + RETRY_EVERY;
             return;
         }
         let result = (|| -> Result<(), net::Error> {
@@ -971,29 +1230,45 @@ impl Device {
         })();
         self.note_network();
         let connection_error = result.as_ref().err().map(|e| e.to_string());
-        let result = result.and_then(|()| self.fetch_weather());
-        let ok = result.is_ok();
-        if !ok {
-            self.use_kept_forecast();
+        let on_battery = self.conditions().on_battery_terms();
+        let mut changed = false;
+        if forecast {
+            let result = result.and_then(|()| self.fetch_weather());
+            let ok = result.is_ok();
+            if !ok {
+                self.use_kept_forecast();
+            }
+            let text = match result {
+                Ok(()) => "ok".to_string(),
+                Err(e) => e.to_string(),
+            };
+            info!("update: {text}");
+            self.shared().last_update = text;
+            self.forecast_failures = if ok { 0 } else { self.forecast_failures.saturating_add(1) };
+            let wait = if ok {
+                fetchplan::forecast_wait(self.uses, self.local_now())
+            } else {
+                rules::forecast_retry(UPDATE_EVERY.as_secs() as i64, self.forecast_failures, on_battery)
+            };
+            info!("update: next forecast in {} min", wait / 60);
+            self.next_update = Instant::now() + Duration::from_secs(wait as u64);
+            changed |= ok && self.uses.weather;
         }
-        let text = match result {
-            Ok(()) => "ok".to_string(),
-            Err(e) => e.to_string(),
-        };
-        info!("update: {text}");
-        self.shared().last_update = text;
-        let calendar_ok = self.update_calendar(connection_error);
-        self.forecast_failures = if ok { 0 } else { self.forecast_failures.saturating_add(1) };
-        let wait = if ok {
-            UPDATE_EVERY
-        } else {
-            let on_battery = self.conditions().on_battery_terms();
-            let every = UPDATE_EVERY.as_secs() as i64;
-            Duration::from_secs(rules::forecast_retry(every, self.forecast_failures, on_battery) as u64)
-        };
-        self.next_update = Instant::now() + wait;
+        if calendar {
+            let ok = self.update_calendar(connection_error);
+            self.calendar_failures = if ok { 0 } else { self.calendar_failures.saturating_add(1) };
+            let every = self.calendar_every();
+            let wait = if ok {
+                every
+            } else {
+                rules::forecast_retry(every.min(UPDATE_EVERY.as_secs() as i64), self.calendar_failures, on_battery)
+            };
+            info!("calendar: next in {} min", wait / 60);
+            self.next_calendar = Instant::now() + Duration::from_secs(wait as u64);
+            changed |= ok;
+        }
         // The settings page is only redrawn when asked, not by the periodic update.
-        self.show_main_if_due(ok || calendar_ok);
+        self.show_main_if_due(changed);
     }
 
     /// Fetches the calendar into the private "cal" slot, or records why not.
@@ -1082,7 +1357,7 @@ impl Device {
         }
         self.show();
         if was_ap {
-            self.next_update = Instant::now(); // rejoin the network now
+            self.fetch_soon(); // rejoin the network now
         }
     }
 
@@ -1114,7 +1389,7 @@ impl Device {
         self.show_settings = true;
         if !self.raise_access_point() {
             self.ap = None;
-            self.next_update = Instant::now();
+            self.fetch_soon();
         } else {
             info!("access point: {}", self.ap.as_ref().map(|a| a.ssid.as_str()).unwrap_or(""));
         }
@@ -1129,6 +1404,7 @@ impl Device {
         self.fetched_at = None;
         self.calendar_got = None;
         self.forecast_failures = 0;
+        self.calendar_failures = 0;
         self.showing_kept = false;
         self.kept_age = None;
         keep::remove("weather"); // it was for the old settings
@@ -1156,7 +1432,7 @@ impl Device {
         self.save();
         println!("location: saved");
         self.forget_data();
-        self.update();
+        self.fetch_all();
         if self.show_settings {
             self.show();
         }
@@ -1417,6 +1693,7 @@ impl Device {
         if let Err(e) = self.panel.show(&self.frame) {
             info!("panel: {e}");
         }
+        flush_readings(&mut self.shared().readings);
         update::restart();
     }
 
@@ -2038,6 +2315,12 @@ impl Device {
         self.refreshed = carried.refreshed_age.map(|a| (Instant::now(), age(a)));
         self.shared().charge = carried.charge.charge;
         self.next_update = self.instant_in(carried.forecast_in - slept);
+        self.next_calendar = self.instant_in(carried.calendar_in - slept);
+        self.calendar_failures = carried.calendar_failures;
+        self.uses = carried.uses;
+        self.last_reading = carried.reading_age.map(|a| (Instant::now(), age(a)));
+        self.shared().readings = carried.readings.clone();
+        self.wifi_seen = carried.wifi_age.map(|a| (Instant::now(), age(a)));
         self.zone = carried.zone.clone();
         let kept = keep::load("weather");
         {
@@ -2114,6 +2397,14 @@ impl Device {
             counts,
             test_left: self.test_left,
             test_seconds: self.test_seconds,
+            calendar_in: secs(self.next_calendar.saturating_duration_since(now)),
+            calendar_failures: self.calendar_failures,
+            uses: self.uses,
+            reading_age: self.last_reading.map(|(at, age)| secs(at.elapsed() + age)),
+            readings: s.readings.clone(),
+            other_due: 0,
+            high_power: s.battery.is_none_or(|v| v >= MAINS_VOLTS),
+            wifi_age: None,
         }
     }
 
@@ -2122,24 +2413,27 @@ impl Device {
     fn wake_work(&mut self) {
         self.read_battery();
         let now = Instant::now();
-        let forecast_in = self.next_update.saturating_duration_since(now).as_secs() as i64;
-        let sources_due = self
-            .next_sources
-            .is_some_and(|at| at.saturating_duration_since(now).as_secs() as i64 <= rules::DUE_SLACK);
+        let due_in = |at: Instant| at.saturating_duration_since(now).as_secs() as i64;
+        let sources_due = self.next_sources.is_some_and(|at| due_in(at) <= rules::DUE_SLACK);
         // The calendar is not in flash: if it could not be carried, it is fetched again
         // before anything is drawn without it.
-        let calendar_lost = !self.config.calendar.is_empty() && self.calendar_got.is_none();
+        let calendar_lost = self.calendar_wanted() && self.calendar_got.is_none();
+        if calendar_lost {
+            self.next_calendar = now;
+        }
+        let calendar_due = self.calendar_wanted() && due_in(self.next_calendar) <= rules::DUE_SLACK;
+        let forecast_due = rules::runs_now(due_in(self.next_update), FORECAST_TOLERANCE, sources_due);
         let held = self.network_held();
-        let forecast = held.is_none() && (calendar_lost || rules::runs_now(forecast_in, FORECAST_TOLERANCE, sources_due));
+        let fetch = held.is_none() && (calendar_due || forecast_due);
         self.holding_draw = true;
         if let Some(why) = held {
             info!("wake: no Wi-Fi, {why}");
         } else {
-            if forecast {
-                self.update();
+            if fetch {
+                self.update_due(false, sources_due);
             }
-            if sources_due || (forecast && !self.jobs.is_empty()) {
-                self.run_sources(forecast);
+            if sources_due || (fetch && !self.jobs.is_empty()) {
+                self.run_sources(fetch);
             }
         }
         self.holding_draw = false;
@@ -2163,17 +2457,21 @@ impl Device {
         let quiet = Quiet::parse(&self.config.quiet).zip(self.local_now());
         let network = |due_in: i64| quiet.map_or(due_in, |(q, local)| q.defer(due_in, local));
         let mut due = vec![network(until(self.next_update))];
+        if self.calendar_wanted() {
+            due.push(network(until(self.next_calendar)));
+        }
         due.extend(self.next_sources.map(|at| network(until(at))));
         due.extend(self.redraws_due());
         // Data going out of date changes the screen.
         let forecast_age = self
             .fetched_at
             .map(|at| at.elapsed())
-            .or_else(|| self.kept_age.map(|(at, age)| at.elapsed() + age));
-        let calendar_age = self.calendar_got.map(|(at, age)| at.elapsed() + age);
-        for age in [forecast_age, calendar_age].into_iter().flatten() {
-            if age < STALE_AFTER {
-                due.push(((STALE_AFTER - age).as_secs() as i64 + 1).max(rules::MIN_SLEEP));
+            .or_else(|| self.kept_age.map(|(at, age)| at.elapsed() + age))
+            .filter(|_| self.uses.weather);
+        let calendar_age = self.calendar_got.map(|(at, age)| at.elapsed() + age).filter(|_| self.uses.calendar);
+        for (age, limit) in [(forecast_age, STALE_AFTER), (calendar_age, self.calendar_stale_after())] {
+            if let Some(age) = age.filter(|age| *age < limit) {
+                due.push(((limit - age).as_secs() as i64 + 1).max(rules::MIN_SLEEP));
             }
         }
         due
@@ -2181,14 +2479,22 @@ impl Device {
 
     /// Sleeps, unless something is due too soon. Returns only if it did not sleep.
     fn go_to_sleep(&mut self, power: &mut PinDriver<'_, Output>, down: [bool; 3]) {
-        let Some(mut seconds) = rules::sleep_for(&self.deadlines()) else { return };
+        let Some(mut other) = rules::sleep_for(&self.deadlines()) else { return };
+        // The log's next reading may come before anything else; an empty battery is only
+        // looked at as often as it already is.
+        let reading = self.reading_due().filter(|_| self.charge.charge != Charge::Empty);
+        let mut seconds = reading.map_or(other, |due| other.min(due.max(rules::MIN_SLEEP)));
         if self.test_left > 0 {
-            if self.test_seconds > 0 {
-                seconds = seconds.min(self.test_seconds);
+            if self.test_seconds > 0 && self.test_seconds < seconds {
+                seconds = self.test_seconds;
+                other = 0; // a shortened test sleep ends in a full wake
             }
             self.test_left -= 1;
         }
-        let carried = self.carry(seconds);
+        let wifi_age = self.wifi_age();
+        let mut carried = self.carry(seconds);
+        carried.other_due = other;
+        carried.wifi_age = wifi_age;
         println!("sleep: for {seconds} s, after {} ms awake", carried.counts.last_awake_ms);
         if let Some(net) = &mut self.net {
             net.radio_off();
@@ -2280,6 +2586,86 @@ impl Device {
         println!("battery: {volts}{pretend}, {}", self.charge.charge.name());
     }
 
+    fn sensors_command(&mut self, rest: &str, separator: char) {
+        let mut rest = rest;
+        match console::take_word(&mut rest, separator) {
+            "" => {
+                self.read_sensors();
+                let s = self.shared();
+                let every = s.sensor_every.map_or("off".into(), |e| format!("every {} min", e / 60));
+                let volts = s.battery.map_or("not read".into(), |v| format!("{v:.2} V"));
+                let chip = s.chip.map_or("not read".into(), |c| format!("{:.1} C", tenths(c)));
+                let wifi = match s.wifi_off {
+                    Some(0) => "Wi-Fi on".into(),
+                    Some(seconds) => format!("Wi-Fi off for {seconds} s"),
+                    None => "Wi-Fi not used".into(),
+                };
+                let room = match (self.config.room, s.room) {
+                    (false, _) => "off".into(),
+                    (true, None) => "no sensor answers".into(),
+                    (true, Some(c)) => format!("{:.1} C, {:.1} %", tenths(c.temperature), f64::from(c.humidity) / 10.0),
+                };
+                println!(
+                    "sensors: battery {volts}, chip {chip} ({wifi}), room {room}; log {every}, {} readings in flash, {} waiting",
+                    keep::readings().len(),
+                    s.readings.len()
+                );
+            }
+            "log" => {
+                let mut readings = keep::readings();
+                readings.extend_from_slice(&self.shared().readings);
+                print!("{}{}", sensorlog::CSV_HEADER, sensorlog::csv(&readings));
+            }
+            "every" => {
+                let chosen = match rest.trim() {
+                    "off" => "off",
+                    minutes if sensorlog::parse_minutes(minutes).is_some() => minutes,
+                    _ => return println!("usage: sensors every MINUTES (1 to 1440) | sensors every off"),
+                };
+                self.config.sensors = chosen.into();
+                self.save();
+                self.shared().sensor_every = sensorlog::every(chosen);
+                println!("sensors: log {}", if chosen == "off" { "off".into() } else { format!("every {chosen} min") });
+            }
+            _ => println!("usage: sensors | sensors log | sensors every MINUTES|off"),
+        }
+    }
+
+    fn room_command(&mut self, rest: &str) {
+        match rest.trim() {
+            "on" | "off" => {
+                self.config.room = rest.trim() == "on";
+                self.save();
+                self.take_reading(Why::Awake);
+                self.show_main_if_due(true);
+            }
+            "" => {}
+            _ => return println!("usage: room on|off"),
+        }
+        let answer = self.shared().room;
+        println!(
+            "room sensor: {}",
+            match (self.config.room, answer) {
+                (false, _) => "off",
+                (true, Some(_)) => "on",
+                (true, None) => "on, but none answers at J4",
+            }
+        );
+    }
+
+    fn calendar_every_command(&mut self, minutes: &str) {
+        if !minutes.is_empty() {
+            if fetchplan::parse_minutes(minutes).is_none() {
+                return println!("usage: calendar every MINUTES (15 to 1440)");
+            }
+            self.config.calendar_every = minutes.into();
+            self.save();
+            self.shared().calendar_every = self.calendar_every();
+            self.next_calendar = Instant::now();
+        }
+        println!("calendar: fetched every {} min", self.calendar_every() / 60);
+    }
+
     /// `None` goes back to the device's own name only.
     fn set_name(&mut self, name: Option<String>) {
         self.config.name = name.clone().unwrap_or_default();
@@ -2302,7 +2688,7 @@ impl Device {
         self.shared().last_calendar = if removed { "not set" } else { "not yet" }.into();
         println!("{}", if removed { "calendar: removed" } else { "calendar: saved" });
         self.forget_data(); // so nothing from an earlier calendar stays on the panel
-        self.update();
+        self.fetch_all();
         if self.show_settings {
             self.show();
         }
@@ -2543,7 +2929,7 @@ impl Device {
             }
         }
         self.note_network();
-        self.update(); // fetches, or rejoins the previous network; waits if the access point is on
+        self.fetch_all(); // fetches, or rejoins the previous network; waits if the access point is on
         if self.show_settings {
             self.show();
         }
@@ -2627,7 +3013,7 @@ impl Device {
                 if let Some(net) = &mut self.net {
                     net.radio_off();
                 }
-                self.update();
+                self.fetch_all();
                 if self.show_settings {
                     self.show();
                 }
@@ -2648,7 +3034,9 @@ impl Device {
                 }
             }
             "calendar" => {
-                if rest == "off" {
+                if rest == "every" || rest.starts_with("every ") {
+                    self.calendar_every_command(rest[5..].trim());
+                } else if rest == "off" {
                     self.set_calendar(None);
                 } else if let Some(url) = normalize_calendar_url(rest) {
                     self.set_calendar(Some(url));
@@ -2771,6 +3159,8 @@ impl Device {
             "sleep" => self.sleep_command(rest, separator),
             "quiet" => self.quiet_command(rest),
             "battery" => self.battery_command(rest, separator),
+            "sensors" => self.sensors_command(rest, separator),
+            "room" => self.room_command(rest),
             "firmware" => match rest {
                 "check" => self.firmware_from_site(false),
                 "install" => self.firmware_from_site(true),
@@ -2803,7 +3193,7 @@ impl Device {
                 }
             }
             "fetch" => {
-                self.update();
+                self.fetch_all();
                 // The sources too, at once.
                 for job in &mut self.jobs {
                     job.status = schedule::Status::default();
@@ -2836,7 +3226,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], battery [test VOLTS|off], fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], battery [test VOLTS|off], sensors [log|every MINUTES|off], room [on|off], calendar every [MINUTES], fetch, redraw, settings, \
                  ap, forget"
             ),
         }
@@ -2875,6 +3265,21 @@ fn main() {
 
     let peripherals = Peripherals::take().expect("peripherals");
     let pins = peripherals.pins;
+    let mut battery = battery::Battery::new(peripherals.adc1, pins.gpio1, pins.gpio6);
+    if battery.is_none() {
+        info!("battery: cannot set up the reading");
+    }
+    let mut room_sensors = sensors::Sensors::new(peripherals.i2c0, pins.gpio41, pins.gpio42);
+    // Active low, with pull-ups on the board.
+    let top = PinDriver::input(pins.gpio2, Pull::Floating).expect("button");
+    let middle = PinDriver::input(pins.gpio3, Pull::Floating).expect("button");
+    let bottom = PinDriver::input(pins.gpio5, Pull::Floating).expect("button");
+    let cause = sleep::cause();
+    let carried = if cause == sleep::Cause::Start { None } else { sleep::recall() };
+    if let (sleep::Cause::Timer, Some(carried)) = (cause, &carried) {
+        let down = [top.is_low(), middle.is_low(), bottom.is_low()];
+        sensor_wake(carried, &config, &mut battery, &mut room_sensors, rules::wake_mask(down));
+    }
     // The panel's power rail.
     let mut power = PinDriver::output(pins.gpio43).expect("power pin");
     power.set_high().ok();
@@ -2887,17 +3292,7 @@ fn main() {
         reset: PinDriver::output(pins.gpio38).expect("reset"),
         busy: PinDriver::input(pins.gpio4, Pull::Floating).expect("busy"),
     };
-    let battery = battery::Battery::new(peripherals.adc1, pins.gpio1, pins.gpio6);
-    if battery.is_none() {
-        info!("battery: cannot set up the reading");
-    }
-    // Active low, with pull-ups on the board.
-    let top = PinDriver::input(pins.gpio2, Pull::Floating).expect("button");
-    let middle = PinDriver::input(pins.gpio3, Pull::Floating).expect("button");
-    let bottom = PinDriver::input(pins.gpio5, Pull::Floating).expect("button");
 
-    let cause = sleep::cause();
-    let carried = if cause == sleep::Cause::Start { None } else { sleep::recall() };
     // The press that woke the device is read before anything slow.
     let mut wake_press = None;
     let mut presses = [Press::default(); 3];
@@ -3006,6 +3401,14 @@ fn main() {
         sleep_counts,
         quiet: config.quiet.clone(),
         charge: Charge::Fine,
+        chip: None,
+        room: None,
+        read_at: 0,
+        wifi_off: None,
+        readings: Vec::new(),
+        history: Value::Nil,
+        sensor_every: sensorlog::every(&config.sensors),
+        calendar_every: fetchplan::calendar_every(&config.calendar_every),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
@@ -3045,6 +3448,12 @@ fn main() {
         show_settings: false,
         ap: None,
         next_update: Instant::now(),
+        next_calendar: Instant::now(),
+        calendar_failures: 0,
+        uses: Uses::default(),
+        sensors: room_sensors,
+        wifi_seen: None,
+        last_reading: None,
         jobs: Vec::new(),
         epoch: Instant::now(),
         next_sources: None,
@@ -3071,6 +3480,12 @@ fn main() {
         device.recall(carried);
     }
     drop(carried);
+    // Before Wi-Fi starts: a battery under load reads lower, and the chip warms.
+    device.take_reading(match cause {
+        sleep::Cause::Start => Why::Start,
+        sleep::Cause::Timer => Why::Timer,
+        sleep::Cause::Buttons(_) => Why::Button,
+    });
     // Not on a timer wake, unless something then keeps the device awake.
     let mut services = None;
     let mut serving = false;
@@ -3150,7 +3565,7 @@ fn main() {
                 && last_refresh.elapsed() >= REFRESH_AT_MOST => {
                     info!("button: refresh");
                     last_refresh = Instant::now();
-                    device.next_update = Instant::now();
+                    device.fetch_soon();
                 }
             _ => {}
         }
@@ -3167,14 +3582,23 @@ fn main() {
             device.redraw_at = None;
             device.show();
         }
-        if Instant::now() >= device.next_update && device.network_held().is_none() {
+        let now = Instant::now();
+        let fetch_due = now >= device.next_update || (device.calendar_wanted() && now >= device.next_calendar);
+        if fetch_due && device.network_held().is_none() {
             device.update();
         } else {
             device.show_main_if_due(false);
         }
         // The power is watched even when nothing else happens.
         if device.power_read_at.elapsed() >= POWER_EVERY {
-            device.read_battery();
+            device.read_sensors();
+        }
+        if device.reading_due().is_some_and(|due| due <= rules::DUE_SLACK) {
+            device.take_reading(Why::Awake);
+            // Only if the screen shows readings can this change the picture.
+            if device.uses.sensors {
+                device.show_main_if_due(true);
+            }
         }
         if device.next_sources.is_some_and(|at| Instant::now() >= at) && device.network_held().is_none() {
             device.run_sources(false);

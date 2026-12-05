@@ -129,6 +129,11 @@ one until this one matches it.
   `sleep test CYCLES [SECONDS]`, `quiet [HH:MM-HH:MM|off]`, `battery [test VOLTS|off]`.
   **Not yet tried on the battery alone.**
 
+- Sensor log (battery, chip temperature, optional room sensor at J4) and fetching only what the
+  screen shows: [docs/sensors.md](../../docs/sensors.md). Console: `sensors [log|every MINUTES|off]`,
+  `room [on|off]`, `calendar every [MINUTES]`. Tried on the board on USB power; **not on the battery,
+  and with no room sensor.**
+
 **Not yet:**
 - Turning server mode and page apps on (phase 6b).
 

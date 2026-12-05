@@ -8,8 +8,9 @@ Reading is open to anyone on the same network, except what is marked private bel
 |---|---|
 | `/` | Web page: the current screen, status and settings. |
 | `/screen.png` | What is on the panel now: 800x480, 1-bit. On the settings page the QR code and access code are blanked. With a calendar set, the main screen is private: send the code in `X-Code` to get it, as it would be drawn now. |
-| `/status.json` | Network, battery, last update and script result. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). A sleeping device does not answer. |
+| `/status.json` | Network, battery, last update and script result. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). `chip_celsius` is the chip's own temperature (not the room's), `room_celsius` and `room_humidity` the room sensor's if there is one; `sensor_every_s` and `calendar_every_s` are the chosen intervals, and `sensor_wakes` counts wakes for a reading alone. A sleeping device does not answer. |
 | `/slots.json` | Every slot with its current value, as `slot(name)` returns it. `{}` when there is no data. With a calendar set, needs the code in `X-Code`. |
+| `/sensors.csv` | The sensor log, oldest first: time (UTC, empty if the clock was not set), battery volts, chip temperature, room temperature and humidity if there is a room sensor, why the reading was taken, and how long the device was awake before the sleep it ended. |
 | `/api.md` | This document. |
 | `/devices.json` | Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard. |
 | `/export.json` | Backup of the device's own data: each source on the screen that serves pages or takes pushes, private values included. Needs the code or password in `X-Code`. |
@@ -55,7 +56,7 @@ A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colour
 | `polygon({x1,y1, x2,y2, ...} [, {color=}])` | Filled polygon, 3 to 32 points. |
 | `text(x, y, value [, {font=, align=, max_w=, color=}])` | Text with y at the top of the line. align is left, center or right about x. max_w cuts with an ellipsis. Returns the width drawn. |
 | `text_width(str [, font])` | Width of the text in pixels. |
-| `slot(name)` | Data from a built-in connector, or the data set linked to this widget's input of that name (without a source's private values); nil when there is none. |
+| `slot(name)` | Data from a built-in connector, or the data set linked to this widget's input of that name (without a source's private values); nil when there is none. The board's own sensors are `slot("sensors")` (`battery_volts`, `battery_percent`, `chip_temp`, `read_at`) and, with a room sensor, `slot("room")` (`temp`, `humidity`, `read_at`). Temperatures are in °C; the chip's is not the room's. |
 | `print(...)` | Write to the device log. |
 | `ctx.time([format])` | Local time with strftime codes aAbBdeHIjmMpSyY%. Default "%H:%M". nil if the clock is not set. |
 | `ctx.battery()` | Returns percent, volts. nil if unknown. |

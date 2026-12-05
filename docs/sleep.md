@@ -1,8 +1,8 @@
 # Deep sleep
 
-**Status, 2026-12-05:** built into the Rust firmware, and tried on the board only on USB power,
-with a console test that makes it sleep anyway. **Not yet tried on the battery alone, and nothing
-about battery life is measured.**
+**Status, 2026-12-05:** built into the Rust firmware, and tried on the board mostly on USB power,
+with a console test that makes it sleep anyway; on battery, only one button wake. **Nothing about
+battery life is measured.**
 
 Rules: `rust/core/src/sleep.rs`, `power.rs` and `redraw.rs` (host tests). Device side: `rust/firmware/src/sleep.rs` and
 `main.rs`.
@@ -51,6 +51,9 @@ Then the power decides:
   is held or stuck when the device goes to sleep does not wake it.
 - On battery a failed forecast backs off as sources do (a quarter of 30 minutes but at least 10
   minutes, then 30, 60 and at most 120), instead of retrying every 2 minutes.
+
+- **Sensor readings** have a schedule of their own, and may wake the board for a reading alone: see
+  [sensors.md](sensors.md). What is fetched, and how often, depends on what the screen shows.
 
 ## Quiet hours
 
@@ -104,6 +107,12 @@ On USB power, 2026-12-05, with `sleep test` (sleeps of 15 to 40 s unless said):
   wakes, without being fetched again before it was due.
 - One sleep of its own length (about 22 minutes): woke on the timer, fetched the forecast, still
   drew the news, and did not refresh the panel because the picture was the same.
+- Wakes for a sensor reading alone, 28 in half an hour: no Wi-Fi, no panel refresh
+  ([sensors.md](sensors.md)).
+
+Unplugged from the computer, 2026-12-05: a physical button woke a sleeping board (which button was
+not noted). It joined Wi-Fi and, with the battery reading 4.12 V, stayed awake in `auto` as "on
+mains power", as the table above says.
 
 **A fault found and fixed:** the version first published (commit `4e47731`) could read the battery
 before the voltage divider had settled, because a one-tick delay may end at once. A missing or low
@@ -111,8 +120,8 @@ reading could then keep a battery device awake. The reading now waits 30 ms.
 
 ## Not tried
 
-- Running on the battery alone, and charging from a charger without data.
-- Waking with a physical button (console presses cannot wake a sleeping board).
+- Sleeping and waking on the timer on the battery alone, and charging from a charger without data.
+- What each of the three buttons does after waking the board.
 - Midnight, event-end and daily redraws on the board (host tests only).
 - The calendar carried across sleep, and a failed fetch backing off.
 - A source fetched on a wake, and its status carried across the sleep.
@@ -142,10 +151,12 @@ keeps it awake.
 1. forecast fetched, panel refreshed (the usual one);
 2. nothing to fetch and the picture unchanged (data going out of date can cause this);
 3. a failed fetch (network out of reach): likely the longest;
-4. a button press, with the 30 seconds it stays up afterwards.
+4. a button press, with the 30 seconds it stays up afterwards;
+5. a wake for a sensor reading alone.
 
 `last_awake_ms` starts when the program does: the bootloader, which checks the whole image on
-each wake, comes before it and only the meter sees it. If a wake's charge turns out high, things
+each wake, comes before it and only the meter sees it. On the board the log's clock already read
+about 0.9 s when the program began, against 124 ms awake for a sensor reading. If a wake's charge turns out high, things
 to try, each measured: skipping that check on wake (`CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`,
 needs a USB flash of the bootloader, and gives up some protection), skipping the PSRAM test at
 start, and sleeping sooner after a button press.

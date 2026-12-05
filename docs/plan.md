@@ -246,7 +246,8 @@ the screen private and was removed. The page itself has not been used against th
 A screen for thin-client use waits for the image receiver.
 
 **Battery estimates (proposed 2026-12-05), in this order:** deep sleep (built,
-[sleep.md](sleep.md); not yet tried on the battery alone); measure the sleep
+[sleep.md](sleep.md); not yet tried on the battery alone); a log of readings to estimate from
+(built, [sensors.md](sensors.md), tried on USB power only); measure the sleep
 current and the charge of one wake on the board; then a calculator on the website from those
 figures, and "about N days left" on the device from its own battery history, shown only once there
 is enough of it. No estimate before the measurements. OpenDisplay's

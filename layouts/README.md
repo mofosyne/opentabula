@@ -22,6 +22,7 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 | [widgets/headlines.lua](widgets/headlines.lua) | The newest items of a feed with their dates, as many as fit. Needs a source | `lines`, `show_dates` |
 | [widgets/latest.lua](widgets/latest.lua) | The newest item of a feed, large, with its date and the start of its summary. Needs a source | `summary` |
 | [widgets/sticky.lua](widgets/sticky.lua) | A short note left from a phone, in the largest type that fits. Needs the sticky source (see [Page apps](#page-apps)) | none |
+| [widgets/sensors.lua](widgets/sensors.lua) | The last two days of one of the board's own readings as a line, the latest value beside the title; chip temperature says when Wi-Fi is on ([docs/sensors.md](../docs/sensors.md)) | `show`, `title` |
 | [widgets/readings.lua](widgets/readings.lua) | Named values (a temperature, a door) as rows, from the Home Assistant source (`preview/home.json`) | `title` |
 | [widgets/room.lua](widgets/room.lua) | Whether a room is free now, what is next today and a sticky note. Needs a bookings source (see [Page apps](#page-apps)) | `title` |
 | [widgets/page.lua](widgets/page.lua) | A QR code to the page app, with its name and address. The device adds it when server mode is turned on (see [Page apps](#page-apps)) | none |

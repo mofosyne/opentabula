@@ -19,6 +19,7 @@ use opentabula_core::json::from_json;
 use opentabula_core::settings::{accept_change, allow_reading, approved_reply, check_code, Change, Form, Reply};
 use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 
+use opentabula_core::sensorlog;
 use crate::{apps, render_main, update, Secrets, Shared};
 
 type Error = Box<dyn std::error::Error>;
@@ -315,12 +316,20 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let json = to_json(&shared.lock().unwrap().status());
             reply(request, 200, route.content_type, json.as_bytes())
         }
+        Endpoint::SensorLog => {
+            let waiting = shared.lock().unwrap().readings.clone();
+            let mut readings = crate::keep::readings();
+            readings.extend(waiting);
+            let csv = format!("{}{}", sensorlog::CSV_HEADER, sensorlog::csv(&readings));
+            reply(request, 200, route.content_type, csv.as_bytes())
+        }
         Endpoint::SlotData => {
             let mut s = shared.lock().unwrap();
             let private = s.private_data();
             match allow_reading(private, &mut s.access, &code) {
                 Ok(()) => {
-                    let json = to_json(&s.slots);
+                    // As a drawing would see them, the sensors' and the page's included.
+                    let json = to_json(&s.slots_for_drawing());
                     drop(s);
                     reply(request, 200, route.content_type, json.as_bytes())
                 }
@@ -419,7 +428,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 (s.slots_for_drawing(), s.data.clone(), s.context())
             };
             let mut frame = vec![0xFF; FRAME_BYTES];
-            let status = render_main(&mut frame, &slots, &data, context, &placed);
+            let status = render_main(&mut frame, &slots, &data, context, &placed).0;
             let mut out = Value::map();
             out.set("image", format!("data:image/png;base64,{}", base64(&encode_png(&frame))))
                 .set("ok", status.starts_with("ok"))
