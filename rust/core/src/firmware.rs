@@ -1,7 +1,10 @@
 //! Rules for taking a new firmware image (docs/updates.md). The host streams the image into
 //! the unused app slot with ESP-IDF's update functions, which check the image's own hash; these
-//! rules say what it takes, whether it may be started, and whether new firmware keeps its
-//! place. Pure: no flash, no network.
+//! rules say what it takes, what the project's website publishes, whether an image may be
+//! started, and whether new firmware keeps its place. Pure: no flash, no network.
+
+use crate::json::from_json;
+use crate::slots::Value;
 
 /// The first bytes of an app image that hold all that is read here: the image header, the first
 /// segment's header and ESP-IDF's app description.
@@ -79,6 +82,58 @@ pub fn admit(release: Option<&[u8]>) -> Result<Trust, &'static str> {
         None => Ok(Trust::Unsigned),
         Some(_) => Err("This firmware cannot check signed releases yet."),
     }
+}
+
+/// Where the project publishes firmware: the files of its website's installer. Asked only
+/// when the owner asks.
+pub const SITE: &str = "https://mofosyne.github.io/opentabula/firmware/";
+pub const MANIFEST: &str = "manifest.json";
+/// Where the installer writes the app, which tells its file apart from the others.
+const APP_OFFSET: i64 = 0x10000;
+
+/// What the website offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Published {
+    /// "DATE-COMMIT"
+    pub version: String,
+    /// The app image, a file beside the manifest.
+    pub file: String,
+}
+
+/// Reads the installer's manifest. The file named must be a plain name, so that a manifest
+/// cannot send the device elsewhere.
+pub fn published(manifest: &str) -> Result<Published, &'static str> {
+    const BAD: &str = "The website's list of firmware could not be read.";
+    let top = from_json(manifest).ok_or(BAD)?;
+    let plain = |s: &str, max: usize| {
+        !s.is_empty()
+            && s.len() <= max
+            && !s.starts_with('.')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_')
+    };
+    let version = top.get("version").and_then(Value::as_str).filter(|v| plain(v, 48)).ok_or(BAD)?;
+    let Some(Value::List(builds)) = top.get("builds") else { return Err(BAD) };
+    let build = builds
+        .iter()
+        .find(|b| b.get("chipFamily").and_then(Value::as_str) == Some("ESP32-S3"))
+        .ok_or("The website has no firmware for this chip.")?;
+    let Some(Value::List(parts)) = build.get("parts") else { return Err(BAD) };
+    let file = parts
+        .iter()
+        .find(|p| p.get("offset").and_then(Value::as_int) == Some(APP_OFFSET))
+        .and_then(|p| p.get("path").and_then(Value::as_str))
+        .filter(|f| plain(f, 48))
+        .ok_or(BAD)?;
+    Ok(Published { version: version.to_string(), file: file.to_string() })
+}
+
+/// Whether the running firmware is the published one: the same commit, as far as the two
+/// versions say. A build with uncommitted changes ("-dirty") never is.
+pub fn is_published(running: &str, published: &str) -> bool {
+    let commit = published.rsplit('-').next().unwrap_or("");
+    let hex = |s: &str| s.len() >= 7 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    // Git may shorten one hash more than the other.
+    hex(commit) && hex(running) && (running.starts_with(commit) || commit.starts_with(running))
 }
 
 /// Without mains power, the charge needed to start an update.
@@ -163,6 +218,36 @@ mod tests {
         assert_eq!(admit(None), Ok(Trust::Unsigned));
         assert!(!Trust::Unsigned.password_may_approve());
         assert!(admit(Some(b"release")).is_err());
+    }
+
+    const LIST: &str = r#"{"name":"OpenTabula","version":"2026-12-05-a87be2a","new_install_prompt_erase":true,
+        "builds":[{"chipFamily":"ESP32-S3","parts":[{"path":"bootloader.bin","offset":0},
+        {"path":"firmware.bin","offset":65536}]}]}"#;
+
+    #[test]
+    fn reads_what_the_website_offers() {
+        let offer = published(LIST).unwrap();
+        assert_eq!((offer.version.as_str(), offer.file.as_str()), ("2026-12-05-a87be2a", "firmware.bin"));
+        for (from, to) in [
+            ("firmware.bin", "https://elsewhere.example/f.bin"),
+            ("firmware.bin", "../firmware.bin"),
+            ("firmware.bin", ".."),
+            ("2026-12-05-a87be2a", "a b"),
+            ("65536", "4096"),
+            ("ESP32-S3", "ESP32-C3"),
+        ] {
+            assert!(published(&LIST.replace(from, to)).is_err(), "{to}");
+        }
+        assert!(published("not json").is_err() && published("{}").is_err());
+    }
+
+    #[test]
+    fn knows_whether_it_already_runs_what_is_published() {
+        let there = "2026-12-05-a87be2a";
+        assert!(is_published("a87be2a", there) && is_published("a87be2a9", there));
+        assert!(!is_published("adff5b5", there));
+        assert!(!is_published("a87be2a-dirty", there), "uncommitted changes");
+        assert!(!is_published("", there) && !is_published("a87", there) && !is_published("a87be2a", ""));
     }
 
     #[test]

@@ -161,6 +161,11 @@ source's own and widgets never get them), so an unchanged feed costs a 304: no
 download, nothing to parse, nothing written.
 `fetch SOURCE.lua --data FILE` runs a single source on one data set.
 
+`screens.json` holds the ready-made screens the device's web page offers (`id`, `name`, `about`,
+`needs`, `scene`). A test in `rust/emulator` checks and draws each one and compares it with its
+picture in `docs/screens/`, which the README and website show; after a change run
+`OT_WRITE_SCREENS=1 cargo test ready` in `rust/emulator` and look at the pictures.
+
 The scenes that need sources are in `preview/`, not `scenes/`: the device does not
 run sources yet, so it only embeds the scenes in `scenes/`, and a scene linked to
 a source would show "no data" there. The editor keeps a scene's sources when it

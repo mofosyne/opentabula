@@ -25,12 +25,17 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
    2026-12-04, tried only against a stand-in). Check the REST
    answer matches `tests/fixtures/homeassistant/` and the token never shows.
 7. **JSON Feed and ntfy** sources against real servers; note any header or size problem.
+8. **Ready-made screens** (`layouts/screens.json`): on the board 2026-12-05, by script: the four
+   previewed and applied with the admin password (News fetched the sample feed), and a made-up
+   calendar address set `calendar_set`, hid the screen without the password, and was removed.
+   **To try:** the "Screen" list and calendar form in a browser against the board, over the
+   access point, News allowed with the top button, and a real calendar (never commit it).
 
 ## Build next (needs the board)
 
-0. **Firmware updates** (`docs/updates.md`): the upload with rollback is built. **To try:** the
-   upload box in a browser, over the access point, on battery, a build that hangs. **To build:**
-   update from an address, then signing.
+0. **Firmware updates** (`docs/updates.md`): upload, rollback and updating from the website
+   are built. **To try:** the Firmware box in a browser, over the access point, on battery, a
+   build that hangs. **To build:** signing.
 1. **Sockets.** A TCP client and server for the Lua host, one module for several users:
    - **OpenDisplay LAN receiver and sender** (`docs/` has no spec copy; read
      <https://opendisplay.org/protocol/standard.html>): TCP port 2446, mDNS `_opendisplay._tcp`,

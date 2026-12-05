@@ -74,6 +74,7 @@ jobs:
           mkdir -p _site/firmware _site/esp-web-tools
           cp -r site/* _site/
           cp tests/screen.png _site/
+          cp -r docs/screens _site/screens
           cp -r package/dist/web/* _site/esp-web-tools/
           cp package/LICENSE _site/esp-web-tools/ 2>/dev/null || true
           image=rust/firmware/target/image

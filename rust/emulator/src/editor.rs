@@ -291,6 +291,59 @@ mod tests {
         }
     }
 
+    /// Every ready-made screen the device offers passes the scene checks and draws, with the
+    /// sample data. The news screen takes its feed address from the owner. The pictures in
+    /// the README and on the website are these drawings: `OT_WRITE_SCREENS=1 cargo test ready`
+    /// writes them again after a change.
+    #[test]
+    fn ready_made_screens_draw() {
+        let scene_path = example_scene();
+        let layouts = scene_path.parent().unwrap().parent().unwrap();
+        let list = from_json(&std::fs::read_to_string(layouts.join("screens.json")).unwrap()).unwrap();
+        let widget_names: Vec<String> = widgets(scene_path).into_iter().map(|(n, _)| n).collect();
+        let source_names: Vec<String> = sources(scene_path).into_iter().map(|(n, _)| n).collect();
+        let mut options = crate::parse_args(&["unused".to_string()]).unwrap();
+        let root = layouts.parent().unwrap();
+        options.data_dir = Some(root.join("tests/fixtures/data"));
+        let slots = crate::slots(&options).unwrap();
+        let mut ids = Vec::new();
+        for screen in list.items() {
+            let id = screen.get("id").and_then(Value::as_str).unwrap();
+            for key in ["name", "about"] {
+                assert!(screen.get(key).and_then(Value::as_str).is_some_and(|t| !t.is_empty()), "{id}: {key}");
+            }
+            let needs = screen.get("needs").unwrap().items();
+            let value = screen.get("scene").unwrap();
+            check_scene(scene_path, value, &widget_names, &source_names).unwrap_or_else(|e| panic!("{id}: {e}"));
+            // The page puts the feed address into the source "news".
+            if needs.iter().any(|n| n.as_str() == Some("feed")) {
+                let source = &value.get("sources").unwrap().items()[0];
+                assert_eq!(source.get("id").and_then(Value::as_str), Some("news"), "{id}");
+            }
+            let base = scene_path.parent().unwrap();
+            // No widgets means the full-screen layout.
+            let (frame, outcome) = if value.get("widgets").unwrap().items().is_empty() {
+                options.layout = root.join("firmware/scripts/weather.lua");
+                crate::draw(&options, &slots).unwrap()
+            } else {
+                crate::draw_scene_value(value, base, &options, &slots).unwrap()
+            };
+            assert!(outcome.ok, "{id}: {}", outcome.error);
+            let picture = root.join(format!("docs/screens/{id}.png"));
+            if std::env::var_os("OT_WRITE_SCREENS").is_some() {
+                std::fs::create_dir_all(picture.parent().unwrap()).unwrap();
+                std::fs::write(&picture, encode_png(&frame)).unwrap();
+            }
+            assert!(
+                std::fs::read(&picture).is_ok_and(|saved| saved == encode_png(&frame)),
+                "{} is out of date: OT_WRITE_SCREENS=1 cargo test ready",
+                picture.display()
+            );
+            ids.push(id.to_string());
+        }
+        assert_eq!(ids.first().map(String::as_str), Some("weather"), "the one for someone unsure comes first");
+    }
+
     #[test]
     fn describes_widgets() {
         assert_eq!(

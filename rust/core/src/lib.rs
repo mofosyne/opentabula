@@ -24,6 +24,7 @@ pub mod schedule;
 pub mod servermode;
 pub mod settings;
 pub mod sha256;
+pub mod sleep;
 pub mod slots;
 pub mod text;
 pub mod weather;

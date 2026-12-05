@@ -119,10 +119,16 @@ impl Job {
 /// and, if there are any, the ones that fall due within their own tolerance, since the
 /// radio is on anyway. Empty when nothing is due.
 pub fn batch(jobs: &[Job], now: i64, max_batch: usize) -> Vec<usize> {
+    batch_with(jobs, now, max_batch, false)
+}
+
+/// [`batch`], with `radio_on`: the radio is on for something else, so the jobs within their
+/// tolerance run even if none is due.
+pub fn batch_with(jobs: &[Job], now: i64, max_batch: usize, radio_on: bool) -> Vec<usize> {
     let due = |j: &Job| j.due_at();
     let mut chosen: Vec<(i64, usize)> =
         jobs.iter().enumerate().filter(|(_, j)| due(j) <= now).map(|(i, j)| (due(j), i)).collect();
-    if chosen.is_empty() {
+    if chosen.is_empty() && !radio_on {
         return Vec::new();
     }
     chosen.extend(
@@ -326,13 +332,28 @@ pub fn run_wake<F>(
     now: i64,
     store: &mut dyn DataStore,
     max_batch: usize,
+    fetch: F,
+) -> (Vec<Report>, Option<i64>)
+where
+    F: FnMut(&str, &Value, i64) -> Result<Value, String>,
+{
+    run_wake_with(jobs, now, store, max_batch, false, fetch)
+}
+
+/// [`run_wake`], with `radio_on` as [`batch_with`] takes it.
+pub fn run_wake_with<F>(
+    jobs: &mut [Job],
+    now: i64,
+    store: &mut dyn DataStore,
+    max_batch: usize,
+    radio_on: bool,
     mut fetch: F,
 ) -> (Vec<Report>, Option<i64>)
 where
     F: FnMut(&str, &Value, i64) -> Result<Value, String>,
 {
     let mut reports = Vec::new();
-    for i in batch(jobs, now, max_batch) {
+    for i in batch_with(jobs, now, max_batch, radio_on) {
         let id = jobs[i].id.clone();
         let outcome = run_one(&id, now, store, &mut fetch);
         jobs[i].status.record(now, outcome.ok());
@@ -350,6 +371,16 @@ mod tests {
 
     fn job(id: &str, every: u32, tolerance: u32) -> Job {
         Job::new(id, Plan::from_minutes(every, tolerance))
+    }
+
+    #[test]
+    fn with_the_radio_on_those_nearly_due_run_too() {
+        let mut jobs = [job("a", 30, 10), job("b", 60, 5)];
+        jobs[0].status.record(0, true);
+        jobs[1].status.record(0, true);
+        assert!(batch(&jobs, 25 * MIN, 4).is_empty());
+        assert_eq!(batch_with(&jobs, 25 * MIN, 4, true), [0]);
+        assert!(batch_with(&jobs, 10 * MIN, 4, true).is_empty());
     }
 
     fn counter(n: i64) -> Value {

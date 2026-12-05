@@ -166,7 +166,8 @@ Design and what is agreed: [updates.md](updates.md). Order:
 1. Firmware upload on the admin page, into the unused app slot, with rollback; unsigned, the
    top button held; room left for signing. One USB flash for the bootloader. **Built and tried
    on the board 2026-12-05**, including a broken build going back.
-2. Firmware from an address (the website), with "check now".
+2. Firmware from an address (the website), with "check now". **Built and tried on the board
+   2026-12-05.**
 3. Signing, for firmware and packages.
 
 Packages are a stored ZIP or a plain ROMFS image ([romfs.md](romfs.md)). A damaged package is
@@ -236,6 +237,21 @@ overview display on battery shows two rooms.
 Browser preview running `rust/core` and Lua compiled to WebAssembly, same picture
 as the board; editor served from the device; LLM-friendly API document.
 **Done when** a layout edited in the browser previews correctly and installs.
+
+**Ready-made screens, 2026-12-05:** the device's web page offers Weather (the default), Home,
+Agenda and News (`layouts/screens.json`, `GET /screens.json`), says what each still needs, previews
+it, and has a calendar form. The page was tried on a PC against a stand-in for the device; on the board, over the network:
+all four previewed and applied (News fetched the sample feed), and a made-up calendar address made
+the screen private and was removed. The page itself has not been used against the board.
+A screen for thin-client use waits for the image receiver.
+
+**Battery estimates (proposed 2026-12-05), in this order:** deep sleep; measure the sleep
+current and the charge of one wake on the board; then a calculator on the website from those
+figures, and "about N days left" on the device from its own battery history, shown only once there
+is enough of it. No estimate before the measurements. OpenDisplay's
+[calculator](https://opendisplay.org/firmware/battery/index.html) takes the same inputs
+(capacity, standby current, charge per update, updates a day); its ESP32 advice is for its
+receive mode, and says nothing measured about this firmware.
 
 ### Alongside
 

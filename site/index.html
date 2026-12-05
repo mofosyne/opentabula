@@ -28,6 +28,31 @@ subscription.</p>
   <a class="card" href="docs.html"><strong>Docs</strong><span>Write layouts, use the device's web API, read the plan.</span></a>
 </div>
 
+<h2>Is this for you?</h2>
+<p>OpenTabula is for a display that looks after itself: it needs your Wi-Fi and a power supply, and
+no server, hub or account.</p>
+<ul>
+  <li><strong>Weather, calendar or news on the wall:</strong> OpenTabula. <strong>Keep it on USB power
+  for now:</strong> sleeping on battery is brand new and not yet proven, and battery life is
+  unmeasured. A sleeping display does not answer on the network; its middle button opens the settings page.</li>
+  <li><strong>Battery displays that another system updates</strong>, such as Home Assistant: we suggest
+  <a href="https://opendisplay.org/">OpenDisplay</a> on the Bluetooth-only hardware
+  <a href="https://opendisplay.org/what-hardware-to-buy.html">it recommends</a>. That is not this firmware
+  or this board. Something has to send the pictures over Bluetooth, for example
+  <a href="https://www.home-assistant.io/integrations/opendisplay/">Home Assistant</a> with an adapter or an
+  ESPHome Bluetooth proxy, and its documentation warns that distant displays can transfer unreliably.</li>
+</ul>
+
+<h2>Ready-made screens</h2>
+<p>Pick one on the device's own web page, or place widgets yourself in its editor. Drawn here by the
+emulator with made-up sample data. The picker is newer than some installed builds.</p>
+<div class="screens">
+  <figure><img class="screen" src="screens/weather.png" alt="Weather: today's temperature, clothing advice and the next four days."><figcaption><strong>Weather.</strong> The default.</figcaption></figure>
+  <figure><img class="screen" src="screens/home.png" alt="Home: the date, a list of calendar events and weather charts."><figcaption><strong>Home.</strong> Calendar and weather.</figcaption></figure>
+  <figure><img class="screen" src="screens/agenda.png" alt="Agenda: a large date, the coming days' weather and a long list of events."><figcaption><strong>Agenda.</strong> Mostly your calendar.</figcaption></figure>
+  <figure><img class="screen" src="screens/news.png" alt="News: headlines from a made-up feed, the date and the weather."><figcaption><strong>News.</strong> One feed you choose.</figcaption></figure>
+</div>
+
 <h2>What it does today</h2>
 <ul>
   <li>Shows weather from <a href="https://open-meteo.com/">Open-Meteo</a>, and your calendar if you give it an address, as widgets you place on a grid with a drag-and-drop editor served by the device itself.</li>
@@ -37,8 +62,8 @@ subscription.</p>
   <li>Starts its own Wi-Fi access point for setup from a phone.</li>
   <li>Runs layouts under memory, instruction and time limits, so a broken script cannot hang the device.</li>
 </ul>
-<p class="note"><strong>Early.</strong> Page apps (a device that takes notes or bookings) and deep sleep are planned, not done.
-Battery life is poor until deep sleep lands. See the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</p>
+<p class="note"><strong>Early.</strong> The newest features, including the screen picker, updates from this site and deep sleep, are little
+tested. See the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</p>
 
 <h2>Principles</h2>
 <ul>

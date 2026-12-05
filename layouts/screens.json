@@ -1,0 +1,52 @@
+[
+  {
+    "id": "weather",
+    "name": "Weather",
+    "about": "Today and the next four days, filling the screen. Pick this if you are unsure.",
+    "needs": ["location"],
+    "scene": { "widgets": [] }
+  },
+  {
+    "id": "home",
+    "name": "Home",
+    "about": "The date, your calendar and the weather together.",
+    "needs": ["location", "calendar"],
+    "scene": {
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+        { "script": "../widgets/outlook.lua", "at": [2, 0], "size": [2, 1] },
+        { "script": "../widgets/agenda.lua", "at": [0, 1], "size": [2, 3] },
+        { "script": "../widgets/hourly.lua", "at": [2, 1], "size": [2, 2] },
+        { "script": "../widgets/days.lua", "at": [2, 3], "size": [2, 1] }
+      ]
+    }
+  },
+  {
+    "id": "agenda",
+    "name": "Agenda",
+    "about": "Mostly your calendar, with the date and the coming days' weather.",
+    "needs": ["location", "calendar"],
+    "scene": {
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 2] },
+        { "script": "../widgets/days.lua", "at": [0, 2], "size": [2, 2] },
+        { "script": "../widgets/agenda.lua", "at": [2, 0], "size": [2, 4] }
+      ]
+    }
+  },
+  {
+    "id": "news",
+    "name": "News",
+    "about": "Headlines from one RSS or Atom feed you choose, with the date and the weather.",
+    "needs": ["location", "feed"],
+    "scene": {
+      "sources": [{ "id": "news", "script": "../sources/feed.lua" }],
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+        { "script": "../widgets/headlines.lua", "at": [0, 1], "size": [2, 3], "inputs": { "news": "news" } },
+        { "script": "../widgets/latest.lua", "at": [2, 0], "size": [2, 2], "inputs": { "news": "news" } },
+        { "script": "../widgets/days.lua", "at": [2, 2], "size": [2, 2] }
+      ]
+    }
+  }
+]

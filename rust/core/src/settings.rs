@@ -206,6 +206,9 @@ pub enum Change {
     Package(PackageChange),
     /// Server mode off (at once) or on (after the top button is held, on mains power).
     ServerMode(bool),
+    /// Ask the project's website what firmware it publishes; with `install`, also download it.
+    /// Starting it is asked on the device.
+    FirmwareFromSite { install: bool },
     /// New firmware, written to the unused slot and checked. The host makes this itself after
     /// an upload; [`accept_change`] never does. Starting it is asked on the device.
     Firmware(FirmwareOffer),
@@ -540,6 +543,17 @@ pub fn accept_change(
                 _ => Err(reply(400, "The action is add, update, remove, unload or load.")),
             }
         }
+        Endpoint::Update => match form.action.as_str() {
+            "check" => Ok((
+                Change::FirmwareFromSite { install: false },
+                reply(202, "Asking the website: see the status in a moment."),
+            )),
+            "install" => Ok((
+                Change::FirmwareFromSite { install: true },
+                reply(202, "Downloading. Then hold the top button on the device to install it: see the status."),
+            )),
+            _ => Err(reply(400, "The action is check or install.")),
+        },
         Endpoint::ServerMode => match form.action.as_str() {
             "off" => Ok((Change::ServerMode(false), reply(202, "Server mode is off."))),
             "on" => {

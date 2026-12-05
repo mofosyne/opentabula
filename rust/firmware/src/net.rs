@@ -140,6 +140,11 @@ impl Net {
     pub fn sync_clock(&mut self) -> Result<(), Error> {
         if self.clock_set || unix_time() > CLOCK_SET_AFTER {
             self.clock_set = true;
+            // The clock ran on through sleep, and drifts: set it again while online,
+            // without waiting.
+            if self._clock.is_none() {
+                self._clock = EspSntp::new_default().ok();
+            }
             return Ok(());
         }
         let clock = EspSntp::new_default()?;
@@ -160,11 +165,21 @@ impl Net {
     }
 }
 
+/// `https_read_within` 90 seconds.
+pub fn https_read(url: &str, limit: usize, sink: impl FnMut(&[u8])) -> Result<(), Error> {
+    https_read_within(url, limit, Duration::from_secs(90), sink)
+}
+
 /// GETs an https:// address, handing the body to `sink` piece by piece; fails
-/// above `limit` bytes or after 90 seconds. Redirects are followed. The address
+/// above `limit` bytes or after `longest`. Redirects are followed. The address
 /// is never put in an error, so a private one cannot leak through the status
 /// page or the log.
-pub fn https_read(url: &str, limit: usize, mut sink: impl FnMut(&[u8])) -> Result<(), Error> {
+pub fn https_read_within(
+    url: &str,
+    limit: usize,
+    longest: Duration,
+    mut sink: impl FnMut(&[u8]),
+) -> Result<(), Error> {
     if !url.starts_with("https://") {
         return Err("not an https address".into());
     }
@@ -194,7 +209,7 @@ pub fn https_read(url: &str, limit: usize, mut sink: impl FnMut(&[u8])) -> Resul
         if total > limit {
             return Err("answer too large".into());
         }
-        if started.elapsed() > Duration::from_secs(90) {
+        if started.elapsed() > longest {
             return Err("answer too slow".into());
         }
         sink(&chunk[..n]);

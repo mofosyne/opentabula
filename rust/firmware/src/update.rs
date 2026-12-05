@@ -35,28 +35,37 @@ pub struct Writer {
     handle: sys::esp_ota_handle_t,
     slot: *const sys::esp_partition_t,
     image: Image,
-    size: usize,
+    /// The length announced, if any, and the most that may come.
+    announced: Option<usize>,
+    limit: usize,
     written: usize,
     hash: Sha256,
     done: bool,
 }
 
 impl Writer {
-    /// Starts writing an image of `size` bytes that begins with `head`.
-    pub fn begin(head: &[u8], size: usize) -> Result<Writer, String> {
+    /// Starts writing an image that begins with `head`, of `announced` bytes if that is known.
+    pub fn begin(head: &[u8], announced: Option<usize>) -> Result<Writer, String> {
         let image = firmware::inspect(head)?;
         let slot = unused_slot()?;
-        firmware::check_size(size, unsafe { (*slot).size as usize })?;
+        let room = unsafe { (*slot).size as usize };
+        if let Some(size) = announced {
+            firmware::check_size(size, room)?;
+        }
         let mut handle = 0;
-        check(unsafe { sys::esp_ota_begin(slot, size, &mut handle) }).map_err(|e| format!("cannot start ({e})"))?;
-        let mut writer = Writer { handle, slot, image, size, written: 0, hash: Sha256::new(), done: false };
+        // Without a length, the flash is erased as the image arrives rather than all at once.
+        let erase = announced.unwrap_or(sys::OTA_WITH_SEQUENTIAL_WRITES as usize);
+        check(unsafe { sys::esp_ota_begin(slot, erase, &mut handle) }).map_err(|e| format!("cannot start ({e})"))?;
+        let limit = announced.unwrap_or(room);
+        let mut writer =
+            Writer { handle, slot, image, announced, limit, written: 0, hash: Sha256::new(), done: false };
         writer.write(head)?;
         Ok(writer)
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
-        if self.written + bytes.len() > self.size {
-            return Err("more than was announced".into());
+        if self.written + bytes.len() > self.limit {
+            return Err("more than was announced, or than a slot holds".into());
         }
         check(unsafe { sys::esp_ota_write(self.handle, bytes.as_ptr() as *const _, bytes.len()) })
             .map_err(|e| format!("cannot write ({e})"))?;
@@ -65,8 +74,9 @@ impl Writer {
         Ok(())
     }
 
+    /// How much of the announced length has yet to come.
     pub fn missing(&self) -> usize {
-        self.size - self.written
+        self.announced.map_or(0, |size| size - self.written)
     }
 
     /// Has ESP-IDF check the whole image. Nothing is switched yet.
@@ -78,7 +88,7 @@ impl Writer {
         check(unsafe { sys::esp_ota_end(self.handle) }).map_err(|e| format!("the image is damaged ({e})"))?;
         Ok(FirmwareOffer {
             version: self.image.version.clone(),
-            size: self.size,
+            size: self.written,
             sha256: hex(&self.hash.clone().finish()),
             slot: unsafe { (*self.slot).address },
         })
@@ -90,6 +100,44 @@ impl Drop for Writer {
         if !self.done {
             unsafe { sys::esp_ota_abort(self.handle) };
         }
+    }
+}
+
+/// An image of unknown length arriving in pieces, as a download does.
+#[derive(Default)]
+pub struct Incoming {
+    head: Vec<u8>,
+    writer: Option<Writer>,
+    problem: Option<String>,
+}
+
+impl Incoming {
+    /// Takes the next piece. After a problem the rest is ignored; `finish` reports it.
+    pub fn take(&mut self, piece: &[u8]) {
+        if self.problem.is_some() {
+            return;
+        }
+        let done = match &mut self.writer {
+            Some(writer) => writer.write(piece),
+            None => {
+                self.head.extend_from_slice(piece);
+                if self.head.len() < firmware::HEAD_LEN {
+                    return;
+                }
+                Writer::begin(&self.head, None).map(|writer| {
+                    self.writer = Some(writer);
+                    self.head = Vec::new();
+                })
+            }
+        };
+        self.problem = done.err();
+    }
+
+    pub fn finish(self) -> Result<FirmwareOffer, String> {
+        if let Some(why) = self.problem {
+            return Err(why);
+        }
+        self.writer.ok_or("what came is too small to be firmware")?.finish()
     }
 }
 

@@ -8,7 +8,7 @@ Reading is open to anyone on the same network, except what is marked private bel
 |---|---|
 | `/` | Web page: the current screen, status and settings. |
 | `/screen.png` | What is on the panel now: 800x480, 1-bit. On the settings page the QR code and access code are blanked. With a calendar set, the main screen is private: send the code in `X-Code` to get it, as it would be drawn now. |
-| `/status.json` | Network, battery, last update and script result. `screen_version` changes when the screen does. |
+| `/status.json` | Network, battery, last update and script result. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. A sleeping device does not answer. |
 | `/slots.json` | Every slot with its current value, as `slot(name)` returns it. `{}` when there is no data. With a calendar set, needs the code in `X-Code`. |
 | `/api.md` | This document. |
 | `/devices.json` | Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard. |
@@ -17,6 +17,7 @@ Reading is open to anyone on the same network, except what is marked private bel
 | `/editor` | Scene editor: drag the device's widgets onto the 4 x 4 grid, resize them, preview, save (with the code). |
 | `/widgets.json` | The widgets built into the firmware: `{widgets: [{name, about}], scene, needs_code}`. |
 | `/scene.json` | The scene on the screen: `{widgets: [{script, at, size}]}`, scripts as `../widgets/NAME.lua`. No widgets means the full-screen layout. |
+| `/screens.json` | The ready-made screens the page offers: `[{id, name, about, needs, scene}]`. A `scene` goes to `/preview` or `/settings/scene` as it is; `needs` lists `location`, `calendar` or `feed` (the address of the source `news`). |
 | `/secrets.json` | For the secret form, never any value: `{settings: [{id, key, label, token, set, reuse}], saved: [{id, key, entered_for}]}`. `settings` are the secret settings of the scene's sources; `reuse` says what a saved secret that could be reused was entered for. `saved` are those no source gets at present. Needs the code or password in `X-Code`. |
 
 ## Changing settings
@@ -35,6 +36,7 @@ Only while the settings page is open on the device (middle button, or its access
 | `/settings/scene` | Body: a scene as JSON, widgets from `/widgets.json` only. Saves it and shows it. `{"widgets": []}` goes back to the full-screen layout. |
 | `/settings/import` | Body: a file from `/export.json` (JSON). Replaces the data of the matching sources: the same id and kind, else the only source of that kind. All or nothing. |
 | `/settings/firmware` | Body: a firmware app image (`firmware.bin`), as it is, with `Content-Length`. It is written to the unused app slot and checked; it starts only after the owner holds the top button on the device (`X-Approve` does not do for an unsigned image). New firmware that does not start properly gives way to the previous one at the next restart. Needs mains power or enough battery. |
+| `/settings/update` | Field `action`: `check` asks the project's website (over `https://`) which firmware it publishes; `install` also downloads it into the unused slot, to be allowed with the top button as an upload is. The device contacts the website only when asked, and the site then sees its IP address. The outcome is in `status.json`: `firmware_note`. |
 | `/settings/package` | Fields `action` (`add`, `update`, `remove`, `unload` or `load`), `url` (https, for add) and `id` (for the others). Unload deletes the file and keeps the approval and saved data; load downloads it again and takes only the approved file. The device downloads the package and shows what it asks for; it runs only after the owner holds the top button on the device. |
 | `/settings/servermode` | Field `action`: `off` turns server mode off at once; `on` asks, and it turns on only after the owner holds the top button on the device, and only on mains power. While on, the device serves its page apps under `/apps/` and takes `POST /data/<source>`, and does not deep sleep. |
 

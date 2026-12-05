@@ -1,8 +1,8 @@
 # Updates: firmware and packages
 
-**Status, 2026-12-05:** firmware upload on the admin page, with rollback, is built and tried on
-the board ([As built](#as-built-2026-12-05)). Updating from an address, release files and
-signatures are not built. "Agreed" means the owner said so. "Proposed" means not yet decided.
+**Status, 2026-12-05:** firmware upload on the admin page, rollback, and updating from the
+project website are built and tried on the board ([As built](#as-built-2026-12-05)). Release
+files and signatures are not built. "Agreed" means the owner said so. "Proposed" means not yet decided.
 
 ## Agreed
 
@@ -55,13 +55,26 @@ reset; a reset during a trial went back; a build made to panic after 25 s went b
 **Not tried:** the upload box in a real browser; over the device's access point; on battery; a
 hung build or the 10-minute failure; the website's installer with this bootloader.
 
-### Next (proposed details)
+### From the website (2026-12-05)
 
-**Update from an address**, the project website by default, with a "check now" button. Over
-`https://`, same steps and same button. Checking on a schedule is off unless the owner turns it
-on: each check tells the host the device's IP address and when it is awake. Then **signing**.
-Proposed for both: a CI size budget of 3 MB. An update replaces only the app, so any change to
-the partition table has to go out by USB. No change is planned.
+- `POST /settings/update` with `action` `check` or `install` (also two buttons in the Firmware
+  box, and `firmware check|install` on the console). Nothing is asked unless the owner asks, and
+  there is no schedule. The website (GitHub Pages) then sees the network's address.
+- The device reads the installer's own `firmware/manifest.json` and takes the file written at
+  the app offset, which must be a plain file name beside it. The website's address is built in.
+- "Up to date" means the running version is the commit in the published version. Hashes do
+  not order, so a published build that differs is offered even if it is older than the one
+  running; the question on the panel shows its version.
+- The image goes into the unused slot as it arrives, over `https://`, with up to 5 minutes
+  (45 s measured for 2.2 MB). Then the same question, button, trial and rollback as an upload.
+- The published build is only what is on `main`.
+
+**Tried on the board:** check; download; `X-Approve` not approving it; install of the published
+build `a87be2a`, kept after its trial; a second request refused while one waits. **Not tried:**
+the page's buttons in a browser; the "up to date" answer (PC tests only); a download cut off.
+
+**Proposed:** a CI size budget of 3 MB. An update replaces only the app, so any change to the
+partition table has to go out by USB. No change is planned.
 
 ### Room for signing
 
@@ -127,4 +140,5 @@ hello.otpkg
 - CBOR and COSE for releases?
 - May a signed update with no new permissions ever install by itself?
 - Where signing happens (GitHub Actions secret, or the owner's PC), and how a key is replaced.
-- The address firmware updates come from. Installed devices keep using it.
+- Whether the website stays the address for updates. It is built into the firmware, and
+  installed devices keep using it.

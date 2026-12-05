@@ -12,6 +12,7 @@ pub enum Endpoint {
     Editor,
     Widgets,
     SceneData,
+    Screens,
     Preview,
     Scene,
     Packages,
@@ -27,6 +28,7 @@ pub enum Endpoint {
     Export,
     Import,
     Firmware,
+    Update,
 }
 
 pub struct Route {
@@ -37,7 +39,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 24] = [
+pub const ROUTES: [Route; 26] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -57,7 +59,7 @@ pub const ROUTES: [Route; 24] = [
         post: false,
         path: "/status.json",
         content_type: "application/json",
-        doc: "Network, battery, last update and script result. `screen_version` changes when the screen does.",
+        doc: "Network, battery, last update and script result. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. A sleeping device does not answer.",
     },
     Route {
         endpoint: Endpoint::SlotData,
@@ -114,6 +116,13 @@ pub const ROUTES: [Route; 24] = [
         path: "/scene.json",
         content_type: "application/json",
         doc: "The scene on the screen: `{widgets: [{script, at, size}]}`, scripts as `../widgets/NAME.lua`. No widgets means the full-screen layout.",
+    },
+    Route {
+        endpoint: Endpoint::Screens,
+        post: false,
+        path: "/screens.json",
+        content_type: "application/json",
+        doc: "The ready-made screens the page offers: `[{id, name, about, needs, scene}]`. A `scene` goes to `/preview` or `/settings/scene` as it is; `needs` lists `location`, `calendar` or `feed` (the address of the source `news`).",
     },
     Route {
         endpoint: Endpoint::Location,
@@ -191,6 +200,13 @@ pub const ROUTES: [Route; 24] = [
         path: "/settings/firmware",
         content_type: "text/plain; charset=utf-8",
         doc: "Body: a firmware app image (`firmware.bin`), as it is, with `Content-Length`. It is written to the unused app slot and checked; it starts only after the owner holds the top button on the device (`X-Approve` does not do for an unsigned image). New firmware that does not start properly gives way to the previous one at the next restart. Needs mains power or enough battery.",
+    },
+    Route {
+        endpoint: Endpoint::Update,
+        post: true,
+        path: "/settings/update",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Field `action`: `check` asks the project's website (over `https://`) which firmware it publishes; `install` also downloads it into the unused slot, to be allowed with the top button as an upload is. The device contacts the website only when asked, and the site then sees its IP address. The outcome is in `status.json`: `firmware_note`.",
     },
     Route {
         endpoint: Endpoint::Package,

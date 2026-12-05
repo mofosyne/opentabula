@@ -6,7 +6,8 @@
 //! device's own access point (hold the middle button) or the USB console.
 //! Answers to `opentabula-XXXX.local` and `opentabula.local` over mDNS, and
 //! lists the other OpenTabula devices it finds.
-//! Not yet: deep sleep.
+//! On battery it sleeps between runs, and wakes on a timer or a button
+//! (`sleep.rs`, rules in `opentabula_core::sleep`).
 
 mod apps;
 mod battery;
@@ -18,6 +19,7 @@ mod mdns;
 mod net;
 mod panel;
 mod pkgstore;
+mod sleep;
 mod store;
 mod update;
 mod web;
@@ -26,11 +28,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use esp_idf_svc::hal::delay::FreeRtos;
-use esp_idf_svc::hal::gpio::{AnyIOPin, PinDriver, Pull};
+use esp_idf_svc::hal::gpio::{AnyIOPin, Output, PinDriver, Pull};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::spi::config::{Config as SpiConfig, DriverConfig};
 use esp_idf_svc::hal::spi::{Dma, SpiDeviceDriver, SpiDriver};
 use esp_idf_svc::hal::units::FromValueType;
+use esp_idf_svc::http::server::EspHttpServer;
 use log::info;
 
 use opentabula_core::canvas::{Align, Black, Canvas, White, FRAME_BYTES};
@@ -40,6 +43,7 @@ use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::pages::{draw_access_point, draw_settings, AccessPointInfo, SettingsInfo};
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::servermode;
+use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy};
 use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange};
 use opentabula_core::json::{from_json, to_json};
 use opentabula_core::slots::Value;
@@ -60,6 +64,10 @@ const SHARED_NAME: &str = "opentabula";
 const FORECAST_DAYS: u32 = 5;
 const UPDATE_EVERY: Duration = Duration::from_secs(30 * 60);
 const RETRY_EVERY: Duration = Duration::from_secs(2 * 60);
+/// A forecast due this soon is fetched when the radio is on for a source anyway.
+const FORECAST_TOLERANCE: i64 = 10 * 60;
+/// A button down longer than this is taken to be stuck, and no longer keeps the device awake.
+const STUCK_AFTER: Duration = Duration::from_secs(60);
 const STALE_AFTER: Duration = Duration::from_secs(2 * 60 * 60);
 const REFRESH_AT_MOST: Duration = Duration::from_secs(60);
 /// Then the access point closes, and updates resume.
@@ -67,6 +75,8 @@ const AP_IDLE_MINUTES: u32 = 10;
 /// 50 bits.
 const AP_PASSWORD_LENGTH: usize = 10;
 const CLOCK_SET_AFTER: i64 = 1_700_000_000;
+/// A firmware image is a few megabytes: a slow line gets longer than other fetches.
+const FIRMWARE_DOWNLOAD_AT_MOST: Duration = Duration::from_secs(5 * 60);
 const CALENDAR_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// The most sources fetched in one go.
 const MAX_BATCH: usize = 4;
@@ -157,8 +167,9 @@ pub struct Shared {
     pub pending_approved: bool,
     /// A page app or a push changed a data set: the main loop redraws.
     pub redraw: bool,
-    /// An uploaded image waits for the owner; no other may be written over it meanwhile.
-    pub firmware_waiting: bool,
+    /// The unused slot is being written, or holds an image that waits for the owner; nothing
+    /// else may be written over it meanwhile.
+    pub firmware_busy: bool,
     /// The running firmware's version and app slot, whether it is still on trial, and what the
     /// last update came to.
     pub firmware: (String, String),
@@ -166,6 +177,12 @@ pub struct Shared {
     pub firmware_note: String,
     /// What page apps and pushes may still write to flash.
     pub write_budget: servermode::WriteBudget,
+    /// The owner's choice of when to sleep, what keeps the device awake now, what started
+    /// it, and counts since the last reset.
+    pub sleep_policy: &'static str,
+    pub awake_because: &'static str,
+    pub woke: &'static str,
+    pub sleep_counts: Counts,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
     /// "in use by another device".
     pub name_state: String,
@@ -249,6 +266,7 @@ impl Shared {
             .set("stale", self.stale)
             .set("script", script)
             .set("calendar", self.last_calendar.as_str())
+            .set("calendar_set", self.calendar_set)
             .set("sources", self.source_status.clone())
             .set("package", self.package_note.as_str())
             .set("server_mode", self.server_mode)
@@ -258,6 +276,13 @@ impl Shared {
             .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
             .set("uptime_s", self.started.elapsed().as_secs() as i64)
+            .set("sleep", self.sleep_policy)
+            .set("awake_because", self.awake_because)
+            .set("woke", self.woke)
+            .set("timer_wakes", self.sleep_counts.timer_wakes)
+            .set("button_wakes", self.sleep_counts.button_wakes)
+            .set("last_sleep_s", self.sleep_counts.last_sleep_s)
+            .set("last_awake_ms", self.sleep_counts.last_awake_ms)
             .set("wifi_change", self.wifi_change.as_deref().map(Value::from).unwrap_or(Value::Nil));
         status
     }
@@ -459,11 +484,30 @@ struct Device {
     power_read_at: Instant,
     /// The forecast place's time zone name, for the calendar.
     zone: String,
-    calendar_fetched_at: Option<Instant>,
+    /// When the calendar in the slot was got, and how old it was then (it may have been
+    /// carried across sleep).
+    calendar_got: Option<(Instant, Duration)>,
     /// When the kept data was loaded, and how old it was then, if known.
     kept_age: Option<(Instant, Duration)>,
     drawn_stale: bool,
     drawn_once: bool,
+    /// The picture on the panel (`rules::picture_hash`), if one has reached it.
+    picture: Option<u64>,
+    /// The web copy of the panel has been drawn since this start or wake.
+    web_copy: bool,
+    /// While a wake's fetches run: the screen is drawn once, after them.
+    holding_draw: bool,
+    draw_wanted: bool,
+    /// Failed forecasts since the last good one.
+    forecast_failures: u32,
+    /// This start was not a wake from sleep.
+    fresh_start: bool,
+    pressed_at: Option<Instant>,
+    /// A button, the console or a change from the web: for the settings page's idle time.
+    used_at: Instant,
+    /// A console test: sleeps left as if on battery, and the longest each may be.
+    test_left: u32,
+    test_seconds: i64,
     /// A frame has reached the panel since the start: part of new firmware's trial.
     panel_ok: bool,
     show_settings: bool,
@@ -493,7 +537,7 @@ impl Device {
     }
 
     fn calendar_stale(&self) -> bool {
-        self.calendar_fetched_at.is_some_and(|at| at.elapsed() >= STALE_AFTER)
+        self.calendar_got.is_some_and(|(at, age)| at.elapsed() + age >= STALE_AFTER)
     }
 
     fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
@@ -713,14 +757,24 @@ impl Device {
             self.draw_main();
         }
         self.drawn_once = true;
-        if self.shared().shown == self.frame {
+        self.web_copy = true;
+        let picture = rules::picture_hash(&self.frame);
+        if self.picture == Some(picture) {
             info!("panel: unchanged, not refreshed");
+            let mut s = self.shared();
+            if s.shown != self.frame {
+                // Just woken: the panel still shows it, the web copy does not yet.
+                s.shown.copy_from_slice(&self.frame);
+                s.screen_version = s.screen_version.wrapping_add(1);
+            }
             return;
         }
+        self.picture = None;
         let started = Instant::now();
         match self.panel.show(&self.frame) {
             Ok(Some(ms)) => {
                 self.panel_ok = true;
+                self.picture = Some(picture);
                 info!("panel: refreshed, busy {ms} ms, {} ms in all", started.elapsed().as_millis())
             }
             Ok(None) => info!("panel: no completion signal"),
@@ -732,6 +786,10 @@ impl Device {
     }
 
     fn show_main_if_due(&mut self, changed: bool) {
+        if self.holding_draw {
+            self.draw_wanted |= changed;
+            return;
+        }
         let newly_stale = (self.stale() || self.calendar_stale()) && !self.drawn_stale;
         if !self.show_settings && (changed || !self.drawn_once || newly_stale) {
             self.show();
@@ -835,7 +893,15 @@ impl Device {
         info!("update: {text}");
         self.shared().last_update = text;
         let calendar_ok = self.update_calendar(connection_error);
-        self.next_update = Instant::now() + if ok { UPDATE_EVERY } else { RETRY_EVERY };
+        self.forecast_failures = if ok { 0 } else { self.forecast_failures.saturating_add(1) };
+        let wait = if ok {
+            UPDATE_EVERY
+        } else {
+            let on_battery = self.conditions().on_battery_terms();
+            let every = UPDATE_EVERY.as_secs() as i64;
+            Duration::from_secs(rules::forecast_retry(every, self.forecast_failures, on_battery) as u64)
+        };
+        self.next_update = Instant::now() + wait;
         // The settings page is only redrawn when asked, not by the periodic update.
         self.show_main_if_due(ok || calendar_ok);
     }
@@ -864,9 +930,9 @@ impl Device {
             Ok(calendar)
         })();
         let ok = result.is_ok();
-        let fetched_before = self.calendar_fetched_at.is_some();
+        let fetched_before = self.calendar_got.is_some();
         if ok {
-            self.calendar_fetched_at = Some(Instant::now());
+            self.calendar_got = Some((Instant::now(), Duration::ZERO));
         }
         let text = match &result {
             Ok(_) => "ok".to_string(),
@@ -890,6 +956,13 @@ impl Device {
     // ------------------------------------------------------------ pages
 
     fn open_settings(&mut self) {
+        self.used_at = Instant::now();
+        // Just woken, or the network dropped: the page needs an address to show.
+        if self.ap.is_none() && !self.net.as_ref().is_some_and(|n| n.connected()) {
+            if let Err(e) = self.go_online() {
+                info!("settings: {e}");
+            }
+        }
         self.show_settings = true;
         if let Some(net) = &mut self.net {
             net.power_save(false);
@@ -964,7 +1037,8 @@ impl Device {
     fn forget_data(&mut self) {
         self.shared().slots = Value::map();
         self.fetched_at = None;
-        self.calendar_fetched_at = None;
+        self.calendar_got = None;
+        self.forecast_failures = 0;
         self.showing_kept = false;
         self.kept_age = None;
         keep::remove("weather"); // it was for the old settings
@@ -1021,10 +1095,12 @@ impl Device {
     }
 
     fn ask(&mut self, question: Question) {
-        let firmware = matches!(question, Question::Firmware(_));
-        self.shared().firmware_waiting = firmware;
-        if firmware {
-            self.shared().firmware_note = "Waiting for you to hold the top button.".into();
+        if matches!(question, Question::Firmware(_)) {
+            let mut s = self.shared();
+            s.firmware_busy = true;
+            s.firmware_note = "Waiting for you to hold the top button.".into();
+        } else if self.approval.as_ref().is_some_and(|a| matches!(a.question, Question::Firmware(_))) {
+            self.shared().firmware_busy = false; // the new question takes its place
         }
         self.approval = Some(Approval { question, since: Instant::now() });
         self.show();
@@ -1207,7 +1283,7 @@ impl Device {
             Question::Firmware(_) => {
                 println!("update: not installed ({why})");
                 let mut s = self.shared();
-                s.firmware_waiting = false;
+                s.firmware_busy = false;
                 s.firmware_note = format!("Not installed: {why}");
             }
             Question::ServerMode => {
@@ -1234,7 +1310,7 @@ impl Device {
         if let Err(why) = switched {
             println!("update: not installed: {why}");
             let mut s = self.shared();
-            s.firmware_waiting = false;
+            s.firmware_busy = false;
             s.firmware_note = format!("Not installed: {why}");
             drop(s);
             if !self.show_settings {
@@ -1252,6 +1328,78 @@ impl Device {
             info!("panel: {e}");
         }
         update::restart();
+    }
+
+    fn firmware_note(&self, note: impl Into<String>) {
+        let note = note.into();
+        println!("update: {note}");
+        self.shared().firmware_note = note;
+    }
+
+    /// Asks the project's website what it publishes and, if wanted and it is not what runs,
+    /// downloads it into the unused slot and asks the owner. Only ever on the owner's request.
+    fn firmware_from_site(&mut self, install: bool) {
+        if self.shared().firmware_busy {
+            return println!("update: one is already under way or waiting");
+        }
+        if self.ap.is_some() {
+            return self.firmware_note("Close the access point first, so the device can reach the website.");
+        }
+        self.firmware_note("Asking the website.");
+        let found = self.go_online().and_then(|()| {
+            let url = format!("{}{}", firmware::SITE, firmware::MANIFEST);
+            let list = net::https_get(&url, 4096).map_err(|e| e.to_string())?;
+            Ok(firmware::published(&list)?)
+        });
+        let published = match found {
+            Ok(published) => published,
+            Err(e) => return self.firmware_note(format!("Could not ask the website: {e}")),
+        };
+        let running = self.shared().firmware.0.clone();
+        if firmware::is_published(&running, &published.version) {
+            return self.firmware_note(format!("Up to date: the website has {}.", published.version));
+        }
+        if !install {
+            return self.firmware_note(format!("The website has {}; this device runs {running}.", published.version));
+        }
+        if let Err(e) = self.claim_slot() {
+            return self.firmware_note(format!("Not installed: {e}"));
+        }
+        match self.download_firmware(&published.file) {
+            Ok(offer) => self.ask(Question::Firmware(offer)),
+            Err(e) => {
+                self.shared().firmware_busy = false;
+                self.firmware_note(format!("Not installed: {e}"));
+            }
+        }
+    }
+
+    /// Takes the unused slot for a download, if an update may start now.
+    fn claim_slot(&mut self) -> Result<(), String> {
+        if update::on_trial() {
+            return Err("the firmware just installed is still on trial".into());
+        }
+        self.read_battery();
+        let mut s = self.shared();
+        // An upload may have begun while the website was asked.
+        if s.firmware_busy {
+            return Err("another update is under way".into());
+        }
+        firmware::may_install(s.on_mains, s.battery.map(|v| battery::percent(v) as u8))?;
+        s.firmware_busy = true;
+        Ok(())
+    }
+
+    /// Writes the website's image into the unused slot, which the caller has claimed.
+    fn download_firmware(&mut self, file: &str) -> Result<FirmwareOffer, String> {
+        self.firmware_note("Downloading from the website.");
+        let mut incoming = update::Incoming::default();
+        let url = format!("{}{file}", firmware::SITE);
+        let started = Instant::now();
+        net::https_read_within(&url, update::slot_size(), FIRMWARE_DOWNLOAD_AT_MOST, |piece| incoming.take(piece))
+            .map_err(|e| e.to_string())?;
+        info!("update: downloaded in {} s", started.elapsed().as_secs());
+        incoming.finish()
     }
 
     /// While new firmware is on trial: keeps it once it has proved itself, or goes back.
@@ -1665,7 +1813,7 @@ impl Device {
 
     /// Runs the sources that are due (and those about to be), keeps what they
     /// fetched, and redraws if it changed. Joins the network first if need be.
-    fn run_sources(&mut self) {
+    fn run_sources(&mut self, radio_on: bool) {
         if self.jobs.is_empty() {
             self.next_sources = None;
             return;
@@ -1687,6 +1835,14 @@ impl Device {
         if let Err(e) = online {
             info!("sources: no network ({e})");
             self.next_sources = retry;
+            if self.conditions().on_battery_terms() {
+                // Counted as failed runs, so that they back off rather than wake every 2 minutes.
+                let now = self.clock();
+                for i in schedule::batch_with(&self.jobs, now, MAX_BATCH, radio_on) {
+                    self.jobs[i].status.record(now, false);
+                }
+                self.next_sources = schedule::next_wake(&self.jobs, now).map(|at| self.instant_in(at - now));
+            }
             return;
         }
         self.note_network();
@@ -1704,7 +1860,7 @@ impl Device {
         let no_secrets = Value::map();
         let now = self.clock();
         let mut store = FetchStore(self.shared.clone());
-        let (reports, next) = schedule::run_wake(&mut self.jobs, now, &mut store, MAX_BATCH, |id, current, _| {
+        let (reports, next) = schedule::run_wake_with(&mut self.jobs, now, &mut store, MAX_BATCH, radio_on, |id, current, _| {
             let spec = specs.iter().find(|s| s.id == id).ok_or("unknown source")?;
             let lua = builtin::source(&spec.script).ok_or("no such source")?;
             let manifest = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default())?;
@@ -1747,8 +1903,217 @@ impl Device {
                 s.data.set(&report.id, set);
             }
         }
-        self.next_sources = next.map(|at| Instant::now() + Duration::from_secs((at - now).max(0) as u64));
+        self.next_sources = next.map(|at| self.instant_in(at - now));
         self.show_main_if_due(changed);
+    }
+
+    // ------------------------------------------------------------ sleep
+
+    fn instant_in(&self, seconds: i64) -> Instant {
+        Instant::now() + Duration::from_secs(seconds.max(0) as u64)
+    }
+
+    fn conditions(&self) -> Conditions {
+        let s = self.shared();
+        Conditions {
+            policy: Policy::parse(&self.config.sleep).unwrap_or_default(),
+            usb_host: sleep::usb_host(),
+            on_mains: s.on_mains,
+            test: self.test_left > 0,
+            on_trial: s.firmware_on_trial,
+            firmware_busy: s.firmware_busy,
+            approval_waiting: self.approval.is_some(),
+            access_point: self.ap.is_some(),
+            settings_open: self.show_settings,
+            server_mode: s.server_mode,
+            work_waiting: s.pending.is_some() || s.redraw || self.injected.iter().any(Option::is_some),
+            awake: self.epoch.elapsed().as_secs(),
+            fresh_start: self.fresh_start,
+            since_press: self.pressed_at.map(|at| at.elapsed().as_secs()),
+        }
+    }
+
+    /// Takes up where the last sleep left off.
+    fn recall(&mut self, carried: &Carried) {
+        let slept = carried.slept(sleep::clock());
+        let age = |seconds: i64| Duration::from_secs(seconds.saturating_add(slept).max(0) as u64);
+        self.picture = carried.picture;
+        self.drawn_once = carried.picture.is_some();
+        self.drawn_stale = carried.drawn_stale;
+        self.forecast_failures = carried.forecast_failures;
+        self.test_left = carried.test_left;
+        self.test_seconds = carried.test_seconds;
+        self.next_update = self.instant_in(carried.forecast_in - slept);
+        self.zone = carried.zone.clone();
+        let kept = keep::load("weather");
+        {
+            let shared = self.shared.clone();
+            let mut s = shared.lock().unwrap();
+            s.zone = carried.zone.clone();
+            s.last_update = carried.last_update.clone();
+            s.last_calendar = carried.last_calendar.clone();
+            if let Some((kept, _)) = &kept {
+                if let (Some(slot), Some(Value::Int(offset))) = (kept.get("slot"), kept.get("utc_offset")) {
+                    s.slots.set("weather", slot.clone());
+                    s.utc_offset = Some(*offset);
+                    self.showing_kept = true;
+                    self.kept_age = carried.forecast_age.map(|a| (Instant::now(), age(a)));
+                }
+            }
+            if let (Some(calendar), false) = (&carried.calendar, self.config.calendar.is_empty()) {
+                s.slots.set("cal", calendar.clone());
+                self.calendar_got = carried.calendar_age.map(|a| (Instant::now(), age(a)));
+            }
+        }
+        let now = self.clock();
+        for job in &mut self.jobs {
+            if let Some((_, status)) = carried.sources.iter().find(|(id, _)| *id == job.id) {
+                job.status = rules::from_ages(*status, slept, now);
+            }
+        }
+        self.next_sources = schedule::next_wake(&self.jobs, now).map(|at| self.instant_in(at - now));
+    }
+
+    /// What goes across a sleep of `seconds`.
+    fn carry(&self, seconds: i64) -> Carried {
+        let now = Instant::now();
+        let clock = self.clock();
+        let secs = |d: Duration| d.as_secs() as i64;
+        let forecast_age = match (self.fetched_at, self.kept_age) {
+            (Some(at), _) => Some(secs(at.elapsed())),
+            (None, Some((at, age))) => Some(secs(at.elapsed() + age)),
+            (None, None) => None,
+        };
+        let s = self.shared();
+        let calendar = self.calendar_got.and_then(|_| s.slots.get("cal").cloned());
+        let mut counts = s.sleep_counts;
+        counts.last_awake_ms = sleep::awake_ms();
+        counts.last_sleep_s = seconds;
+        Carried {
+            saved_at: sleep::clock(),
+            picture: self.picture,
+            drawn_stale: self.drawn_stale,
+            forecast_in: secs(self.next_update.saturating_duration_since(now)),
+            forecast_age,
+            forecast_failures: self.forecast_failures,
+            zone: self.zone.clone(),
+            last_update: s.last_update.clone(),
+            calendar,
+            calendar_age: self.calendar_got.map(|(at, age)| secs(at.elapsed() + age)),
+            last_calendar: s.last_calendar.clone(),
+            sources: self.jobs.iter().map(|j| (j.id.clone(), rules::to_ages(j.status, clock))).collect(),
+            counts,
+            test_left: self.test_left,
+            test_seconds: self.test_seconds,
+        }
+    }
+
+    /// What a timer wake is for: fetches what is due, sharing one Wi-Fi session, and draws
+    /// the screen once if that, or the passing of time, changed it.
+    fn wake_work(&mut self) {
+        self.read_battery();
+        let now = Instant::now();
+        let forecast_in = self.next_update.saturating_duration_since(now).as_secs() as i64;
+        let sources_due = self
+            .next_sources
+            .is_some_and(|at| at.saturating_duration_since(now).as_secs() as i64 <= rules::DUE_SLACK);
+        // The calendar is not in flash: if it could not be carried, it is fetched again
+        // before anything is drawn without it.
+        let calendar_lost = !self.config.calendar.is_empty() && self.calendar_got.is_none();
+        let forecast = calendar_lost || rules::runs_now(forecast_in, FORECAST_TOLERANCE, sources_due);
+        self.holding_draw = true;
+        if forecast {
+            self.update();
+        }
+        if sources_due || (forecast && !self.jobs.is_empty()) {
+            self.run_sources(forecast);
+        }
+        self.holding_draw = false;
+        let wanted = std::mem::take(&mut self.draw_wanted);
+        self.show_main_if_due(wanted);
+    }
+
+    /// Seconds until each thing that needs the device awake again.
+    fn deadlines(&self) -> Vec<i64> {
+        let now = Instant::now();
+        let until = |at: Instant| at.saturating_duration_since(now).as_secs() as i64;
+        let mut due = vec![until(self.next_update)];
+        due.extend(self.next_sources.map(until));
+        // Data going out of date changes the screen.
+        let forecast_age = self
+            .fetched_at
+            .map(|at| at.elapsed())
+            .or_else(|| self.kept_age.map(|(at, age)| at.elapsed() + age));
+        let calendar_age = self.calendar_got.map(|(at, age)| at.elapsed() + age);
+        for age in [forecast_age, calendar_age].into_iter().flatten() {
+            if age < STALE_AFTER {
+                due.push(((STALE_AFTER - age).as_secs() as i64 + 1).max(rules::MIN_SLEEP));
+            }
+        }
+        due
+    }
+
+    /// Sleeps, unless something is due too soon. Returns only if it did not sleep.
+    fn go_to_sleep(&mut self, power: &mut PinDriver<'_, Output>, down: [bool; 3]) {
+        let Some(mut seconds) = rules::sleep_for(&self.deadlines()) else { return };
+        if self.test_left > 0 {
+            if self.test_seconds > 0 {
+                seconds = seconds.min(self.test_seconds);
+            }
+            self.test_left -= 1;
+        }
+        let carried = self.carry(seconds);
+        println!("sleep: for {seconds} s, after {} ms awake", carried.counts.last_awake_ms);
+        if let Some(net) = &mut self.net {
+            net.radio_off();
+        }
+        // The panel's power; asleep, the board's pull-down holds it off.
+        power.set_low().ok();
+        if let Err(e) = sleep::enter(&carried, seconds, rules::wake_mask(down)) {
+            println!("sleep: cannot sleep: {e}");
+            power.set_high().ok();
+            self.test_left = 0;
+            self.pressed_at = Some(Instant::now()); // not again at once
+        }
+    }
+
+    fn sleep_command(&mut self, rest: &str, separator: char) {
+        let mut rest = rest;
+        let first = console::take_word(&mut rest, separator);
+        if let Some(policy) = Policy::parse(first) {
+            self.config.sleep = policy.name().into();
+            self.save();
+            self.shared().sleep_policy = policy.name();
+            println!("sleep: {}", policy.name());
+        } else if first == "test" {
+            let count = console::take_word(&mut rest, separator);
+            let cycles = if count == "off" { Some(0) } else { count.parse::<u32>().ok().filter(|n| *n <= 20) };
+            let seconds = if rest.is_empty() { Some(0) } else { rest.parse::<i64>().ok().filter(|s| *s >= 10) };
+            match (cycles, seconds) {
+                (Some(cycles), Some(seconds)) => {
+                    self.test_left = cycles;
+                    self.test_seconds = seconds;
+                    println!("sleep: the next {cycles} sleeps ignore USB and mains power (the USB port goes while asleep)");
+                }
+                _ => println!("usage: sleep test CYCLES [SECONDS, at least 10] | sleep test off"),
+            }
+        } else if first.is_empty() {
+            let c = self.conditions();
+            let s = self.shared();
+            let n = s.sleep_counts;
+            println!(
+                "sleep: {}, {}; woke by {}; {} timer and {} button wakes since reset; last: {} ms awake, then {} s of sleep",
+                s.sleep_policy,
+                rules::may_sleep(&c).map_or_else(|why| format!("awake: {why}"), |()| "may sleep".into()),
+                s.woke,
+                n.timer_wakes,
+                n.button_wakes,
+                n.last_awake_ms,
+                n.last_sleep_s,
+            );
+        } else {
+            println!("usage: sleep | sleep auto|always|never | sleep test CYCLES [SECONDS]");
+        }
     }
 
     /// `None` goes back to the device's own name only.
@@ -2027,6 +2392,7 @@ impl Device {
             (s.pending.take(), approved)
         };
         let Some(change) = change else { return };
+        self.used_at = Instant::now();
         FreeRtos::delay_ms(500); // let the reply leave before the network goes away
         // Only a question this very change asks may be answered by the request, never one that
         // was already waiting for the top button.
@@ -2044,6 +2410,7 @@ impl Device {
             Change::ServerMode(false) => self.set_server_mode(false),
             Change::ServerMode(true) => self.ask_server_mode(),
             Change::Firmware(offer) => self.ask(Question::Firmware(offer)),
+            Change::FirmwareFromSite { install } => self.firmware_from_site(install),
         }
         if approved && self.approval.as_ref().map(|a| a.since).is_some_and(|since| Some(since) != waiting_before) {
             println!("approved with the admin password");
@@ -2237,11 +2604,16 @@ impl Device {
                     self.make_key(&id);
                 }
             }
-            "firmware" => {
-                let s = self.shared();
-                let trial = if s.firmware_on_trial { ", on trial" } else { "" };
-                println!("firmware: {} in {}{trial}. {}", s.firmware.0, s.firmware.1, s.firmware_note);
-            }
+            "sleep" => self.sleep_command(rest, separator),
+            "firmware" => match rest {
+                "check" => self.firmware_from_site(false),
+                "install" => self.firmware_from_site(true),
+                _ => {
+                    let s = self.shared();
+                    let trial = if s.firmware_on_trial { ", on trial" } else { "" };
+                    println!("firmware: {} in {}{trial}. {}", s.firmware.0, s.firmware.1, s.firmware_note);
+                }
+            },
             "secrets" => self.list_secrets(),
             "secret" => {
                 let source = console::take_word(&mut rest, separator).to_string();
@@ -2270,7 +2642,7 @@ impl Device {
                 for job in &mut self.jobs {
                     job.status = schedule::Status::default();
                 }
-                self.run_sources();
+                self.run_sources(false);
             }
             "redraw" => self.show(),
             // Same as the middle button.
@@ -2298,11 +2670,27 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware, fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], fetch, redraw, settings, \
                  ap, forget"
             ),
         }
     }
+}
+
+/// The web server, mDNS and the access point's DNS. A wake that only updates the screen
+/// does without them.
+fn start_services(shared: &Arc<Mutex<Shared>>, suffix: &str) -> Option<EspHttpServer<'static>> {
+    // The server listens on whichever network is up: joined, or its own.
+    let server = web::start(shared.clone()).map_err(|e| info!("web: {e}")).ok();
+    let own = format!("{SHARED_NAME}-{suffix}");
+    let names = mdns::Names { own, shared: SHARED_NAME.into(), instance: format!("OpenTabula {suffix}") };
+    if let Err(e) = mdns::start(shared.clone(), names) {
+        info!("mdns: cannot start: {e}");
+    }
+    if let Err(e) = captive::start(shared.clone()) {
+        info!("captive: cannot start: {e}");
+    }
+    server
 }
 
 fn main() {
@@ -2341,6 +2729,39 @@ fn main() {
     let top = PinDriver::input(pins.gpio2, Pull::Floating).expect("button");
     let middle = PinDriver::input(pins.gpio3, Pull::Floating).expect("button");
     let bottom = PinDriver::input(pins.gpio5, Pull::Floating).expect("button");
+
+    let cause = sleep::cause();
+    let carried = if cause == sleep::Cause::Start { None } else { sleep::recall() };
+    // The press that woke the device is read before anything slow.
+    let mut wake_press = None;
+    let mut presses = [Press::default(); 3];
+    if let sleep::Cause::Buttons(pins) = cause {
+        if let Some(i) = rules::woken_by(pins) {
+            let button = [&top, &middle, &bottom][i];
+            let mut watch = rules::WakePress::default();
+            wake_press = loop {
+                if let Some(press) = watch.look(button.is_low(), sleep::awake_ms() as u32) {
+                    break press.map(|p| (i, p));
+                }
+                FreeRtos::delay_ms(20);
+            };
+            if button.is_low() {
+                presses[i] = Press::already_down();
+            }
+        }
+    }
+    let woke = match cause {
+        sleep::Cause::Start => "start",
+        sleep::Cause::Timer => "timer",
+        sleep::Cause::Buttons(_) => "button",
+    };
+    info!("opentabula: woke by {woke}");
+    let mut sleep_counts = carried.as_ref().map(|c| c.counts).unwrap_or_default();
+    match cause {
+        sleep::Cause::Timer => sleep_counts.timer_wakes += 1,
+        sleep::Cause::Buttons(_) => sleep_counts.button_wakes += 1,
+        sleep::Cause::Start => {}
+    }
 
     // The end of the hardware address tells devices apart.
     let mut mac = [0u8; 6];
@@ -2400,7 +2821,7 @@ fn main() {
         server_note: String::new(),
         push_keys: apps::load_keys(),
         pending_approved: false,
-        firmware_waiting: false,
+        firmware_busy: false,
         firmware: update::running(),
         firmware_on_trial: update::on_trial(),
         firmware_note: if update::on_trial() {
@@ -2413,21 +2834,13 @@ fn main() {
         source_secrets: keep::load_secrets().and_then(|text| from_json(&text)).filter(|v| matches!(v, Value::Map(_))).unwrap_or_else(Value::map),
         redraw: false,
         write_budget: Default::default(),
+        sleep_policy: Policy::parse(&config.sleep).unwrap_or_default().name(),
+        awake_because: "",
+        woke,
+        sleep_counts,
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
-    // The server listens on whichever network is up: joined, or its own.
-    let _server = if net.is_some() { web::start(shared.clone()).map_err(|e| info!("web: {e}")).ok() } else { None };
-    if net.is_some() {
-        let names =
-            mdns::Names { own: hostname.clone(), shared: SHARED_NAME.into(), instance: format!("OpenTabula {suffix}") };
-        if let Err(e) = mdns::start(shared.clone(), names) {
-            info!("mdns: cannot start: {e}");
-        }
-        if let Err(e) = captive::start(shared.clone()) {
-            info!("captive: cannot start: {e}");
-        }
-    }
     let mut device = Device {
         config,
         shared: shared.clone(),
@@ -2441,9 +2854,19 @@ fn main() {
         power: Default::default(),
         power_read_at: Instant::now(),
         zone: String::new(),
-        calendar_fetched_at: None,
+        calendar_got: None,
         drawn_stale: false,
         drawn_once: false,
+        picture: None,
+        web_copy: false,
+        holding_draw: false,
+        draw_wanted: false,
+        forecast_failures: 0,
+        fresh_start: carried.is_none(),
+        pressed_at: matches!(cause, sleep::Cause::Buttons(_)).then(Instant::now),
+        used_at: Instant::now(),
+        test_left: 0,
+        test_seconds: 0,
         panel_ok: false,
         show_settings: false,
         ap: None,
@@ -2470,13 +2893,32 @@ fn main() {
         device.save_secret_store(bound);
     }
     device.plan_sources();
+    if let Some(carried) = &carried {
+        device.recall(carried);
+    }
+    drop(carried);
+    // Not on a timer wake, unless something then keeps the device awake.
+    let mut services = None;
+    let mut serving = false;
+    if cause != sleep::Cause::Timer && device.net.is_some() {
+        services = start_services(&shared, &suffix);
+        serving = true;
+    }
     if update::on_trial() {
         println!("update: new firmware, on trial");
         update::guard_trial();
     }
 
+    if let Some((i, press)) = wake_press {
+        device.injected[i] = Some(press);
+    }
+    if cause == sleep::Cause::Timer {
+        device.wake_work();
+    }
+
     let mut last_refresh = Instant::now() - REFRESH_AT_MOST;
-    let mut presses = [Press::default(); 3];
+    let mut down_since: Option<Instant> = None;
+    let mut awake_because = "";
     let start = Instant::now();
     loop {
         if let Some(line) = console.poll() {
@@ -2484,7 +2926,7 @@ fn main() {
         }
         device.apply_pending();
         if device.shared().firmware_on_trial {
-            device.judge_trial(_server.is_some(), start.elapsed().as_secs());
+            device.judge_trial(services.is_some(), start.elapsed().as_secs());
         }
         // A page app or a push changed a data set.
         if std::mem::take(&mut device.shared().redraw) {
@@ -2498,6 +2940,17 @@ fn main() {
             if let Some(press) = injected.take() {
                 *event = Some(press);
             }
+        }
+        if down.contains(&true) {
+            if down_since.get_or_insert_with(Instant::now).elapsed() < STUCK_AFTER {
+                device.pressed_at = Some(Instant::now());
+            }
+        } else {
+            down_since = None;
+        }
+        if events.iter().any(Option::is_some) {
+            device.pressed_at = Some(Instant::now());
+            device.used_at = Instant::now();
         }
         if device.approval.as_ref().is_some_and(|a| a.since.elapsed() >= APPROVAL_LAPSES) {
             device.cancel_approval("nobody held the top button within 10 minutes");
@@ -2538,12 +2991,41 @@ fn main() {
         } else {
             device.show_main_if_due(false);
         }
-        // While serving, the power is watched even when nothing else happens.
-        if device.power_read_at.elapsed() >= POWER_EVERY && device.shared().server_mode {
+        // The power is watched even when nothing else happens.
+        if device.power_read_at.elapsed() >= POWER_EVERY {
             device.read_battery();
         }
         if device.next_sources.is_some_and(|at| Instant::now() >= at) {
-            device.run_sources();
+            device.run_sources(false);
+        }
+        let conditions = device.conditions();
+        if device.show_settings
+            && device.ap.is_none()
+            && device.approval.is_none()
+            && rules::settings_lapse(&conditions, device.used_at.elapsed().as_secs())
+        {
+            info!("settings: closed, unused on battery");
+            device.close_settings();
+        }
+        let verdict = rules::may_sleep(&conditions);
+        let because = verdict.err().unwrap_or("");
+        if because != awake_because {
+            awake_because = because;
+            device.shared().awake_because = because;
+        }
+        match verdict {
+            Ok(()) => device.go_to_sleep(&mut power, down),
+            // Something keeps a woken device up: it should be reachable.
+            Err(_) if conditions.awake >= rules::MIN_AWAKE => {
+                if !serving && device.net.is_some() {
+                    services = start_services(&shared, &suffix);
+                    serving = true;
+                }
+                if !device.web_copy {
+                    device.show(); // refreshes the panel only if the picture changed
+                }
+            }
+            Err(_) => {}
         }
         FreeRtos::delay_ms(20);
     }

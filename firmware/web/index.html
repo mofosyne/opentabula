@@ -15,6 +15,14 @@
   input { display: block; box-sizing: border-box; width: 100%; max-width: 24em; font: inherit; padding: 4px; }
   button { font: inherit; padding: 4px 16px; }
   .result { font-weight: bold; }
+  [hidden] { display: none !important; }
+  .choice { display: flex; gap: 12px; align-items: center; }
+  .choice input { display: inline-block; width: auto; flex: none; }
+  .choice span { flex: 1; }
+  .map { display: grid; grid-template: repeat(4, 1fr) / repeat(4, 1fr); gap: 1px; flex: none;
+    width: 80px; height: 48px; border: 1px solid #888; padding: 1px; }
+  .map i { background: #888; }
+  #sample { margin: 8px 0; }
 </style>
 <h1>OpenTabula</h1>
 <h2>On the screen now</h2>
@@ -25,7 +33,20 @@
 <div id="settings" hidden>
   <label><span id="code-label">Code shown on the device</span>
     <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"></label>
-  <form data-path="/settings/location">
+  <fieldset id="screens" hidden><legend>Screen</legend>
+    <p>Ready-made screens. If you are unsure, pick Weather. To place widgets yourself, use the
+      <a href="/editor">editor</a>.</p>
+    <div id="screen-list"></div>
+    <ul id="screen-needs"></ul>
+    <label id="feed-label" hidden>Feed address (RSS or Atom; not one that holds a private token)
+      <input id="feed" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="500"
+        placeholder="https://..."></label>
+    <button type="button" id="screen-preview">Preview</button>
+    <button type="button" id="screen-use">Use this screen</button>
+    <img id="sample" alt="Preview of the chosen screen" hidden>
+    <p class="result" role="status" id="screen-result"></p>
+  </fieldset>
+  <form data-path="/settings/location" id="location-form">
     <fieldset><legend>Location</legend>
       <p>Blank fields stay as they are. The forecast follows latitude and longitude; the name is only a label.</p>
       <label>Place name <input name="place" maxlength="40"></label>
@@ -33,6 +54,17 @@
         <input name="latitude" inputmode="text" placeholder="for example -33.87"></label>
       <label>Longitude <input name="longitude" inputmode="text" placeholder="for example 151.21"></label>
       <button>Save location</button>
+      <p class="result" role="status"></p>
+    </fieldset>
+  </form>
+  <form data-path="/settings/calendar" id="calendar-form" hidden>
+    <fieldset><legend>Calendar</legend>
+      <p>The private iCalendar address of your calendar (<code>https://</code> or <code>webcal://</code>). It is never
+        shown again. Entering it works over the device's own access point, or with the admin password; on your own
+        network this page is not encrypted, so others there could read it as you send it.</p>
+      <label>Calendar address <input name="url" type="password" autocomplete="off" maxlength="1000"></label>
+      <button>Save calendar</button>
+      <button type="button" id="calendar-remove">Remove the calendar</button>
       <p class="result" role="status"></p>
     </fieldset>
   </form>
@@ -60,6 +92,10 @@
       top button on the device. If the new firmware does not start properly, the device goes back to this one.</p>
     <label>Image <input type="file" id="firmware-file" accept=".bin"></label>
     <button type="button" id="upload">Upload</button>
+    <p>Or take what the project's website publishes. The device contacts the website only when you press one of
+      these; the site (GitHub Pages) then sees your network's address.</p>
+    <button type="button" data-update="check">Check the website</button>
+    <button type="button" data-update="install">Download and install</button>
     <p class="result" role="status" id="firmware-result"></p>
   </fieldset>
   <fieldset id="secrets" hidden><legend>Secrets</legend>
@@ -128,6 +164,7 @@
         });
         result.textContent = await reply.text();
         if (reply.ok && form.elements.password) form.elements.password.value = "";
+        if (reply.ok && form.id === "calendar-form") form.reset();
       } catch (error) {
         result.textContent = "No answer from the device. Try again.";
       }
@@ -136,6 +173,160 @@
   // The code from the screen, or the admin password, as typed: the device ignores
   // the code's dashes and case itself.
   function code() { return document.getElementById("code").value.trim(); }
+  // Ready-made screens: the list comes from the device (/screens.json), and a choice is
+  // sent to /preview or /settings/scene as the editor would send it.
+  const screenResult = document.getElementById("screen-result");
+  const feed = document.getElementById("feed");
+  const sample = document.getElementById("sample");
+  let screens, chosen, onScreen, last = {};
+  const shape = scene => JSON.stringify((scene?.widgets ?? []).map(w => [w.script, w.at, w.size]));
+  async function currentScene() {
+    const reply = await fetch("/scene.json", { signal: AbortSignal.timeout(8000) });
+    if (!reply.ok) throw new Error(reply.status);
+    return reply.json();
+  }
+  // The scene to send, with the feed address filled in.
+  function sceneOf(screen) {
+    const scene = structuredClone(screen.scene);
+    if (screen.needs.includes("feed")) scene.sources[0].settings = { url: feed.value.trim() };
+    return scene;
+  }
+  function showNeeds() {
+    const list = document.getElementById("screen-needs");
+    const items = (chosen?.needs ?? []).map(need => {
+      if (need === "location") {
+        const item = make("li", `Weather is for ${last.place ?? "the saved place"}. `);
+        item.append(link("Change the location", "location-form"));
+        return item;
+      }
+      if (need === "calendar") {
+        if (last.calendar_set) return make("li", "A calendar is saved.");
+        const item = make("li", "No calendar yet: its part of the screen stays empty until you add one. ");
+        item.append(link("Add the calendar", "calendar-form"));
+        return item;
+      }
+      return make("li", "Needs the address of a feed. The device asks before it first contacts a new site.");
+    });
+    list.replaceChildren(...items);
+    document.getElementById("feed-label").hidden = !chosen?.needs.includes("feed");
+  }
+  function link(text, target) {
+    const anchor = make("a", text);
+    anchor.href = "#";
+    anchor.addEventListener("click", event => {
+      event.preventDefault();  // '#...' in the address is how the QR code brings the access code
+      document.getElementById(target).scrollIntoView({ behavior: "smooth" });
+    });
+    return anchor;
+  }
+  function choose(screen) {
+    chosen = screen;
+    sample.hidden = true;
+    screenResult.textContent = "";
+    showNeeds();
+  }
+  function choice(screen) {
+    const label = make("label");
+    label.className = "choice";
+    const radio = make("input");
+    radio.type = "radio";
+    radio.name = "screen";
+    radio.value = screen.id;
+    radio.addEventListener("change", () => choose(screen));
+    const map = make("div");
+    map.className = "map";
+    map.setAttribute("aria-hidden", "true");
+    const widgets = screen.scene.widgets.length ? screen.scene.widgets : [{ at: [0, 0], size: [4, 4] }];
+    for (const widget of widgets) {
+      const box = make("i");
+      box.style.gridArea = `${widget.at[1] + 1} / ${widget.at[0] + 1} / span ${widget.size[1]} / span ${widget.size[0]}`;
+      map.append(box);
+    }
+    const text = make("span");
+    text.append(make("strong", screen.name), make("br"), screen.about);
+    label.append(radio, map, text);
+    return label;
+  }
+  async function loadScreens() {
+    if (screens) return;
+    try {
+      const reply = await fetch("/screens.json", { signal: AbortSignal.timeout(8000) });
+      if (!reply.ok) return;
+      const list = await reply.json();
+      onScreen = await currentScene();
+      screens = list;
+      document.getElementById("screen-list").replaceChildren(...screens.map(choice));
+      const match = screens.find(s => shape(s.scene) === shape(onScreen));
+      if (match) {
+        document.querySelector(`[name=screen][value="${match.id}"]`).checked = true;
+        feed.value = onScreen.sources?.find(s => s.id === "news")?.settings?.url ?? "";
+        choose(match);
+      } else {
+        screenResult.textContent = "The screen now is one you arranged yourself.";
+      }
+      document.getElementById("screens").hidden = false;
+    } catch (error) {}
+  }
+  function ready() {
+    if (!chosen) screenResult.textContent = "Pick a screen first.";
+    else if (chosen.needs.includes("feed") && !feed.value.trim()) screenResult.textContent = "Enter the feed address.";
+    else return true;
+    return false;
+  }
+  async function sendScene(path, scene) {
+    screenResult.textContent = "Sending...";
+    return fetch(path, {
+      method: "POST", headers: { "X-Code": code() }, body: JSON.stringify(scene),
+      signal: AbortSignal.timeout(30000),
+    });
+  }
+  document.getElementById("screen-preview").addEventListener("click", async () => {
+    if (!ready()) return;
+    try {
+      const reply = await sendScene("/preview", sceneOf(chosen));
+      if (!reply.ok) return void (screenResult.textContent = await reply.text());
+      const preview = await reply.json();
+      sample.src = preview.image;
+      sample.hidden = false;
+      screenResult.textContent = !preview.ok ? preview.status : chosen.needs.includes("feed")
+        ? "Preview with the data the device has now: a new feed shows after its first fetch."
+        : "Preview with the data the device has now. Nothing has changed yet.";
+    } catch (error) {
+      screenResult.textContent = "No answer from the device. Try again.";
+    }
+  });
+  document.getElementById("screen-use").addEventListener("click", async () => {
+    if (!ready()) return;
+    try {
+      const next = sceneOf(chosen);
+      const now = await currentScene();
+      // A source that leaves the screen takes the data the device keeps for it.
+      const kept = (now.sources ?? []).filter(old => !(next.sources ?? []).some(s =>
+        s.id === old.id && s.script === old.script && s.settings?.url === old.settings?.url));
+      const arranged = now.widgets.length && !screens.some(s => shape(s.scene) === shape(now));
+      if (kept.length && !confirm(`This replaces the screen. Data the device keeps for ${kept.map(s => s.id).join(", ")} ` +
+        "may be dropped. If it matters, cancel and save a backup first.")) return;
+      if (!kept.length && arranged && !confirm("This replaces the screen you arranged.")) return;
+      const reply = await sendScene("/settings/scene", next);
+      screenResult.textContent = await reply.text();
+    } catch (error) {
+      screenResult.textContent = "No answer from the device. Try again.";
+    }
+  });
+  document.getElementById("calendar-remove").addEventListener("click", async () => {
+    const form = document.getElementById("calendar-form");
+    if (!confirm("Remove the saved calendar address?")) return;
+    const result = form.querySelector(".result");
+    try {
+      const reply = await fetch("/settings/calendar", {
+        method: "POST", headers: { "X-Code": code() }, body: new URLSearchParams({ remove: "1" }),
+        signal: AbortSignal.timeout(15000),
+      });
+      result.textContent = await reply.text();
+    } catch (error) {
+      result.textContent = "No answer from the device. Try again.";
+    }
+  });
   const secretResult = document.getElementById("secret-result");
   async function sendSecret(fields) {
     secretResult.textContent = "Sending...";
@@ -257,6 +448,19 @@
       firmwareResult.textContent = "No answer from the device. Try again.";
     }
   });
+  for (const button of document.querySelectorAll("[data-update]")) {
+    button.addEventListener("click", async () => {
+      try {
+        const reply = await fetch("/settings/update", {
+          method: "POST", headers: { "X-Code": code() }, signal: AbortSignal.timeout(15000),
+          body: new URLSearchParams({ action: button.dataset.update }),
+        });
+        firmwareResult.textContent = await reply.text();
+      } catch (error) {
+        firmwareResult.textContent = "No answer from the device. Try again.";
+      }
+    });
+  }
   async function refresh() {
     const note = document.getElementById("note");
     try {
@@ -278,6 +482,12 @@
       document.getElementById("firmware").hidden = !("firmware_version" in status);
       // Only firmware that has the setting reports name_state.
       document.getElementById("name-form").hidden = !("name_state" in status);
+      // Ready-made screens and the calendar form: firmware that reports calendar_set has both.
+      document.getElementById("calendar-form").hidden = !("calendar_set" in status);
+      const changed = last.place !== status.place || last.calendar_set !== status.calendar_set;
+      last = status;
+      if ("calendar_set" in status) loadScreens();
+      if (changed) showNeeds();
       document.querySelector("[name=place]").placeholder = status.place;
       document.getElementById("status").replaceChildren(...ROWS.map(([label, value]) => {
         const row = document.createElement("tr");

@@ -24,6 +24,7 @@ use crate::{apps, render_main, update, Secrets, Shared};
 type Error = Box<dyn std::error::Error>;
 
 const PAGE: &str = include_str!("../../../firmware/web/index.html");
+const SCREENS: &str = include_str!("../../../layouts/screens.json");
 /// The same scene editor the emulator serves.
 const EDITOR: &str = include_str!("../../emulator/src/editor.html");
 /// A custom header: another site's page cannot send it without a CORS preflight,
@@ -140,6 +141,13 @@ fn screen(shared: &Mutex<Shared>, code: &str) -> Result<Vec<u8>, Reply> {
 
 fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, approve: bool) -> Reply {
     let mut s = shared.lock().unwrap();
+    // Said at once: the main loop would only note it on the console.
+    if endpoint == Endpoint::Update && s.firmware_busy {
+        if let Err(refusal) = check_code(&mut s.access, code) {
+            return refusal;
+        }
+        return Reply { status: 409, message: "An update is already under way, or waiting for an answer on the device." };
+    }
     let own_link = s.access_point;
     let answer = accept_change(endpoint, &mut s.access, code, form, own_link);
     let reply = match answer {
@@ -207,13 +215,26 @@ fn receive_firmware(
         if let Err(why) = firmware::may_install(s.on_mains, s.battery.map(|v| crate::battery::percent(v) as u8)) {
             return Ok((409, why.into()));
         }
-        if s.firmware_waiting {
-            return Ok((409, "An update is already waiting for an answer on the device.".into()));
+        if s.firmware_busy {
+            return Ok((409, "An update is already under way, or waiting for an answer on the device.".into()));
         }
         if s.pending.is_some() {
             return Ok((409, "The device is busy with another change. Try again.".into()));
         }
+        // The slot is this upload's until it fails or the owner has answered.
+        s.firmware_busy = true;
     }
+    let outcome = write_upload(shared, request);
+    if !matches!(outcome, Ok((202, _))) {
+        shared.lock().unwrap().firmware_busy = false;
+    }
+    outcome
+}
+
+fn write_upload(
+    shared: &Mutex<Shared>,
+    request: &mut Request<&mut EspHttpConnection>,
+) -> Result<(u16, String), Error> {
     if update::on_trial() {
         return Ok((409, "The firmware just installed is still on trial. Try again in a minute or two.".into()));
     }
@@ -225,7 +246,7 @@ fn receive_firmware(
     }
     let mut buffer = vec![0u8; 4096];
     let have = fill(request, &mut buffer[..firmware::HEAD_LEN])?;
-    let mut writer = match update::Writer::begin(&buffer[..have], size) {
+    let mut writer = match update::Writer::begin(&buffer[..have], Some(size)) {
         Ok(writer) => writer,
         Err(why) => return Ok((400, format!("Not installed: {why}"))),
     };
@@ -245,7 +266,6 @@ fn receive_firmware(
             let mut s = shared.lock().unwrap();
             s.pending = Some(Change::Firmware(offer));
             s.pending_approved = false;
-            s.firmware_waiting = true;
             s.ap_used_at = Instant::now();
             Ok((202, "Received and checked. It is not signed: hold the top button on the device to install it.".into()))
         }
@@ -373,6 +393,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             };
             reply(request, 200, route.content_type, json.as_bytes())
         }
+        Endpoint::Screens => reply(request, 200, route.content_type, SCREENS.as_bytes()),
         Endpoint::Preview => {
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
@@ -494,6 +515,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::Secret
         | Endpoint::Password
         | Endpoint::Name
+        | Endpoint::Update
         | Endpoint::Package
         | Endpoint::ServerMode => {
             let Some(body) = read_body(&mut request)? else {

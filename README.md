@@ -14,6 +14,29 @@ Website, browser installer and USB helper: https://mofosyne.github.io/opentabula
 **Status: early.** It shows a weather screen from
 [Open-Meteo](https://open-meteo.com/), stays awake, and is set up over USB.
 
+## Is this for you?
+
+OpenTabula is for a display that looks after itself: Wi-Fi and a power supply, and no server, hub
+or account. **Keep it on USB power for now:** deep sleep on battery is brand new and
+not yet proven, and battery life is unmeasured. A sleeping device does not answer on the network;
+its middle button opens the settings page.
+
+For battery displays that another system updates, we suggest [OpenDisplay](https://opendisplay.org/)
+on the Bluetooth-only hardware [it recommends](https://opendisplay.org/what-hardware-to-buy.html),
+which is not this firmware or this board. It needs a sender within Bluetooth range, for example
+[Home Assistant](https://www.home-assistant.io/integrations/opendisplay/) with an adapter or an
+ESPHome Bluetooth proxy.
+
+## Ready-made screens
+
+The device's web page offers these; its editor (`/editor`) places widgets freely. Drawn by the emulator with made-up sample data.
+
+| Weather (default) | Home |
+|---|---|
+| ![Weather screen](docs/screens/weather.png) | ![Home screen: calendar and weather](docs/screens/home.png) |
+| **Agenda** | **News** |
+| ![Agenda screen: mostly calendar](docs/screens/agenda.png) | ![News screen: headlines from a feed](docs/screens/news.png) |
+
 ## Build and flash
 
 Needs PlatformIO. With the board on USB:
@@ -69,8 +92,8 @@ sent from it is readable by others on the current network**; use
 
 ## Firmware updates
 
-With the Rust firmware, the settings page takes a new app image (`firmware.bin`). It is not
-signed yet, so it is installed only when you hold the top button on the device, and if it does
+With the Rust firmware, the settings page takes a new app image (`firmware.bin`), or
+fetches the one the project website publishes when you ask it to. Neither is signed yet, so it is installed only when you hold the top button on the device, and if it does
 not start properly the device goes back to the one before. A board flashed before 2026-12-05
 needs one more USB flash first ([docs/updates.md](docs/updates.md)). USB flashing always works.
 
@@ -118,7 +141,7 @@ Design notes: [docs/CONTEXT.md](docs/CONTEXT.md). Third-party material:
 
 ## Known gaps
 
-- No deep sleep yet, so battery life is poor.
+- Deep sleep is new and not yet proven; battery life is unmeasured.
 - The access point does not start by itself when the saved network is missing:
   press the middle button, then the top one (or hold the middle one).
   Top and bottom buttons refresh the screen, at most once a minute.

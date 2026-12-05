@@ -23,6 +23,12 @@ pub struct Press {
 }
 
 impl Press {
+    /// A button already down, whose press has been dealt with (the one that woke the
+    /// device): nothing comes of it until it is released and pressed again.
+    pub fn already_down() -> Press {
+        Press { down: true, held: true, ..Default::default() }
+    }
+
     /// `Short` on the release of a short press; `Hold` once, while still held.
     /// `now_ms` may wrap around.
     pub fn sample(&mut self, down: bool, now_ms: u32) -> Option<PressEvent> {
