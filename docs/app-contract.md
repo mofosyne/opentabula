@@ -246,12 +246,35 @@ requests from a script; buttons pressed from the USB console):
 - Reopened, placed on the screen as a sixth widget, updated, still there after a restart, removed
   (its box then said "package not on this device").
 
+**Tried again on the board** (2026-12-05, a build of `d103fe4`, same way):
+
+- The same refusals, and a library, 9 files, a bad or missing manifest, a bad id or file name, a
+  missing entry file, a requirement a widget cannot have, and a body that is not JSON.
+- Previews of every built-in widget copy again, at the smallest size and 4 x 4: all drew. `hourly`
+  at 4 x 4 was slowest (747 ms of drawing, 1.1 s for the request, 83 KB of Lua memory); the rest
+  answered within 0.45 s. Free memory afterwards was within 1 KB of before. Printing without end
+  stopped at the time limit (3.3 s for the request).
+- While a package question waited, other changes sent with `X-Approve: 1` did not answer it. A
+  newer draft replaced the question, and holding top then kept the newer one. A third request sent
+  at once got 409.
+- Middle, bottom and a short top press said no. Install, scene, reopen, update, restart and remove
+  worked as above.
+
+**The page in a browser** was tried only against the emulator (`edit`): list, open a copy, preview,
+an error with `print` output, the draft kept over a reload, install into a folder, reopen.
+
 **Not tried:** a successful request with the code shown on the screen (only the password); the page
-used in a browser against the board; physical buttons; with a real calendar set; over the access
-point; on battery; older firmware reading a library that holds a written package.
+used in a browser against the board; the "Download ZIP" button; physical buttons; with a real
+calendar set; over the access point; on battery; the library's package limit; replacing a package
+added from an address (host tests only); older firmware reading a library that holds a written
+package.
 
 A wart: `/settings/package` answers `update` and `load` of a written package with 202 and
-"Downloading..." before refusing; the refusal is in `status.json`'s `package`.
+"Downloading..." before refusing; the refusal is in `status.json`'s `package`. Likewise,
+`/settings/code` with a draft identical to the installed package answers 202 "hold the top button",
+asks nothing, and notes "not installed: that is the file already in the library". While a question
+waits, the note of a later package change takes the place of "waiting for you to hold the top
+button".
 
 Not yet: sources, library packages, editing static files that are not text, and removing a
 package from the page (use `/settings/package`).

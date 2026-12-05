@@ -41,9 +41,10 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
    1 s, mostly starting up.
 
 11. **Package editor** (`/code`, [app-contract.md](app-contract.md), "Writing a package on the
-    device"): mostly tried 2026-12-05 on USB power. **Left:** the page in a browser, using the code
-    from the screen; physical buttons; a preview with a real calendar set; over the access point;
-    on battery.
+    device"): tried twice 2026-12-05 on USB power, by script; the page in a browser only against the
+    emulator. **Left:** the page in a browser against the board, using the code from the screen;
+    physical buttons; a preview with a real calendar set; over the access point; on battery. Two
+    small warts in the replies are noted there.
 
 ## Build next (needs the board)
 
