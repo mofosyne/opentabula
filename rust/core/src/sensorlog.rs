@@ -120,7 +120,9 @@ pub fn encode(readings: &[Reading]) -> Vec<u8> {
 /// What `encode` wrote; anything else is skipped.
 pub fn decode(bytes: &[u8]) -> Vec<Reading> {
     bytes
-        .chunks_exact(RECORD)
+        .as_chunks::<RECORD>()
+        .0
+        .iter()
         .filter(|b| b[0] == MARK)
         .filter_map(|b| {
             let chip = i16::from_le_bytes([b[8], b[9]]);
