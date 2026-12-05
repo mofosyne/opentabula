@@ -14,11 +14,12 @@ use opentabula_core::pages::{hide_access_point_secrets, hide_settings_secrets};
 use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
 use opentabula_core::encoding::base64;
+use opentabula_core::firmware;
 use opentabula_core::json::from_json;
 use opentabula_core::settings::{accept_change, allow_reading, approved_reply, check_code, Change, Form, Reply};
 use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 
-use crate::{apps, render_main, Secrets, Shared};
+use crate::{apps, render_main, update, Secrets, Shared};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -169,6 +170,87 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, a
     };
     log::info!("web: change request, {} {}", reply.status, reply.message);
     reply
+}
+
+/// Fills `buffer` from the body, unless it ends first; returns how much came.
+fn fill(request: &mut Request<&mut EspHttpConnection>, buffer: &mut [u8]) -> Result<usize, Error> {
+    let mut have = 0;
+    while have < buffer.len() {
+        let n = request.read(&mut buffer[have..])?;
+        if n == 0 {
+            break;
+        }
+        have += n;
+    }
+    Ok(have)
+}
+
+/// Writes an uploaded image into the unused slot as it arrives. Nothing is switched here: the
+/// main loop asks the owner.
+fn receive_firmware(
+    shared: &Mutex<Shared>,
+    request: &mut Request<&mut EspHttpConnection>,
+    code: &str,
+) -> Result<(u16, String), Error> {
+    // The code first: nothing is written for someone who may not.
+    {
+        let mut s = shared.lock().unwrap();
+        if let Err(refusal) = check_code(&mut s.access, code) {
+            return Ok((refusal.status, refusal.message.into()));
+        }
+        // A signed release would be read from the request here.
+        let trust = match firmware::admit(None) {
+            Ok(trust) => trust,
+            Err(why) => return Ok((400, why.into())),
+        };
+        debug_assert!(!trust.password_may_approve());
+        if let Err(why) = firmware::may_install(s.on_mains, s.battery.map(|v| crate::battery::percent(v) as u8)) {
+            return Ok((409, why.into()));
+        }
+        if s.firmware_waiting {
+            return Ok((409, "An update is already waiting for an answer on the device.".into()));
+        }
+        if s.pending.is_some() {
+            return Ok((409, "The device is busy with another change. Try again.".into()));
+        }
+    }
+    if update::on_trial() {
+        return Ok((409, "The firmware just installed is still on trial. Try again in a minute or two.".into()));
+    }
+    let Some(size) = request.header("Content-Length").and_then(|v| v.trim().parse::<usize>().ok()) else {
+        return Ok((411, "Send the length of the file (Content-Length).".into()));
+    };
+    if let Err(why) = firmware::check_size(size, update::slot_size()) {
+        return Ok((413, why.into()));
+    }
+    let mut buffer = vec![0u8; 4096];
+    let have = fill(request, &mut buffer[..firmware::HEAD_LEN])?;
+    let mut writer = match update::Writer::begin(&buffer[..have], size) {
+        Ok(writer) => writer,
+        Err(why) => return Ok((400, format!("Not installed: {why}"))),
+    };
+    while writer.missing() > 0 {
+        let want = writer.missing().min(buffer.len());
+        let have = fill(request, &mut buffer[..want])?;
+        if have == 0 {
+            break;
+        }
+        if let Err(why) = writer.write(&buffer[..have]) {
+            return Ok((500, format!("Not installed: {why}")));
+        }
+    }
+    match writer.finish() {
+        Ok(offer) => {
+            log::info!("update: {} bytes received and checked", offer.size);
+            let mut s = shared.lock().unwrap();
+            s.pending = Some(Change::Firmware(offer));
+            s.pending_approved = false;
+            s.firmware_waiting = true;
+            s.ap_used_at = Instant::now();
+            Ok((202, "Received and checked. It is not signed: hold the top button on the device to install it.".into()))
+        }
+        Err(why) => Ok((400, format!("Not installed: {why}"))),
+    }
 }
 
 /// The other devices heard recently, nearest name first.
@@ -396,6 +478,11 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 Ok(done) => reply(request, 200, route.content_type, format!("{done}\n").as_bytes()),
                 Err(e) => reply(request, 400, route.content_type, format!("{e}\n").as_bytes()),
             }
+        }
+        Endpoint::Firmware => {
+            let (status, message) = receive_firmware(shared, &mut request, &code)?;
+            log::info!("web: firmware upload, {status} {message}");
+            reply(request, status, route.content_type, format!("{message}\n").as_bytes())
         }
         Endpoint::Packages => {
             let json = to_json(&shared.lock().unwrap().packages_info);

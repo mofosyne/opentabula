@@ -1,15 +1,14 @@
-//! MicroPython's ROMFS image format, with OpenTabula's extension, for packages
-//! (docs/romfs-extension.md). The base format is read from MicroPython's `extmod/vfs_rom.c`
-//! (an image is nested records: kind and length as variable-length integers, then a payload;
-//! records of an unknown kind are skipped). This reads and writes a strict profile of it: only
-//! the record kinds listed below, canonical sizes, names and limits as for ZIP packages, and the
-//! hash record this project adds. It runs on bytes from the network, so every offset and length
+//! MicroPython's ROMFS image format, for packages (docs/romfs.md). The format is read from
+//! MicroPython's `extmod/vfs_rom.c` (an image is nested records: kind and length as
+//! variable-length integers, then a payload) and nothing is added to it. This reads and writes
+//! a strict profile: only the record kinds listed below, canonical sizes, and names and limits
+//! as for ZIP packages. ROMFS has no checksum; a package is checked by the hash of the whole
+//! file (docs/app-contract.md). It runs on bytes from the network, so every offset and length
 //! is checked before use. Checked against MicroPython 1.29.0 on a PC (its `VfsRom` and
 //! `mpremote romfs build`), not on a MicroPython board.
 
 use std::collections::HashSet;
 
-use crate::sha256::sha256;
 use crate::zip::{safe_name, Entry, MAX_FILE, MAX_FILES, MAX_TOTAL};
 
 /// The kind of the record that is a whole ROMFS; its encoding is the image's magic bytes.
@@ -19,12 +18,6 @@ pub const KIND_DATA: u32 = 2;
 pub const KIND_INDIRECT: u32 = 3;
 pub const KIND_DIRECTORY: u32 = 4;
 pub const KIND_FILE: u32 = 5;
-/// OpenTabula's file-hash record, inside a file record. Provisional number ("OT" and 1):
-/// stock readers skip it as an unknown kind.
-pub const KIND_FILE_HASH: u32 = 0x4F_5401;
-/// The hash algorithm numbers of that record.
-pub const HASH_SHA256: u32 = 1;
-
 const MAX_DEPTH: usize = 4;
 const MAX_PADDING: usize = 64;
 const MAX_PADDINGS: usize = 256;
@@ -166,7 +159,7 @@ impl<'a> Walk<'a> {
         if !self.names.insert(full.to_ascii_lowercase()) {
             return Err(format!("{full} is in the image twice"));
         }
-        let (mut data, mut hash): (Option<&'a [u8]>, Option<&'a [u8]>) = (None, None);
+        let mut data: Option<&'a [u8]> = None;
         let mut at = p;
         while at < rec.end {
             let child = read_record(self.b, at, rec.end)?;
@@ -174,8 +167,7 @@ impl<'a> Walk<'a> {
             match child.kind {
                 KIND_PADDING => self.padding(&child)?,
                 KIND_DATA if data.is_none() => data = Some(payload),
-                KIND_FILE_HASH if hash.is_none() => hash = Some(payload),
-                KIND_DATA | KIND_FILE_HASH => return Err(format!("{full}: the same record twice")),
+                KIND_DATA => return Err(format!("{full}: the same record twice")),
                 KIND_INDIRECT => return Err(format!("{full}: indirect data is not allowed in a package")),
                 other => return Err(format!("{full}: the record kind {other} is not allowed in a package")),
             }
@@ -191,16 +183,6 @@ impl<'a> Walk<'a> {
         }
         if self.out.len() >= MAX_FILES {
             return Err(format!("a package has 1 to {MAX_FILES} files"));
-        }
-        if let Some(h) = hash {
-            let mut q = 0;
-            let algorithm = read_varuint(h, &mut q)?;
-            if algorithm != HASH_SHA256 || h.len() != q + 32 {
-                return Err(format!("{full}: a hash record that is not SHA-256"));
-            }
-            if h[q..] != sha256(data) {
-                return Err(format!("{full}: the hash does not match"));
-            }
         }
         self.out.push(Entry { name: full, data });
         Ok(())
@@ -237,32 +219,26 @@ struct Dir<'a> {
     dirs: Vec<(&'a str, Dir<'a>)>,
 }
 
-fn encode_dir(dir: &Dir, hashes: bool) -> Vec<u8> {
+fn encode_dir(dir: &Dir) -> Vec<u8> {
     let mut out = Vec::new();
     for (name, data) in &dir.files {
         let mut payload = varuint(name.len() as u32, 0);
         payload.extend_from_slice(name.as_bytes());
-        if hashes {
-            let mut h = varuint(HASH_SHA256, 0);
-            h.extend_from_slice(&sha256(data));
-            payload.extend_from_slice(&record(KIND_FILE_HASH, &h));
-        }
         payload.extend_from_slice(&record(KIND_DATA, data));
         out.extend_from_slice(&record(KIND_FILE, &payload));
     }
     for (name, sub) in &dir.dirs {
         let mut payload = varuint(name.len() as u32, 0);
         payload.extend_from_slice(name.as_bytes());
-        payload.extend_from_slice(&encode_dir(sub, hashes));
+        payload.extend_from_slice(&encode_dir(sub));
         out.extend_from_slice(&record(KIND_DIRECTORY, &payload));
     }
     out
 }
 
-/// An image of `files` (path and bytes), with a hash record on each file if `hashes`. The
-/// same files always make the same bytes. The names and sizes must pass [`read`]'s checks;
-/// `Err` says which does not.
-pub fn write(files: &[(&str, &[u8])], hashes: bool) -> Result<Vec<u8>, String> {
+/// An image of `files` (path and bytes). The same files always make the same bytes. The names
+/// and sizes must pass [`read`]'s checks; `Err` says which does not.
+pub fn write(files: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
     if files.is_empty() || files.len() > MAX_FILES {
         return Err(format!("a package has 1 to {MAX_FILES} files"));
     }
@@ -288,7 +264,7 @@ pub fn write(files: &[(&str, &[u8])], hashes: bool) -> Result<Vec<u8>, String> {
             }
         }
     }
-    let image = record(KIND_ROMFS, &encode_dir(&root, hashes));
+    let image = record(KIND_ROMFS, &encode_dir(&root));
     read(&image)?;
     Ok(image)
 }
@@ -308,7 +284,7 @@ mod tests {
 
     #[test]
     fn varuints_round_trip_and_may_be_padded() {
-        for n in [0u32, 1, 127, 128, 300, 16_383, 16_384, 0x14_a6b1, 0x4F_5401, u32::MAX] {
+        for n in [0u32, 1, 127, 128, 300, 16_383, 16_384, 0x14_a6b1, u32::MAX] {
             for width in [0, 1, 3, 5] {
                 let bytes = varuint(n, width);
                 let mut at = 0;
@@ -326,70 +302,15 @@ mod tests {
 
     #[test]
     fn writes_and_reads_back_the_same_files() {
-        for hashes in [false, true] {
-            let image = write(&sample(), hashes).unwrap();
-            assert!(is_romfs(&image) && image.len() & 1 == 0);
-            let entries = read(&image).unwrap();
-            let mut got: Vec<(String, Vec<u8>)> = entries.iter().map(|e| (e.name.clone(), e.data.to_vec())).collect();
-            got.sort();
-            let mut want: Vec<(String, Vec<u8>)> = sample().iter().map(|(n, d)| (n.to_string(), d.to_vec())).collect();
-            want.sort();
-            assert_eq!(got, want, "hashes {hashes}");
-            assert_eq!(write(&sample(), hashes).unwrap(), image, "the same files make the same bytes");
-        }
-        assert!(write(&sample(), true).unwrap().len() > write(&sample(), false).unwrap().len());
-    }
-
-    /// A reader that follows what MicroPython's does as far as it is known here: nested
-    /// records, a file's data is its first data record, and any kind it does not know is skipped.
-    fn stock_files(b: &[u8]) -> Vec<(String, Vec<u8>)> {
-        fn rec(b: &[u8], at: usize) -> (u32, usize, usize) {
-            let mut p = at;
-            let kind = read_varuint(b, &mut p).unwrap();
-            let len = read_varuint(b, &mut p).unwrap() as usize;
-            (kind, p, p + len)
-        }
-        fn walk(b: &[u8], mut at: usize, end: usize, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) {
-            while at < end {
-                let (kind, p, e) = rec(b, at);
-                if kind == KIND_DIRECTORY || kind == KIND_FILE {
-                    let mut q = p;
-                    let n = read_varuint(b, &mut q).unwrap() as usize;
-                    let name = format!("{prefix}{}", std::str::from_utf8(&b[q..q + n]).unwrap());
-                    q += n;
-                    if kind == KIND_DIRECTORY {
-                        walk(b, q, e, &format!("{name}/"), out);
-                    } else {
-                        let mut c = q;
-                        while c < e {
-                            let (ck, cp, ce) = rec(b, c);
-                            if ck == KIND_DATA {
-                                out.push((name.clone(), b[cp..ce].to_vec()));
-                                break;
-                            }
-                            c = ce;
-                        }
-                    }
-                }
-                at = e;
-            }
-        }
-        let (kind, p, e) = rec(b, 0);
-        assert_eq!(kind, KIND_ROMFS);
-        let mut out = Vec::new();
-        walk(b, p, e, "", &mut out);
-        out.sort();
-        out
-    }
-
-    #[test]
-    fn a_stock_reader_skips_the_hash_records_and_sees_the_same_files() {
-        let with = write(&sample(), true).unwrap();
-        let without = write(&sample(), false).unwrap();
-        assert_eq!(stock_files(&with), stock_files(&without));
+        let image = write(&sample()).unwrap();
+        assert!(is_romfs(&image) && image.len() & 1 == 0);
+        let entries = read(&image).unwrap();
+        let mut got: Vec<(String, Vec<u8>)> = entries.iter().map(|e| (e.name.clone(), e.data.to_vec())).collect();
+        got.sort();
         let mut want: Vec<(String, Vec<u8>)> = sample().iter().map(|(n, d)| (n.to_string(), d.to_vec())).collect();
         want.sort();
-        assert_eq!(stock_files(&with), want);
+        assert_eq!(got, want);
+        assert_eq!(write(&sample()).unwrap(), image, "the same files make the same bytes");
     }
 
     /// A record built by hand, for the cases the writer would never make.
@@ -415,17 +336,6 @@ mod tests {
         let data = |d: &[u8]| rec_bytes(KIND_DATA, d);
         let good = file_rec("a.lua", &[data(b"x")]);
         assert!(read(&image(std::slice::from_ref(&good))).is_ok());
-        let wrong_hash = {
-            let mut h = varuint(HASH_SHA256, 0);
-            h.extend_from_slice(&[0u8; 32]);
-            rec_bytes(KIND_FILE_HASH, &h)
-        };
-        let short_hash = rec_bytes(KIND_FILE_HASH, &varuint(HASH_SHA256, 0));
-        let other_algorithm = {
-            let mut h = varuint(2, 0);
-            h.extend_from_slice(&sha256(b"x"));
-            rec_bytes(KIND_FILE_HASH, &h)
-        };
         let indirect = {
             let mut p = varuint(1, 0);
             p.extend_from_slice(&varuint(0, 0));
@@ -459,9 +369,6 @@ mod tests {
             ),
             ("kind zero", image(&[rec_bytes(0, b"")]), "kind 0"),
             ("data outside a file", image(&[data(b"x")]), "outside a file"),
-            ("wrong hash", image(&[file_rec("a.lua", &[wrong_hash, data(b"x")])]), "does not match"),
-            ("short hash", image(&[file_rec("a.lua", &[short_hash, data(b"x")])]), "not SHA-256"),
-            ("other algorithm", image(&[file_rec("a.lua", &[other_algorithm, data(b"x")])]), "not SHA-256"),
             ("twin names", image(&[good.clone(), file_rec("A.LUA", &[data(b"y")])]), "twice"),
             ("traversal", image(&[file_rec("..", &[data(b"y")])]), "not allowed"),
             ("slash in a name", image(&[file_rec("a/b", &[data(b"y")])]), "not allowed"),
@@ -507,24 +414,24 @@ mod tests {
     #[test]
     fn the_limits_hold() {
         let big = vec![0u8; MAX_FILE];
-        assert!(write(&[("a", &big)], false).is_ok());
-        assert!(write(&[("a", &vec![0; MAX_FILE + 1])], false).is_err());
+        assert!(write(&[("a", &big)]).is_ok());
+        assert!(write(&[("a", &vec![0; MAX_FILE + 1])]).is_err());
         let five: Vec<(&str, &[u8])> = vec![("a", &big), ("b", &big), ("c", &big), ("d", &big), ("e", &big)];
-        assert!(write(&five, false).unwrap_err().contains("together"));
+        assert!(write(&five).unwrap_err().contains("together"));
         let many: Vec<(String, &[u8])> = (0..=MAX_FILES).map(|i| (format!("f{i}"), &b"x"[..])).collect();
         let many: Vec<(&str, &[u8])> = many.iter().map(|(n, d)| (n.as_str(), *d)).collect();
-        assert!(write(&many, false).is_err());
-        assert!(write(&many[..MAX_FILES], false).is_ok());
+        assert!(write(&many).is_err());
+        assert!(write(&many[..MAX_FILES]).is_ok());
         for bad in ["../x", "/abs", "a//b", "a\\b", "", "dir/"] {
-            assert!(write(&[(bad, b"x")], false).is_err(), "{bad:?}");
+            assert!(write(&[(bad, b"x")]).is_err(), "{bad:?}");
         }
-        assert!(write(&[("a.lua", b"x"), ("A.LUA", b"y")], false).is_err());
-        assert!(write(&[], false).is_err());
+        assert!(write(&[("a.lua", b"x"), ("A.LUA", b"y")]).is_err());
+        assert!(write(&[]).is_err());
     }
 
     #[test]
     fn no_cut_or_flipped_image_panics() {
-        let good = write(&sample(), true).unwrap();
+        let good = write(&sample()).unwrap();
         for cut in 0..good.len() {
             let _ = read(&good[..cut]);
         }

@@ -159,6 +159,21 @@ forms drawn by the host, fetch runs with `http`, `publish`, `results`, waking an
 batching.
 **Done when** a Lua package added by URL fetches from a service and draws.
 
+### 4b. Updates (planned 2026-12-05)
+
+Design and what is agreed: [updates.md](updates.md). Order:
+
+1. Firmware upload on the admin page, into the unused app slot, with rollback; unsigned, the
+   top button held; room left for signing. One USB flash for the bootloader. **Built and tried
+   on the board 2026-12-05**, including a broken build going back.
+2. Firmware from an address (the website), with "check now".
+3. Signing, for firmware and packages.
+
+Packages are a stored ZIP or a plain ROMFS image ([romfs.md](romfs.md)). A damaged package is
+detected and reloaded; no old copy is kept.
+**Done when** (step 1, met) the board takes new firmware from its admin page and returns to the
+old one by itself after a broken build.
+
 ### 5. Widgets and scenes
 
 Grid layout, per-widget boxes, data and failures. **Scene editor on the web page
@@ -262,4 +277,4 @@ firmware's settings area unchanged.
 
 - Grid size: 4 × 4, or finer?
 - Which modules are in the default build?
-- Over-the-air updates: from where, and signed by whom?
+- Updates: see the open decisions in [updates.md](updates.md).

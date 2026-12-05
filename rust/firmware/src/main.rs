@@ -19,6 +19,7 @@ mod net;
 mod panel;
 mod pkgstore;
 mod store;
+mod update;
 mod web;
 
 use std::sync::{Arc, Mutex};
@@ -33,12 +34,13 @@ use esp_idf_svc::hal::units::FromValueType;
 use log::info;
 
 use opentabula_core::canvas::{Align, Black, Canvas, White, FRAME_BYTES};
+use opentabula_core::firmware::{self, Trial};
 use opentabula_core::font::find_font;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::pages::{draw_access_point, draw_settings, AccessPointInfo, SettingsInfo};
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::servermode;
-use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, PackageChange};
+use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange};
 use opentabula_core::json::{from_json, to_json};
 use opentabula_core::slots::Value;
 use opentabula_core::text::wrap;
@@ -155,6 +157,13 @@ pub struct Shared {
     pub pending_approved: bool,
     /// A page app or a push changed a data set: the main loop redraws.
     pub redraw: bool,
+    /// An uploaded image waits for the owner; no other may be written over it meanwhile.
+    pub firmware_waiting: bool,
+    /// The running firmware's version and app slot, whether it is still on trial, and what the
+    /// last update came to.
+    pub firmware: (String, String),
+    pub firmware_on_trial: bool,
+    pub firmware_note: String,
     /// What page apps and pushes may still write to flash.
     pub write_budget: servermode::WriteBudget,
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
@@ -222,6 +231,10 @@ impl Shared {
         let mut status = Value::map();
         status
             .set("firmware", "rust")
+            .set("firmware_version", self.firmware.0.as_str())
+            .set("firmware_slot", self.firmware.1.as_str())
+            .set("firmware_on_trial", self.firmware_on_trial)
+            .set("firmware_note", self.firmware_note.as_str())
             .set("page", self.page)
             .set("screen_version", self.screen_version as i64)
             .set("hostname", self.hostname.as_str())
@@ -347,6 +360,8 @@ enum Question {
     },
     /// Turn on server mode: the device then answers anyone on the network.
     ServerMode,
+    /// Start the uploaded firmware.
+    Firmware(FirmwareOffer),
     /// Give a saved secret to a source that is not what it was entered for.
     Relink { source: String, key: String, from: String, to: String },
 }
@@ -449,6 +464,8 @@ struct Device {
     kept_age: Option<(Instant, Duration)>,
     drawn_stale: bool,
     drawn_once: bool,
+    /// A frame has reached the panel since the start: part of new firmware's trial.
+    panel_ok: bool,
     show_settings: bool,
     ap: Option<AccessPoint>,
     next_update: Instant,
@@ -702,7 +719,10 @@ impl Device {
         }
         let started = Instant::now();
         match self.panel.show(&self.frame) {
-            Ok(Some(ms)) => info!("panel: refreshed, busy {ms} ms, {} ms in all", started.elapsed().as_millis()),
+            Ok(Some(ms)) => {
+                self.panel_ok = true;
+                info!("panel: refreshed, busy {ms} ms, {} ms in all", started.elapsed().as_millis())
+            }
             Ok(None) => info!("panel: no completion signal"),
             Err(e) => info!("panel: {e}"),
         }
@@ -1001,6 +1021,11 @@ impl Device {
     }
 
     fn ask(&mut self, question: Question) {
+        let firmware = matches!(question, Question::Firmware(_));
+        self.shared().firmware_waiting = firmware;
+        if firmware {
+            self.shared().firmware_note = "Waiting for you to hold the top button.".into();
+        }
         self.approval = Some(Approval { question, since: Instant::now() });
         self.show();
     }
@@ -1155,6 +1180,7 @@ impl Device {
                 self.commit_package(library, *package, &bytes, update)
             }
             Question::Relink { source, key, .. } => self.relink_secret(&source, &key),
+            Question::Firmware(offer) => self.install(&offer),
             Question::ServerMode => {
                 // The power may have changed while the question waited.
                 let (on, mains) = {
@@ -1178,6 +1204,12 @@ impl Device {
         match approval.question {
             Question::Hosts { .. } => println!("scene: not allowed ({why}), unchanged"),
             Question::Relink { source, key, .. } => println!("secret: {source} {key} not reconnected ({why})"),
+            Question::Firmware(_) => {
+                println!("update: not installed ({why})");
+                let mut s = self.shared();
+                s.firmware_waiting = false;
+                s.firmware_note = format!("Not installed: {why}");
+            }
             Question::ServerMode => {
                 println!("server mode: not turned on ({why})");
                 self.shared().server_note = format!("Server mode not turned on: {why}");
@@ -1187,6 +1219,61 @@ impl Device {
             }
         }
         self.show();
+    }
+
+    /// The owner held the button: switches to the uploaded image and restarts into it.
+    fn install(&mut self, offer: &FirmwareOffer) {
+        self.read_battery();
+        let (mains, volts) = {
+            let s = self.shared();
+            (s.on_mains, s.battery)
+        };
+        let switched = firmware::may_install(mains, volts.map(|v| battery::percent(v) as u8))
+            .map_err(str::to_string)
+            .and_then(|()| update::switch_to(offer));
+        if let Err(why) = switched {
+            println!("update: not installed: {why}");
+            let mut s = self.shared();
+            s.firmware_waiting = false;
+            s.firmware_note = format!("Not installed: {why}");
+            drop(s);
+            if !self.show_settings {
+                self.show();
+            }
+            return;
+        }
+        println!("update: restarting into {}", offer.version);
+        let mut canvas = Canvas::new(&mut self.frame);
+        canvas.clear(White);
+        canvas.text(find_font("bold32").unwrap(), 32, 24, "Restarting into the new firmware", Black, Align::Left, 736);
+        let note = "If it does not start properly, press reset: the device goes back to the previous one.";
+        canvas.text(find_font("sans18").unwrap(), 32, 90, note, Black, Align::Left, 736);
+        if let Err(e) = self.panel.show(&self.frame) {
+            info!("panel: {e}");
+        }
+        update::restart();
+    }
+
+    /// While new firmware is on trial: keeps it once it has proved itself, or goes back.
+    fn judge_trial(&mut self, web_ok: bool, uptime: u64) {
+        match firmware::trial(self.panel_ok, web_ok, uptime) {
+            Trial::Wait => {}
+            Trial::Keep => match update::keep() {
+                Ok(()) => {
+                    println!("update: the new firmware passed its trial and is kept");
+                    let mut s = self.shared();
+                    s.firmware_on_trial = false;
+                    s.firmware_note = "The last update was installed.".into();
+                }
+                Err(e) => info!("update: cannot keep this firmware: {e}"),
+            },
+            Trial::GoBack => {
+                println!("update: the new firmware failed its trial, going back");
+                let why = update::go_back();
+                info!("update: cannot go back: {why}");
+                self.shared().firmware_on_trial = false;
+            }
+        }
     }
 
     fn draw_approval_page(&mut self) {
@@ -1238,6 +1325,29 @@ impl Device {
                         y += 28;
                     }
                     y += 20;
+                }
+            }
+            Question::Firmware(offer) => {
+                canvas.text(font("bold32"), 32, 24, "Install new firmware?", Black, Align::Left, 736);
+                canvas.fill_rect(32, 70, 736, 2, Black);
+                canvas.text(font("bold24"), 32, 90, &format!("Version {}", offer.version), Black, Align::Left, 736);
+                let digest = &offer.sha256[..offer.sha256.len().min(16)];
+                let facts = [format!("{} bytes", offer.size), format!("sha256 {digest}...")];
+                let mut y = 128;
+                for line in facts {
+                    canvas.text(font("sans18"), 32, y, &line, Black, Align::Left, 736);
+                    y += 28;
+                }
+                canvas.text(font("bold24"), 32, 232, "It is not signed.", Black, Align::Left, 736);
+                let lines = [
+                    "Nothing shows who made it: allow it only if you sent it yourself.",
+                    "It can do anything with this device and what is saved on it.",
+                    "If it does not start properly, the device goes back to this firmware.",
+                ];
+                let mut y = 270;
+                for line in lines {
+                    canvas.text(font("sans18"), 32, y, line, Black, Align::Left, 736);
+                    y += 30;
                 }
             }
             Question::ServerMode => {
@@ -1303,7 +1413,7 @@ impl Device {
                 problem = Some("waiting for approval".into());
             } else {
                 match pkgstore::read(&record.id) {
-                    None => problem = Some("its file is missing: add it again".into()),
+                    None => problem = Some("its file is missing: load it again, or update it".into()),
                     Some(bytes) => match self.library.open(&record.id, &bytes) {
                         Ok(package) => list.push(package),
                         Err(e) => problem = Some(e),
@@ -1933,6 +2043,7 @@ impl Device {
             Change::Package(change) => self.change_package(change),
             Change::ServerMode(false) => self.set_server_mode(false),
             Change::ServerMode(true) => self.ask_server_mode(),
+            Change::Firmware(offer) => self.ask(Question::Firmware(offer)),
         }
         if approved && self.approval.as_ref().map(|a| a.since).is_some_and(|since| Some(since) != waiting_before) {
             println!("approved with the admin password");
@@ -2126,6 +2237,11 @@ impl Device {
                     self.make_key(&id);
                 }
             }
+            "firmware" => {
+                let s = self.shared();
+                let trial = if s.firmware_on_trial { ", on trial" } else { "" };
+                println!("firmware: {} in {}{trial}. {}", s.firmware.0, s.firmware.1, s.firmware_note);
+            }
             "secrets" => self.list_secrets(),
             "secret" => {
                 let source = console::take_word(&mut rest, separator).to_string();
@@ -2182,7 +2298,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware, fetch, redraw, settings, \
                  ap, forget"
             ),
         }
@@ -2284,6 +2400,16 @@ fn main() {
         server_note: String::new(),
         push_keys: apps::load_keys(),
         pending_approved: false,
+        firmware_waiting: false,
+        firmware: update::running(),
+        firmware_on_trial: update::on_trial(),
+        firmware_note: if update::on_trial() {
+            "New firmware, on trial.".into()
+        } else if update::last_update_failed() {
+            "The last update did not start properly: this is the firmware from before it.".into()
+        } else {
+            String::new()
+        },
         source_secrets: keep::load_secrets().and_then(|text| from_json(&text)).filter(|v| matches!(v, Value::Map(_))).unwrap_or_else(Value::map),
         redraw: false,
         write_budget: Default::default(),
@@ -2318,6 +2444,7 @@ fn main() {
         calendar_fetched_at: None,
         drawn_stale: false,
         drawn_once: false,
+        panel_ok: false,
         show_settings: false,
         ap: None,
         next_update: Instant::now(),
@@ -2343,6 +2470,10 @@ fn main() {
         device.save_secret_store(bound);
     }
     device.plan_sources();
+    if update::on_trial() {
+        println!("update: new firmware, on trial");
+        update::guard_trial();
+    }
 
     let mut last_refresh = Instant::now() - REFRESH_AT_MOST;
     let mut presses = [Press::default(); 3];
@@ -2352,6 +2483,9 @@ fn main() {
             device.run_command(&line);
         }
         device.apply_pending();
+        if device.shared().firmware_on_trial {
+            device.judge_trial(_server.is_some(), start.elapsed().as_secs());
+        }
         // A page app or a push changed a data set.
         if std::mem::take(&mut device.shared().redraw) {
             device.show_main_if_due(true);

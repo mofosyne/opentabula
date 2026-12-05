@@ -24,6 +24,9 @@ A self-contained, open-standards e-paper firmware for the Seeed TRMNL 7.5" (OG) 
 - **The host owns the device.** Waking, buttons, approvals, privacy and the settings pages belong to the firmware; scripts only fetch, publish and draw what they are granted.
 - **Open standards over platforms.** iCal, RSS/Atom, JSON, OpenDisplay; not TRMNL.
 - **Build only what a real layout needs.**
+- **The firmware must be recoverable (2026-12-05).** Its integrity comes before that of anything it can fetch again: a package that is damaged is detected and reloaded, while new firmware is written beside the old, kept only after it proves itself, and USB flashing always remains ([updates.md](updates.md)).
+- **The owner's device (2026-12-05).** Signing is to show where an update came from, not to stop the owner installing their own build, with a button held.
+- **Use what the platform and standards already provide (2026-12-05)** (ESP-IDF's update slots and image format, plain ROMFS) before inventing our own.
 
 ### Who it's for (proposed 2026-12-01)
 

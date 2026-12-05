@@ -8,6 +8,7 @@ pub mod address;
 pub mod canvas;
 pub mod dates;
 pub mod encoding;
+pub mod firmware;
 pub mod font;
 mod fonts_data;
 pub mod ical;

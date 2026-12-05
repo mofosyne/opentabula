@@ -26,6 +26,7 @@ pub enum Endpoint {
     Name,
     Export,
     Import,
+    Firmware,
 }
 
 pub struct Route {
@@ -36,7 +37,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 23] = [
+pub const ROUTES: [Route; 24] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -183,6 +184,13 @@ pub const ROUTES: [Route; 23] = [
         path: "/settings/import",
         content_type: "text/plain; charset=utf-8",
         doc: "Body: a file from `/export.json` (JSON). Replaces the data of the matching sources: the same id and kind, else the only source of that kind. All or nothing.",
+    },
+    Route {
+        endpoint: Endpoint::Firmware,
+        post: true,
+        path: "/settings/firmware",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Body: a firmware app image (`firmware.bin`), as it is, with `Content-Length`. It is written to the unused app slot and checked; it starts only after the owner holds the top button on the device (`X-Approve` does not do for an unsigned image). New firmware that does not start properly gives way to the previous one at the next restart. Needs mains power or enough battery.",
     },
     Route {
         endpoint: Endpoint::Package,

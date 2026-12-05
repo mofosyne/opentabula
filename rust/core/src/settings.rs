@@ -206,6 +206,20 @@ pub enum Change {
     Package(PackageChange),
     /// Server mode off (at once) or on (after the top button is held, on mains power).
     ServerMode(bool),
+    /// New firmware, written to the unused slot and checked. The host makes this itself after
+    /// an upload; [`accept_change`] never does. Starting it is asked on the device.
+    Firmware(FirmwareOffer),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FirmwareOffer {
+    /// As the image describes itself.
+    pub version: String,
+    pub size: usize,
+    /// Of the file received, in hex.
+    pub sha256: String,
+    /// Where it is in flash.
+    pub slot: u32,
 }
 
 #[derive(Debug, PartialEq)]

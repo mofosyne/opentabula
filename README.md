@@ -67,6 +67,13 @@ until the page is reopened. The web page is plain HTTP, so **a Wi-Fi password
 sent from it is readable by others on the current network**; use
 `tools/set_wifi.py` over USB if that matters.
 
+## Firmware updates
+
+With the Rust firmware, the settings page takes a new app image (`firmware.bin`). It is not
+signed yet, so it is installed only when you hold the top button on the device, and if it does
+not start properly the device goes back to the one before. A board flashed before 2026-12-05
+needs one more USB flash first ([docs/updates.md](docs/updates.md)). USB flashing always works.
+
 ## Access point
 
 For setup without USB, or away from a known network. The panel shows two QR

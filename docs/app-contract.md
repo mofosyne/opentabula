@@ -102,8 +102,8 @@ page app request ───┘    (in flash)   (draw runs; write nothing)
 
 ## Packages
 
-A package is a ZIP file, stored uncompressed, holding `manifest.json`, its Lua
-files and any static files. A package with a source and a widget:
+A package is a ZIP file, stored uncompressed, or a plain ROMFS image ([romfs.md](romfs.md)),
+holding `manifest.json`, its Lua files and any static files. A package with a source and a widget:
 
 ```json
 {
@@ -1061,8 +1061,7 @@ in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5)
 
 - Grid size: 4 × 4, or finer?
 - Which modules are in the default build?
-- Should packages be signed as well as hashed?
-- Over-the-air firmware updates: from where, and signed by whom?
+- Signing packages and firmware, and over-the-air updates: [updates.md](updates.md).
 - Which sensor chip, if any, does the `room` connector support first?
 - Should a push be able to wake a mains-powered device's screen at once, or wait
   for the next draw?

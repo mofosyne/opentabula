@@ -46,7 +46,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
             // The manifest first, the rest by name: the same folder always makes the same bytes.
             files.sort_by_key(|(n, _)| (n != "manifest.json", n.clone()));
             let list: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-            let bytes = if romfs { romfs::write(&list, true)? } else { zip::write(&list)? };
+            let bytes = if romfs { romfs::write(&list)? } else { zip::write(&list)? };
             // Refuse to write a package the device would refuse.
             let parsed = package::parse(&bytes)?;
             std::fs::write(&out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -131,11 +131,13 @@ mod tests {
         };
         assert_eq!(sorted(&pz), sorted(&pr), "the same files");
         assert_ne!(pz.hash, pr.hash, "the hash is of the image, so the two differ");
-        // A damaged image is refused, and the default name is .romfs.
-        let mut bad = r.clone();
-        let last = bad.len() - 5;
-        bad[last] ^= 1;
-        std::fs::write(&rom_file, bad).unwrap();
+        // A cut-off image is refused. A changed byte inside a file is not something ROMFS can
+        // tell: it shows only as another package hash.
+        let mut changed = r.clone();
+        let at = changed.windows(8).position(|w| w == b"function").unwrap() - 2;
+        changed[at] ^= 1;
+        assert_ne!(package::parse(&changed).unwrap().hash, pr.hash);
+        std::fs::write(&rom_file, &r[..r.len() - 2]).unwrap();
         assert!(!run(&args(&["check", rom_file.to_str().unwrap()])).unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -18,10 +18,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
 4. **`ical.parse` and the `ics` source.** Run `layouts/sources/ics.lua` on the device with a real
    calendar address (never commit it). Compare with the built-in calendar connector. Then decide
    whether to retire the Rust calendar connector in favour of the source.
-5. **ROMFS packages.** `opentabula-emu package build --romfs` and install on the device. The format
-   is our extension (`docs/romfs-extension.md`), checked against stock MicroPython 1.29.0 on a PC
-   (2026-12-05) but never installed on the device. Then decide whether ROMFS becomes the default
-   (ZIP is now).
+5. **ROMFS packages:** tried 2026-12-05 (`docs/romfs.md`, "On the device"), from the local
+   network with a temporary build, with the file-hash record since removed. ZIP stays the default.
+   **Not tried:** a plain ROMFS package on the device, or over the normal `https://` download.
 6. **Home Assistant source.** Needs a real instance (local `http://` with a port works since
    2026-12-04, tried only against a stand-in). Check the REST
    answer matches `tests/fixtures/homeassistant/` and the token never shows.
@@ -29,6 +28,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
 
 ## Build next (needs the board)
 
+0. **Firmware updates** (`docs/updates.md`): the upload with rollback is built. **To try:** the
+   upload box in a browser, over the access point, on battery, a build that hangs. **To build:**
+   update from an address, then signing.
 1. **Sockets.** A TCP client and server for the Lua host, one module for several users:
    - **OpenDisplay LAN receiver and sender** (`docs/` has no spec copy; read
      <https://opendisplay.org/protocol/standard.html>): TCP port 2446, mDNS `_opendisplay._tcp`,

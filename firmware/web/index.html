@@ -55,6 +55,13 @@
       <p class="result" role="status"></p>
     </fieldset>
   </form>
+  <fieldset id="firmware" hidden><legend>Firmware</legend>
+    <p>Upload an app image (<code>firmware.bin</code>). It is not signed, so it is installed only when you hold the
+      top button on the device. If the new firmware does not start properly, the device goes back to this one.</p>
+    <label>Image <input type="file" id="firmware-file" accept=".bin"></label>
+    <button type="button" id="upload">Upload</button>
+    <p class="result" role="status" id="firmware-result"></p>
+  </fieldset>
   <fieldset id="secrets" hidden><legend>Secrets</legend>
     <p>Addresses and tokens a source needs. They are never shown. Entering one here works over the device's own
       access point, or with the admin password; reusing a saved one works from anywhere and is confirmed on the
@@ -91,6 +98,8 @@
     ["Last update", s => s.last_update], ["Script", s => s.script],
     ["Battery", s => s.battery_percent === null ? "unknown" : `${s.battery_percent}% (${s.battery_volts.toFixed(2)} V)`],
     ["Wi-Fi change", s => s.wifi_change ?? "-"],
+    ["Firmware", s => s.firmware_version === undefined ? s.firmware ?? "-" :
+      `${s.firmware_version} (${s.firmware_slot}${s.firmware_on_trial ? ", on trial" : ""}) ${s.firmware_note}`],
     ["Running for", s => `${Math.floor(s.uptime_s / 3600)} h ${Math.floor(s.uptime_s / 60) % 60} min`],
   ];
   let shown;
@@ -233,6 +242,21 @@
       backupResult.textContent = "No answer from the device. Try again.";
     }
   });
+  const firmwareResult = document.getElementById("firmware-result");
+  document.getElementById("upload").addEventListener("click", async () => {
+    const file = document.getElementById("firmware-file").files[0];
+    if (!file) { firmwareResult.textContent = "Pick a firmware file first."; return; }
+    firmwareResult.textContent = "Uploading, this takes a while...";
+    try {
+      const reply = await fetch("/settings/firmware", {
+        method: "POST", headers: { "X-Code": code(), "Content-Type": "application/octet-stream" }, body: file,
+        signal: AbortSignal.timeout(180000),
+      });
+      firmwareResult.textContent = await reply.text();
+    } catch (error) {
+      firmwareResult.textContent = "No answer from the device. Try again.";
+    }
+  });
   async function refresh() {
     const note = document.getElementById("note");
     try {
@@ -251,6 +275,7 @@
       // The C++ firmware, which shares this page, has no secrets.
       document.getElementById("secrets").hidden = !("password_set" in status);
       document.getElementById("backup").hidden = !("password_set" in status);
+      document.getElementById("firmware").hidden = !("firmware_version" in status);
       // Only firmware that has the setting reports name_state.
       document.getElementById("name-form").hidden = !("name_state" in status);
       document.querySelector("[name=place]").placeholder = status.place;
