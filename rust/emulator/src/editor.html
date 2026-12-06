@@ -65,6 +65,23 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 .add-source { display: flex; gap: 6px; margin-top: 8px; }
 .add-source select { flex: 1; min-width: 0; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
 #sources-box { margin-top: 18px; }
+#flow-box { margin-top: 18px; max-width: 800px; }
+#flow-box h2 { margin-bottom: 8px; }
+.flow-wrap { overflow-x: auto; }
+#flow { display: block; width: 100%; min-width: 560px; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#flow rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+#flow .data rect { fill: var(--accent-soft); stroke: var(--accent); }
+#flow .private rect { stroke-width: 3.5; }
+#flow .unused rect { stroke-dasharray: 4 3; }
+#flow text { fill: var(--fg); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
+#flow .sub { fill: var(--muted); font-size: 11.5px; }
+#flow .head { fill: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+#flow path { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+#flow path.private { stroke: var(--accent); stroke-width: 2.5; }
+#flow path.missing { stroke: var(--bad); stroke-dasharray: 5 4; }
+#flow text.bad, #flow .sub.bad { fill: var(--bad); }
+#flow-list { margin: 6px 0 0; padding-left: 20px; }
+#flow-list .bad { color: var(--bad); }
 #settings select { max-width: 100%; }
 #settings { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); max-width: 800px; }
 #settings h2 { margin: 0 0 10px; text-transform: none; font-size: 15px; letter-spacing: 0; color: var(--fg); }
@@ -123,6 +140,16 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
     <div id="stage" class="grid" tabindex="0" aria-label="Scene grid"><img id="preview" alt="Preview of the scene"></div>
     <div id="status" role="status"></div>
     <div id="settings" hidden></div>
+    <div id="flow-box" hidden>
+      <h2>Where the data comes from</h2>
+      <div class="flow-wrap">
+        <svg id="flow" role="img" aria-label="Where each widget's data comes from; the same is listed below."></svg>
+      </div>
+      <details><summary>As a list</summary><ul id="flow-list"></ul></details>
+      <p class="hint">Left to right: where the data comes from, the data the device holds, and the widgets that
+        draw it. A thick outline is private: it reaches widgets only, never a source that can use the network.
+        A dashed red line is a widget input with no data linked: pick one in the widget's settings.</p>
+    </div>
   </section>
 </main>
 <script>
@@ -185,6 +212,7 @@ function clearGhost() { stage.querySelector(".ghost")?.remove(); }
 
 function draw() {
   stage.querySelectorAll(".box").forEach(b => b.remove());
+  renderFlow();
   placed.forEach((p, i) => {
     const box = document.createElement("div");
     box.className = "box" + (i === selected ? " selected" : "");
@@ -197,6 +225,146 @@ function draw() {
     box.querySelector(".grip").addEventListener("pointerdown", e => startResize(e, i));
     stage.appendChild(box);
   });
+}
+
+// Where the device's own data comes from. A calendar address is private, so it is not named.
+const ORIGINS = {
+  weather: { label: "api.open-meteo.com", sub: "forecast, over the internet" },
+  cal: { label: "your calendar address", sub: "private, over the internet", private: true },
+  room: { label: "the room sensor", sub: "on the board" },
+  sensors: { label: "the board's own readings", sub: "battery, chip, room" },
+  page: { label: "server mode", sub: "the page app's address" },
+};
+
+// Hosts a source may reach: those its manifest lists, and the host of each address setting that is not secret.
+function hostsOf(src, meta) {
+  const hosts = [...((meta && meta.hosts) || [])];
+  let secret = false;
+  for (const setting of (meta && meta.settings) || []) {
+    if (setting.type === "secret_site") { secret = true; continue; }
+    if (setting.type !== "site") continue;
+    const value = src.settings[setting.key] ?? setting.default;
+    try { if (value) hosts.push(new URL(value).hostname); } catch {}
+  }
+  const out = [...new Set(hosts)];
+  if (secret) out.push("an address kept secret");
+  if (!out.length && meta && meta.push) out.push("pushed to the device");
+  return out.length ? out : ["no network"];
+}
+
+// The scene as a graph: origins -> data held by the device -> widgets. Each node is
+// { label, sub, private, unused }; an edge is [from, to, private, missing].
+function flowModel() {
+  const data = new Map();     // key -> node
+  const origins = new Map();
+  const edges = { toData: [], toWidget: [] };
+  const origin = (key, label, sub, priv) => {
+    if (!origins.has(key)) origins.set(key, { label, sub, private: priv });
+    return key;
+  };
+  const builtin = id => {
+    const known = ORIGINS[id] || { label: "the device", sub: `data "${id}"` };
+    const key = "b:" + id;
+    if (!data.has(key)) {
+      data.set(key, { label: id, sub: known.private ? "built in, private" : "built in", private: !!known.private });
+      edges.toData.push([origin("o:" + id, known.label, known.sub, known.private), key, !!known.private]);
+    }
+    return key;
+  };
+  const used = new Set();
+  const widgets = placed.map((p, index) => {
+    const w = info[p.name] || {};
+    const node = { label: p.name, sub: `${p.size[0]} × ${p.size[1]} cells`, needs: [], missing: [] };
+    for (const input of w.inputs || []) {
+      const target = p.inputs[input.name];
+      const src = sources.find(s => s.id === target);
+      if (src) { used.add(src.id); edges.toWidget.push(["s:" + src.id, index, !!(sourceInfo[sourceNameOf(src.script)] || {}).private]); node.needs.push(src.id); }
+      else if (target && builtinData.some(b => b.id === target)) { const key = builtin(target); edges.toWidget.push([key, index, target === "cal"]); node.needs.push(target); }
+      // No link: a widget with no links at all sees the device's own data under its own name.
+      else if (!target && !Object.keys(p.inputs).length && builtinData.some(b => b.id === input.name)) {
+        const key = builtin(input.name);
+        edges.toWidget.push([key, index, input.name === "cal"]);
+        node.needs.push(input.name);
+      } else node.missing.push(input.label || input.name);
+    }
+    for (const name of w.reads || []) { const key = builtin(name); edges.toWidget.push([key, index, name === "cal"]); node.needs.push(name); }
+    return node;
+  });
+  for (const src of sources) {
+    const meta = sourceInfo[sourceNameOf(src.script)];
+    const priv = !!(meta && meta.private);
+    data.set("s:" + src.id, { label: src.id, sub: (meta && meta.provides) || "source", private: priv, unused: !used.has(src.id) });
+    for (const host of hostsOf(src, meta)) {
+      const key = origin("h:" + host, host, host === "no network" || host.startsWith("pushed") ? "" : "over the internet");
+      edges.toData.push([key, "s:" + src.id, priv]);
+    }
+  }
+  return { origins, data, widgets, edges };
+}
+
+const SVGNS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs, text) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+const clip = (text, n) => text.length > n ? text.slice(0, n - 1) + "…" : text;
+
+function renderFlow() {
+  const box = document.getElementById("flow-box");
+  box.hidden = placed.length === 0;
+  if (!placed.length) return;
+  const m = flowModel();
+  const W = 760, NODE = 214, ROW = 46, H = 22, TOP = 26;
+  const cols = { o: 0, d: (W - NODE) / 2, w: W - NODE };
+  const rows = Math.max(m.origins.size, m.data.size, m.widgets.length, 1);
+  const svg = document.getElementById("flow");
+  svg.setAttribute("viewBox", `0 0 ${W} ${TOP + rows * ROW}`);
+  svg.replaceChildren();
+  const y = i => TOP + i * ROW;
+  // Data in the order the widgets first use it, origins in the order the data does.
+  const dataKeys = [...m.data.keys()];
+  const firstUse = key => { const e = m.edges.toWidget.find(x => x[0] === key); return e ? e[1] : 1e6; };
+  dataKeys.sort((a, b) => firstUse(a) - firstUse(b));
+  const originKeys = [...m.origins.keys()];
+  const firstData = key => { const e = m.edges.toData.filter(x => x[0] === key).map(x => dataKeys.indexOf(x[1])); return Math.min(...e, 1e6); };
+  originKeys.sort((a, b) => firstData(a) - firstData(b));
+  const at = { o: new Map(originKeys.map((k, i) => [k, y(i)])), d: new Map(dataKeys.map((k, i) => [k, y(i)])) };
+  const curve = (x1, y1, x2, y2, cls) => svg.append(svgEl("path", { d: `M${x1} ${y1 + H / 2} C${(x1 + x2) / 2} ${y1 + H / 2} ${(x1 + x2) / 2} ${y2 + H / 2} ${x2} ${y2 + H / 2}`, class: cls }));
+  for (const [from, to, priv] of m.edges.toData) curve(cols.o + NODE, at.o.get(from), cols.d, at.d.get(to), priv ? "private" : "");
+  for (const [from, to, priv] of m.edges.toWidget) curve(cols.d + NODE, at.d.get(from), cols.w, y(to), priv ? "private" : "");
+  // A widget input with nothing linked: a short dashed stub, and the widget says so.
+  m.widgets.forEach((w, i) => {
+    if (w.missing.length) svg.append(svgEl("path", { d: `M${cols.w - 40} ${y(i) + H / 2} L${cols.w} ${y(i) + H / 2}`, class: "missing" }));
+  });
+  const node = (x, yy, label, sub, cls, title, bad) => {
+    const g = svgEl("g", { class: cls });
+    g.append(svgEl("title", {}, title || label));
+    g.append(svgEl("rect", { x, y: yy - 4, width: NODE, height: H + 8, rx: 6 }));
+    g.append(svgEl("text", { x: x + 9, y: yy + 9 }, clip(label, 27)));
+    if (sub) g.append(svgEl("text", { x: x + 9, y: yy + 22, class: bad ? "sub bad" : "sub" }, clip(sub, 34)));
+    svg.append(g);
+  };
+  for (const [col, name] of [["o", "Comes from"], ["d", "Held by the device"], ["w", "Drawn by"]]) {
+    svg.append(svgEl("text", { x: cols[col], y: 14, class: "head" }, name));
+  }
+  originKeys.forEach(k => { const o = m.origins.get(k); node(cols.o, at.o.get(k), o.label, o.sub, o.private ? "private" : "", o.label); });
+  dataKeys.forEach(k => { const d = m.data.get(k); node(cols.d, at.d.get(k), d.label, d.unused ? "no widget uses it" : d.sub, "data" + (d.private ? " private" : "") + (d.unused ? " unused" : "")); });
+  m.widgets.forEach((w, i) =>
+    node(cols.w, y(i), w.label, w.missing.length ? `no data for ${w.missing.join(", ")}` : w.sub, "", w.label, w.missing.length > 0));
+  const list = document.getElementById("flow-list");
+  list.replaceChildren(...m.widgets.map(w => {
+    const li = document.createElement("li");
+    li.textContent = `${w.label}: ` + (w.needs.length ? "draws " + w.needs.join(", ") : w.missing.length ? "" : "needs no data");
+    if (w.missing.length) {
+      const bad = document.createElement("span");
+      bad.className = "bad";
+      bad.textContent = (w.needs.length ? "; " : "") + "no data linked for " + w.missing.join(", ");
+      li.append(bad);
+    }
+    return li;
+  }));
 }
 
 const sourceNameOf = s => s.startsWith("package:") ? "pkg:" + s.slice(8).replace(/\/source$/, "")

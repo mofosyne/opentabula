@@ -72,3 +72,12 @@ img.screen { width: 100%; max-width: 800px; border: 1px solid var(--line); borde
 
 .wip { background: var(--warn-bg); border-bottom: 1px solid var(--line); padding: 8px 20px; text-align: center; font-size: .95rem; }
 .wip a { color: var(--accent); }
+.jump { line-height: 2; }
+.jump a { margin-right: 10px; white-space: nowrap; }
+.widget { margin-top: 30px; padding-top: 6px; border-top: 1px solid var(--line); }
+.widget h2 { margin-top: 10px; }
+.widget p { margin: 4px 0; }
+.pictures { display: flex; flex-wrap: wrap; gap: 14px; margin: 14px 0 6px; align-items: flex-start; }
+.pictures figure { margin: 0; max-width: 100%; }
+.pictures img.screen { width: auto; max-width: 100%; height: auto; }
+.pictures figcaption { color: var(--muted); font-size: 0.9rem; }

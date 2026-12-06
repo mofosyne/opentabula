@@ -245,6 +245,10 @@ all four previewed and applied (News fetched the sample feed), and a made-up cal
 the screen private and was removed. The page itself has not been used against the board.
 A screen for thin-client use waits for the image receiver.
 
+**Widget gallery, 2026-12-06:** the website's Widgets page shows every built-in widget at a few sizes,
+drawn by the emulator when the site is built (`layouts/gallery.json`). Not built: a gallery of other
+people's packages, or pictures inside the device's own scene editor.
+
 **Battery estimates (proposed 2026-12-05), in this order:** deep sleep (built,
 [sleep.md](sleep.md); not yet tried on the battery alone); a log of readings to estimate from
 (built, [sensors.md](sensors.md), tried on USB power only); measure the sleep

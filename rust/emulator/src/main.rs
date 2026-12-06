@@ -10,6 +10,7 @@
 //!                                    run the scene's sources on a fake clock, as the device would
 //!   opentabula-emu edit SCENE.json [--port 8080] [options]   scene editor in the browser
 //!   opentabula-emu package build DIR [-o FILE.zip]   make a package; package check FILE.zip reads one
+//!   opentabula-emu gallery layouts/gallery.json -o DIR   a picture of each widget at a few sizes
 //!   opentabula-emu api               the API reference, as in docs/api.md
 //!
 //! Options:
@@ -44,6 +45,7 @@ mod apps;
 mod code;
 mod editor;
 mod fetch;
+mod gallery;
 mod package;
 mod simulate;
 
@@ -735,6 +737,7 @@ fn main() -> ExitCode {
         "edit" => editor::edit(&options),
         "fetch" => fetch::fetch(&options),
         "simulate" => simulate::simulate(&options),
+        "gallery" => gallery::gallery(&options),
         _ => return usage(),
     };
     match result {

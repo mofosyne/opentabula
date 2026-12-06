@@ -63,7 +63,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
 
 /// The widgets a scene may use: `*.lua` in `../widgets` next to the scene's
 /// folder, by name, each with its source.
-fn widgets(scene: &Path) -> Vec<(String, String)> {
+pub(crate) fn widgets(scene: &Path) -> Vec<(String, String)> {
     let dir = widgets_dir(scene);
     let mut found: Vec<(String, String)> = std::fs::read_dir(&dir)
         .into_iter()

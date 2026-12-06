@@ -336,8 +336,28 @@ pub fn new_hosts(sources: &[SourceSpec], approved: &[String], manifests: Manifes
     out
 }
 
+/// The data a script asks for by name: every `slot("NAME")` (or single quotes) with the name
+/// written out, once each, in the order first met. A name built at run time is not found.
+pub fn reads(source: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut rest = source;
+    while let Some(at) = rest.find("slot(") {
+        rest = &rest[at + 5..];
+        let call = rest.trim_start();
+        let Some(quote) = call.chars().next().filter(|c| *c == '"' || *c == '\'') else { continue };
+        let name: String = call[1..].chars().take_while(|c| *c != quote).collect();
+        let closed = call[1 + name.len()..].starts_with(quote);
+        let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if closed && plain && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found
+}
+
 /// What the editor shows about a widget: its name, what it does, the smallest
-/// size and the controls for its settings. A manifest that does not read is
+/// size, the data it reads straight from the device (`reads`; what it draws from a linked source
+/// is in `inputs`) and the controls for its settings. A manifest that does not read is
 /// reported in `problem` and the widget has no settings.
 pub fn widget_info(name: &str, source: &str, manifest: Option<&str>) -> Value {
     let mut item = Value::map();
@@ -350,9 +370,12 @@ pub fn widget_info(name: &str, source: &str, manifest: Option<&str>) -> Value {
         }
         None => Manifest::default(),
     };
+    let direct: Vec<Value> =
+        reads(source).into_iter().filter(|name| !parsed.inputs.iter().any(|i| &i.name == name)).map(Value::from).collect();
     item.set("min_size", vec![Value::from(parsed.min_size.0 as i64), Value::from(parsed.min_size.1 as i64)])
         .set("settings", parsed.describe())
-        .set("inputs", parsed.describe_inputs());
+        .set("inputs", parsed.describe_inputs())
+        .set("reads", direct);
     item
 }
 
@@ -369,7 +392,12 @@ pub fn source_info(name: &str, source: &str, manifest: Option<&str>) -> Value {
         }
         None => Manifest::default(),
     };
-    item.set("provides", parsed.provides.clone()).set("settings", parsed.describe());
+    let hosts: Vec<Value> = parsed.hosts.iter().map(|h| Value::from(h.as_str())).collect();
+    item.set("provides", parsed.provides.clone())
+        .set("settings", parsed.describe())
+        .set("hosts", hosts)
+        .set("private", parsed.private)
+        .set("push", parsed.push);
     item
 }
 
@@ -749,6 +777,21 @@ mod tests {
         assert_eq!(none.get("min_size").unwrap().items(), [Value::Int(1), Value::Int(1)]);
         let bad = widget_info("x", "", Some("{ nope"));
         assert!(bad.get("problem").is_some() && bad.get("settings").unwrap().items().is_empty());
+    }
+
+    #[test]
+    fn finds_the_data_a_script_reads() {
+        let lua = "local a = slot(\"weather\")\nlocal b = slot( 'cal' ) or slot(\"weather\")\nlocal c = slot(name)\n\
+                   local d = slot(\"two words\") + slot(\"\") + slot(\"open\n-- slot(\"late\")";
+        assert_eq!(reads(lua), ["weather", "cal", "late"]);
+        assert!(reads("").is_empty() && reads("slot(").is_empty() && reads("slot(\"x").is_empty());
+        // What a widget draws from a linked input is not a read of the device's own data.
+        let manifest = r#"{ "inputs": [{ "name": "news", "label": "Feed", "accepts": "feed-items/1" }] }"#;
+        let info = widget_info("headlines", "local n = slot(\"news\")\nlocal w = slot(\"weather\")", Some(manifest));
+        assert_eq!(info.get("reads").unwrap().items(), [Value::from("weather")]);
+        let source = source_info("feed", "", Some(r#"{ "provides": "feed-items/1", "hosts": ["a.example.com"], "private": true }"#));
+        assert_eq!(source.get("hosts").unwrap().items(), [Value::from("a.example.com")]);
+        assert_eq!(source.get("private"), Some(&Value::Bool(true)));
     }
 
     #[test]

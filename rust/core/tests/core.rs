@@ -5,7 +5,7 @@ use opentabula_core::canvas::{self, Align, Black, Canvas, White, FRAME_BYTES};
 use opentabula_core::font::{find_font, FONTS};
 use opentabula_core::json::to_json;
 use opentabula_core::pages::*;
-use opentabula_core::png::encode_png;
+use opentabula_core::png::{encode_png, encode_region};
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::settings::*;
 use opentabula_core::slots::Value;
@@ -109,6 +109,11 @@ fn json_and_png() {
     assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert!(png.len() > FRAME_BYTES && png.len() < FRAME_BYTES + 1024);
     assert_eq!(&png[png.len() - 8..png.len() - 4], b"IEND");
+    // A box of the screen is the same picture, smaller: 200 x 120 here, header and rows.
+    let part = encode_region(&vec![0xFF; FRAME_BYTES], 8, 16, 200, 120);
+    assert_eq!(&part[16..24], [0, 0, 0, 200, 0, 0, 0, 120]);
+    assert_eq!(part.len(), png.len() - 480 * 101 + 120 * 26);
+    assert_eq!(encode_region(&vec![0xFF; FRAME_BYTES], 0, 0, 800, 480), png);
 }
 
 #[test]

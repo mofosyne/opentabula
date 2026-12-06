@@ -385,6 +385,11 @@ widgets needs no press, unless a setting adds a new site.
   draw.
 - **Arranging:** on the web page, by dragging widgets onto the grid, resizing by
   cell, and clicking one for its settings, with a live preview.
+- **The data graph:** under the grid, the editor draws where each widget's data comes from: origins
+  (hosts, the weather service, the calendar address) to the data the device holds to the widgets,
+  private data outlined thick, a widget input with no link in red, a list of the same below. Drawn
+  in the page from `/widgets.json` and the scene; not tried on the board, only in a browser against
+  the emulator.
 - The top and bottom buttons move between scenes. Only sources that a widget on
   a scene in the order reads are fetched.
 

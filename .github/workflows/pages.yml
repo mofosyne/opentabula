@@ -75,6 +75,7 @@ jobs:
           cp -r site/* _site/
           cp tests/screen.png _site/
           cp -r docs/screens _site/screens
+          rust/emulator/target/release/opentabula-emu gallery layouts/gallery.json -o _site/widgets
           cp -r package/dist/web/* _site/esp-web-tools/
           cp package/LICENSE _site/esp-web-tools/ 2>/dev/null || true
           image=rust/firmware/target/image

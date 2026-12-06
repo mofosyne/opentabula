@@ -54,6 +54,8 @@ $E simulate layouts/preview/office.json --hours 12 --down 3-8 --http https://inv
                                                    # the sources on a fake clock, with an outage
 $E package build layouts/packages/hello -o /tmp/hello.zip   # a package: stored ZIP, named by its SHA-256
 $E package check /tmp/hello.zip                    # what approving it would allow; refused if unsafe
+$E gallery layouts/gallery.json -o /tmp/gallery     # a picture of each widget at a few sizes: the website's
+                                                   # widget page (layouts/gallery.json lists them)
 $E api > docs/api.md                               # regenerate the API reference
 ```
 

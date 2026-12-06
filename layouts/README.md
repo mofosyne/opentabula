@@ -286,3 +286,20 @@ editor at `http://DEVICE/editor` (saving needs the code on the settings page) or
 (a source against typed answers), download the ZIP.
 "Install" writes the files to `packages/ID/`. See
 [docs/app-contract.md](../docs/app-contract.md), "Writing a package on the device".
+
+## The data graph
+
+The scene editor draws, under the grid, where each widget's data comes from: the places data
+comes from (hosts a source may contact, the weather service, your calendar address), the data the
+device holds, and the widgets that draw it. A widget input with nothing linked shows in red. The
+widget's own reads (`slot("weather")`) are found by reading its Lua, not declared. Private data (the
+calendar, a private source) has a thick outline.
+
+## The widget gallery
+
+`gallery.json` lists each built-in widget with the box sizes to show, the data it needs and, for a
+widget that takes a source, that source with made-up settings. `opentabula-emu gallery
+layouts/gallery.json -o DIR` draws a picture of each at each size (from
+`tests/fixtures/data` and `tests/fixtures/gallery-slots.json`, all made up) and writes `index.json`.
+The website's Widgets page is these, drawn when the site is built; nothing is kept in the repository.
+A test fails if a widget is missing from the list or draws an error or nothing.

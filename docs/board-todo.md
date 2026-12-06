@@ -61,6 +61,11 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     point, watch it fetch; install a changed draft with one more host and check "(new)" and the
     kept-secret line; a copy of `feed`; the `/code` page in a browser against the board.
 
+14. **Data graph in the scene editor** (2026-12-06): viewed on the board in a desktop browser with the
+    scene on it (calendar and weather to five widgets). The cases with a source, a source's hosts, an
+    unlinked input and an unused source were tried against the emulator only. **To try:** on a phone,
+    and with a source added and linked on the board.
+
 ## Build next (needs the board)
 
 0. **Firmware updates** (`docs/updates.md`): upload, rollback and updating from the website
