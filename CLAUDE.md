@@ -86,6 +86,8 @@ Always render and look at the PNG after changing a layout or widget.
   `rust/script` and `rust/firmware`.
 - Lua errors jump with `longjmp`: Lua-facing code stays in C (`rust/script/csrc`);
   Rust callbacks there must never raise or call Lua.
+- Licence: GPL-3.0-or-later. New dependencies and copied code must be compatible with it
+  (note them in `docs/licenses.md`); no code with a licence that forbids this.
 - Downloads (crates, libraries, tools) need the owner's approval first.
 - Commit or push only when asked; work on a branch, not `main`.
 - Writing: plain, short sentences; claims sourced; say what is unverified.

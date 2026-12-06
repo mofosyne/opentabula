@@ -141,6 +141,13 @@ the Rust host: `opentabula-emu api > docs/api.md`.
 Design notes: [docs/CONTEXT.md](docs/CONTEXT.md). Third-party material:
 [docs/licenses.md](docs/licenses.md).
 
+## Licence
+
+OpenTabula is free software under the GNU General Public License, version 3 or
+(at your option) any later version: see [LICENSE](LICENSE). Third-party material
+keeps its own licences: [docs/licenses.md](docs/licenses.md). To help, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Known gaps
 
 - Deep sleep is new and not yet proven; battery life is unmeasured.

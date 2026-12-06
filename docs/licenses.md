@@ -1,3 +1,12 @@
+# Licences
+
+## OpenTabula itself
+GNU General Public License, version 3 or (at your option) any later version
+(SPDX: `GPL-3.0-or-later`). See [LICENSE](../LICENSE). Contributions are accepted
+under the same licence. The third-party material below keeps its own licences; all
+of it is compatible with the GPL (MIT, Apache-2.0, CC BY 4.0 data, permissive fonts).
+Source files do not yet carry per-file headers.
+
 # Third-party material
 
 ## Lua 5.4.8
