@@ -16,37 +16,79 @@
   button { font: inherit; padding: 4px 16px; }
   .result { font-weight: bold; }
   [hidden] { display: none !important; }
-  .choice { display: flex; gap: 12px; align-items: center; }
-  .choice input { display: inline-block; width: auto; flex: none; }
-  .choice span { flex: 1; }
-  .map { display: grid; grid-template: repeat(4, 1fr) / repeat(4, 1fr); gap: 1px; flex: none;
-    width: 80px; height: 48px; border: 1px solid #888; padding: 1px; }
-  .map i { background: #888; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .choice { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px; border: 2px solid #8886; border-radius: 6px; cursor: pointer; }
+  .choice:has(input:checked) { border-color: Highlight; }
+  .choice input { display: inline-block; width: auto; margin: 0 6px 0 0; }
+  .map { display: grid; grid-template: repeat(4, 1fr) / repeat(4, 1fr); gap: 2px; aspect-ratio: 800 / 480; border: 1px solid #888; padding: 2px; }
+  .map i { display: grid; place-items: center; overflow: hidden; background: #8883; border: 1px solid #888; font-style: normal; font-size: 12px; line-height: 1.2; }
+  #now .map { max-width: 360px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .actions a { color: inherit; text-decoration: none; padding: 6px 16px; border: 1px solid #888; border-radius: 6px; }
+  .actions a:hover { background: #8882; }
   #sample { margin: 8px 0; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; border-bottom: 1px solid #8886; }
+  .bar h1 { font-size: 20px; margin: 0 auto 0 0; }
+  .bar nav { display: flex; flex-wrap: wrap; gap: 2px; }
+  .bar nav a { color: inherit; text-decoration: none; padding: 10px 10px 7px; border-bottom: 3px solid transparent; }
+  .bar nav a:hover { background: #8882; }
+  .bar nav a[aria-current] { border-bottom-color: currentColor; font-weight: bold; }
+  @media (max-width: 440px) { .bar nav { gap: 0; } .bar nav a { padding-left: 5px; padding-right: 5px; } }
 </style>
-<h1>OpenTabula</h1>
+<header class="bar">
+  <h1>OpenTabula</h1>
+  <nav aria-label="Sections">
+    <a href="#tab=home" data-link="home">Home</a>
+    <a href="#tab=scenes" data-link="scenes">Scenes</a>
+    <a href="#tab=sensors" data-link="sensors">Sensors</a>
+    <a href="/code" data-rust>Code</a>
+    <a href="#tab=settings" data-link="settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a>
+  </nav>
+</header>
+<noscript><p>This page needs JavaScript. The picture on the panel is at <a href="/screen.png">screen.png</a>.</p></noscript>
+<div id="access" hidden>
+  <p id="closed">To change anything here, press the middle button on the device.</p>
+  <label id="code-box" hidden><span id="code-label">Code shown on the device</span>
+    <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"></label>
+</div>
+<section data-tab="home" aria-label="Home">
 <h2>On the screen now</h2>
 <img id="screen" alt="The image currently on the e-paper panel">
 <p id="note" role="status">Loading...</p>
-<h2>Settings</h2>
-<p id="closed">To change settings, press the middle button on the device.</p>
-<div id="settings" hidden>
-  <label><span id="code-label">Code shown on the device</span>
-    <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"></label>
-  <fieldset id="screens" hidden><legend>Screen</legend>
-    <p>Ready-made screens. If you are unsure, pick Weather. To place widgets yourself, use the
-      <a href="/editor">editor</a>; to write your own widget, the
-      <a href="/code">package editor</a>.</p>
-    <div id="screen-list"></div>
+<div id="others" hidden>
+  <h2>Other OpenTabula devices</h2>
+  <ul id="devices"></ul>
+</div>
+<h2>Status</h2>
+<table id="status"></table>
+<p><a href="/screen.png">screen.png</a> | <a href="/status.json">status.json</a> |
+  <a href="/slots.json">slots.json</a> | <a href="/sensors.csv">sensors.csv</a> | <a href="/api.md">api.md</a></p>
+</section>
+<section data-tab="scenes" aria-label="Scenes" hidden>
+<div id="now" hidden>
+  <h2>Your scene now</h2>
+  <p id="now-name"></p>
+  <div id="now-map" class="map" role="img"></div>
+</div>
+<p class="actions" data-rust><a href="/editor">Edit this scene</a> <a href="/code">Write a widget or source</a></p>
+<fieldset id="screens" hidden><legend>Ready-made scenes</legend>
+  <p>Picking one replaces your scene. If you are unsure, pick Weather.</p>
+  <div id="screen-list" class="choices"></div>
+  <div class="locked" hidden>
     <ul id="screen-needs"></ul>
     <label id="feed-label" hidden>Feed address (RSS or Atom; not one that holds a private token)
       <input id="feed" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="500"
         placeholder="https://..."></label>
-    <button type="button" id="screen-preview">Preview</button>
-    <button type="button" id="screen-use">Use this screen</button>
-    <img id="sample" alt="Preview of the chosen screen" hidden>
+    <p><button type="button" id="screen-preview">Preview</button>
+      <button type="button" id="screen-use">Use this scene</button></p>
+    <img id="sample" alt="Preview of the chosen scene" hidden>
     <p class="result" role="status" id="screen-result"></p>
-  </fieldset>
+  </div>
+</fieldset>
+</section>
+<section data-tab="settings" aria-label="Settings" hidden>
+<h2>Settings</h2>
+<div class="locked" hidden>
   <form data-path="/settings/location" id="location-form">
     <fieldset><legend>Location</legend>
       <p>Blank fields stay as they are. The forecast follows latitude and longitude; the name is only a label.</p>
@@ -116,23 +158,18 @@
     <p class="result" role="status" id="backup-result"></p>
   </fieldset>
 </div>
-<div id="others" hidden>
-  <h2>Other OpenTabula devices</h2>
-  <ul id="devices"></ul>
-</div>
-<h2>Status</h2>
-<table id="status"></table>
+</section>
+<section data-tab="sensors" aria-label="Sensors" hidden>
+<h2>Sensors</h2>
+<p id="no-readings">No readings to draw yet.</p>
 <div id="graphs" hidden>
-  <h2>Sensors</h2>
   <label>Show <select id="range"><option value="2">2 days</option><option value="14">2 weeks</option>
     <option value="0">everything</option></select></label>
   <div id="charts"></div>
   <p>A filled red dot is a reading taken with Wi-Fi on, which warms the chip. Times are this browser's.</p>
+  <p><a href="/sensors.csv">Download the log (sensors.csv)</a></p>
 </div>
-<p><a href="/screen.png">screen.png</a> | <a href="/status.json">status.json</a> |
-  <a href="/slots.json">slots.json</a> |
-  <a href="/code">package editor</a> |
-  <a href="/sensors.csv">sensors.csv</a> | <a href="/api.md">api.md</a></p>
+</section>
 <script>
   const ROWS = [
     ["Page", s => s.page], ["IP address", s => s.ip], ["Name", s => {
@@ -153,14 +190,35 @@
     ["Running for", s => `${Math.floor(s.uptime_s / 3600)} h ${Math.floor(s.uptime_s / 60) % 60} min`],
   ];
   let shown;
-  // The QR code puts the access code after '#'; move it into the field.
-  function takeCode() {
-    if (!location.hash) return;
-    document.getElementById("code").value = location.hash.slice(1);
-    history.replaceState(null, "", location.pathname);
+  // The tabs are '#tab=NAME'. Anything else after '#' is the access code, which the QR code
+  // puts there: it moves into the field, out of the address, and the settings open.
+  const TABS = ["home", "scenes", "sensors", "settings"];
+  let tab = "home", usable;
+  function showTab() {
+    for (const section of document.querySelectorAll("section[data-tab]")) section.hidden = section.dataset.tab !== tab;
+    for (const anchor of document.querySelectorAll("[data-link]")) {
+      if (anchor.dataset.link === tab) anchor.setAttribute("aria-current", "page");
+      else anchor.removeAttribute("aria-current");
+    }
+    // Scenes and settings change things: they share the code field. Nothing is said before
+    // the device has answered.
+    document.getElementById("access").hidden = usable === undefined || (tab !== "scenes" && tab !== "settings");
+    document.getElementById("closed").hidden = usable === true;
+    document.getElementById("code-box").hidden = usable !== true;
+    for (const part of document.querySelectorAll(".locked")) part.hidden = usable !== true;
   }
-  addEventListener("hashchange", takeCode);
-  takeCode();
+  function route() {
+    const hash = location.hash.slice(1);
+    if (hash && !hash.startsWith("tab=")) {
+      document.getElementById("code").value = hash;
+      history.replaceState(null, "", location.pathname + "#tab=settings");
+    }
+    const asked = location.hash.slice(5);
+    tab = TABS.includes(asked) ? asked : "home";
+    showTab();
+  }
+  addEventListener("hashchange", route);
+  route();
   for (const form of document.querySelectorAll("form[data-path]")) {
     form.addEventListener("submit", async event => {
       event.preventDefault();
@@ -226,11 +284,8 @@
   }
   function link(text, target) {
     const anchor = make("a", text);
-    anchor.href = "#";
-    anchor.addEventListener("click", event => {
-      event.preventDefault();  // '#...' in the address is how the QR code brings the access code
-      document.getElementById(target).scrollIntoView({ behavior: "smooth" });
-    });
+    anchor.href = "#tab=settings";
+    anchor.addEventListener("click", () => setTimeout(() => document.getElementById(target).scrollIntoView(), 0));
     return anchor;
   }
   function choose(screen) {
@@ -250,16 +305,32 @@
     const map = make("div");
     map.className = "map";
     map.setAttribute("aria-hidden", "true");
-    const widgets = screen.scene.widgets.length ? screen.scene.widgets : [{ at: [0, 0], size: [4, 4] }];
-    for (const widget of widgets) {
-      const box = make("i");
-      box.style.gridArea = `${widget.at[1] + 1} / ${widget.at[0] + 1} / span ${widget.size[1]} / span ${widget.size[0]}`;
-      map.append(box);
-    }
-    const text = make("span");
-    text.append(make("strong", screen.name), make("br"), screen.about);
-    label.append(radio, map, text);
+    fillMap(map, screen.scene);
+    const title = make("span");
+    title.append(radio, make("strong", screen.name));
+    label.append(title, map, make("span", screen.about));
     return label;
+  }
+  // The widget's short name: "../widgets/clock.lua" or "package:ID/widget".
+  const widgetName = w => (w.script ?? "").replace(/^package:|\/widget$/g, "").replace(/^.*\//, "").replace(/\.lua$/, "");
+  // A scene with no widgets is the weather layout, filling the screen.
+  function fillMap(map, scene) {
+    const widgets = scene.widgets?.length ? scene.widgets : [{ script: "weather", at: [0, 0], size: [4, 4] }];
+    map.replaceChildren(...widgets.map(widget => {
+      const box = make("i", widgetName(widget));
+      box.style.gridArea = `${widget.at[1] + 1} / ${widget.at[0] + 1} / span ${widget.size[1]} / span ${widget.size[0]}`;
+      return box;
+    }));
+    return widgets.map(widgetName).join(", ");
+  }
+  // The scene the device has, drawn as boxes: the panel itself may be showing another page.
+  function showNow() {
+    const match = screens.find(s => shape(s.scene) === shape(onScreen));
+    document.getElementById("now-name").textContent = match ? match.name : "One you arranged yourself.";
+    const map = document.getElementById("now-map");
+    map.setAttribute("aria-label", "Widgets: " + fillMap(map, onScreen));
+    document.getElementById("now").hidden = false;
+    return match;
   }
   async function loadScreens() {
     if (screens) return;
@@ -270,19 +341,17 @@
       onScreen = await currentScene();
       screens = list;
       document.getElementById("screen-list").replaceChildren(...screens.map(choice));
-      const match = screens.find(s => shape(s.scene) === shape(onScreen));
+      const match = showNow();
       if (match) {
         document.querySelector(`[name=screen][value="${match.id}"]`).checked = true;
         feed.value = onScreen.sources?.find(s => s.id === "news")?.settings?.url ?? "";
         choose(match);
-      } else {
-        screenResult.textContent = "The screen now is one you arranged yourself.";
       }
       document.getElementById("screens").hidden = false;
     } catch (error) {}
   }
   function ready() {
-    if (!chosen) screenResult.textContent = "Pick a screen first.";
+    if (!chosen) screenResult.textContent = "Pick a scene first.";
     else if (chosen.needs.includes("feed") && !feed.value.trim()) screenResult.textContent = "Enter the feed address.";
     else return true;
     return false;
@@ -318,11 +387,15 @@
       const kept = (now.sources ?? []).filter(old => !(next.sources ?? []).some(s =>
         s.id === old.id && s.script === old.script && s.settings?.url === old.settings?.url));
       const arranged = now.widgets.length && !screens.some(s => shape(s.scene) === shape(now));
-      if (kept.length && !confirm(`This replaces the screen. Data the device keeps for ${kept.map(s => s.id).join(", ")} ` +
+      if (kept.length && !confirm(`This replaces your scene. Data the device keeps for ${kept.map(s => s.id).join(", ")} ` +
         "may be dropped. If it matters, cancel and save a backup first.")) return;
-      if (!kept.length && arranged && !confirm("This replaces the screen you arranged.")) return;
+      if (!kept.length && arranged && !confirm("This replaces the scene you arranged.")) return;
       const reply = await sendScene("/settings/scene", next);
       screenResult.textContent = await reply.text();
+      if (reply.ok) {
+        onScreen = await currentScene();
+        showNow();
+      }
     } catch (error) {
       screenResult.textContent = "No answer from the device. Try again.";
     }
@@ -483,9 +556,10 @@
       const status = await reply.json();
       const open = status.page === "settings";
       // With an admin password the settings can be used at any time.
-      const usable = open || status.password_set === true;
-      document.getElementById("settings").hidden = !usable;
-      document.getElementById("closed").hidden = usable;
+      usable = open || status.password_set === true;
+      showTab();
+      // The C++ firmware, which shares this page, has no editors.
+      for (const part of document.querySelectorAll("[data-rust]")) part.hidden = !("firmware_version" in status);
       if (status.password_set) {
         document.getElementById("code-label").textContent = "Admin password, or the code shown on the device";
         document.getElementById("code").type = "password";
@@ -596,6 +670,7 @@
             room: number("room_celsius"), humidity: number("room_humidity"), wifiOff: number("wifi_off_s") };
         }).filter(r => Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
         document.getElementById("graphs").hidden = log.length === 0;
+        document.getElementById("no-readings").hidden = log.length > 0;
         drawGraphs();
       }
     } catch (error) {

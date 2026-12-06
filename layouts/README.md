@@ -282,6 +282,7 @@ editor at `http://DEVICE/editor` (saving needs the code on the settings page) or
 ## Writing a package in the browser
 
 `opentabula-emu serve LAYOUT` and `edit SCENE` also serve the device's package editor at
-`/code`: edit a widget package's `manifest.json` and Lua, preview it, download the ZIP.
+`/code`: edit a package's `manifest.json` and Lua (a source, a widget or both), preview it
+(a source against typed answers), download the ZIP.
 "Install" writes the files to `packages/ID/`. See
 [docs/app-contract.md](../docs/app-contract.md), "Writing a package on the device".

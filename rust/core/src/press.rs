@@ -29,6 +29,14 @@ impl Press {
         Press { down: true, held: true, ..Default::default() }
     }
 
+    /// A question has just come up on the screen. A button that is down now was pressed
+    /// before it could be read, so that press answers nothing: it takes a new one.
+    pub fn new_question(&mut self, down: bool) {
+        if down {
+            *self = Press::already_down();
+        }
+    }
+
     /// `Short` on the release of a short press; `Hold` once, while still held.
     /// `now_ms` may wrap around.
     pub fn sample(&mut self, down: bool, now_ms: u32) -> Option<PressEvent> {

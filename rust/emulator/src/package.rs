@@ -67,6 +67,10 @@ pub fn run(args: &[String]) -> Result<bool, String> {
                         println!("It uses libraries: {}", p.uses.join(", "));
                     }
                     println!("{} files", p.files.len());
+                    if p.approval(None, false, &[], false).is_none() {
+                        println!("refused: it asks for more than the device's screen can show");
+                        return Ok(false);
+                    }
                     Ok(true)
                 }
                 Err(e) => {

@@ -1,8 +1,12 @@
 //! Writing a package in the browser, against the device or the emulator (the `/code` page,
 //! docs/app-contract.md, "Writing a package on the device"): a draft is the text of a
-//! package's files. It is built into the same stored ZIP the package store keeps, previewed
-//! with made-up private data, and installed like any package. Widgets only: a draft with a
-//! source, which could use the network, is refused.
+//! package's files. It is built into the same stored ZIP the package store keeps, previewed,
+//! and installed like any package. A draft has a source (which fetches), a widget (which
+//! draws) or both. A preview never reaches the network or real private data: the source's
+//! requests are answered from text in the request, and the widget sees a made-up calendar.
+//! Sources that serve pages or take pushes, and libraries, are refused.
+
+use std::cell::RefCell;
 
 use opentabula_core::encoding::base64;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
@@ -11,10 +15,14 @@ use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
 use opentabula_core::{dates, zip};
 
-use crate::package::{self, Package, PackageKind};
+use crate::fetch::{FetchEnv, HttpReply};
+use crate::manifest::{normalize_secret_site, normalize_secret_text, Kind, Manifest};
+use crate::package::{self, Package, PackageKind, Part};
 use crate::scene::{self, Placed, BUILTIN_SLOTS};
-use crate::{manifest::Manifest, Context, Limits};
+use crate::{run_fetch, Context, Limits};
 
+/// The most of a previewed data set sent back, as JSON text.
+const MAX_SHOWN_DATA: usize = 16 * 1024;
 /// The most text a draft's files hold together.
 pub const MAX_TEXT: usize = 32 * 1024;
 const MAX_FILES: usize = 8;
@@ -67,11 +75,19 @@ fn build_value(request: &Value) -> Result<(Vec<u8>, Package), String> {
 
 /// Whether a package is of the sort the editor writes and opens.
 pub fn writable(package: &Package) -> Result<(), String> {
-    if package.kind != PackageKind::Widget || package.widget.is_none() {
-        return Err("only widget packages can be written here".into());
+    if package.kind != PackageKind::Widget {
+        return Err("libraries cannot be written here: only a source, a widget or both".into());
     }
-    if package.source.is_some() {
-        return Err("sources, which use the network, cannot be written here yet: leave out \"source\"".into());
+    if let Some(source) = &package.source {
+        if source.pages.is_some() || source.manifest.push {
+            return Err("only a source that fetches can be written here: leave out \"pages\" and \"push\"".into());
+        }
+        if source.entry.is_empty() {
+            return Err("source: it has an \"entry\", the Lua that fetches".into());
+        }
+    }
+    if package.approval(None, false, &[], true).is_none() {
+        return Err("the panel cannot show everything this asks for: use fewer or shorter hosts and secrets".into());
     }
     Ok(())
 }
@@ -141,13 +157,146 @@ fn size_of(request: &Value, manifest: &Manifest) -> Result<(usize, usize), Strin
     }
 }
 
-/// Draws a draft's widget: `{"files": ..., "size": [c, r], "settings": {...}, "data": {INPUT:
-/// DATA SET}}`, the last three optional. `slots` are the host's; the calendar among them is
-/// never drawn. Sample data for an input comes from `data`, else the built-in slot of the
-/// kind it accepts. `installed` and `builtin_library` give `require` what the draft would
-/// get once installed. The reply is `{image, ok, status, box, id, version, permissions,
-/// hash}`; `image` is the whole 800 x 480 frame with the widget top left, `box` its size in
-/// pixels.
+/// The made-up answers of `"http": {URL: BODY or {status?, headers?, body?}}`.
+fn made_up_replies(value: &Value) -> Result<Vec<(String, HttpReply)>, String> {
+    let mut out = Vec::new();
+    for (url, answer) in entries(value, "\"source.http\"")? {
+        let reply = match answer {
+            Value::Str(body) => HttpReply { status: 200, body: body.clone().into_bytes(), headers: Vec::new() },
+            Value::Map(fields) => {
+                let known = ["status", "headers", "body"];
+                if let Some((key, _)) = fields.iter().find(|(k, _)| !known.contains(&k.as_str())) {
+                    return Err(format!("{url}: unknown key {key:?} (status, headers, body)"));
+                }
+                let status = match answer.get("status") {
+                    None => 200,
+                    Some(s) => s
+                        .as_int()
+                        .filter(|n| (100..=599).contains(n))
+                        .ok_or(format!("{url}: a status is 100 to 599"))? as u16,
+                };
+                let mut headers = Vec::new();
+                if let Some(given) = answer.get("headers") {
+                    for (name, v) in entries(given, "\"headers\"")? {
+                        let v = v.as_str().ok_or(format!("{url}: header {name} is a string"))?;
+                        headers.push((name.clone(), v.to_string()));
+                    }
+                }
+                // A body that is not a string is sent as the JSON it is.
+                let body = answer.get("body").map(|v| v.as_str().map_or_else(|| to_json(v), str::to_string));
+                HttpReply { status, body: body.unwrap_or_default().into_bytes(), headers }
+            }
+            _ => return Err(format!("{url}: the answer is the body as a string, or {{status, headers, body}}")),
+        };
+        out.push((url.clone(), reply));
+    }
+    Ok(out)
+}
+
+/// Checks the made-up secrets of a preview as the device checks a typed one.
+fn check_secrets(manifest: &Manifest, given: &Value) -> Result<(), String> {
+    for (key, value) in entries(given, "\"source.secrets\"")? {
+        let text = value.as_str().unwrap_or("");
+        let fits = match manifest.settings.iter().find(|s| s.key == *key).map(|s| &s.kind) {
+            Some(Kind::Secret) => normalize_secret_site(text).is_some(),
+            Some(Kind::SecretText) => normalize_secret_text(text).is_some(),
+            _ => return Err(format!("source.secrets: {key} is not a secret setting")),
+        };
+        if !fits {
+            return Err(format!("source.secrets: {key} is not one the device would take"));
+        }
+    }
+    Ok(())
+}
+
+/// What a previewed fetch made: the reply's `source` object, and the data set.
+struct Fetched {
+    ok: bool,
+    status: String,
+    reply: Value,
+    data: Value,
+}
+
+/// Runs the draft source's `fetch(ctx)` once, with the network replaced by the request's own
+/// answers. The data set it starts from and any secrets are the request's: nothing kept on
+/// the device is read, and a fetch has no slots.
+fn preview_source(
+    request: &Value,
+    package: &Package,
+    part: &Part,
+    context: Context,
+    installed: &[Package],
+    builtin_library: &dyn Fn(&str) -> Option<String>,
+) -> Result<Fetched, String> {
+    let given = request.get("source").cloned().unwrap_or_else(Value::map);
+    let known = ["settings", "secrets", "http", "data"];
+    if let Some((key, _)) = entries(&given, "\"source\"")?.iter().find(|(k, _)| !known.contains(&k.as_str())) {
+        return Err(format!("source: unknown key {key:?} (settings, secrets, http, data)"));
+    }
+    let part_of = |key: &str| given.get(key).cloned().unwrap_or_else(Value::map);
+    let (settings, secrets, data) = (part_of("settings"), part_of("secrets"), part_of("data"));
+    entries(&settings, "\"source.settings\"")?;
+    entries(&data, "\"source.data\"")?;
+    check_secrets(&part.manifest, &secrets)?;
+    let replies = made_up_replies(&part_of("http"))?;
+    let resolved = part.manifest.resolve_with_secrets(&settings, &secrets);
+    let mut hosts = part.manifest.hosts.clone();
+    hosts.extend(part.manifest.site_hosts(&resolved));
+
+    let asked = RefCell::new(Vec::new());
+    let answer = |url: &str, _: &[(String, String)]| -> Result<HttpReply, String> {
+        asked.borrow_mut().push(url.to_string());
+        match replies.iter().find(|(u, _)| u == url) {
+            Some((_, r)) => Ok(HttpReply { status: r.status, body: r.body.clone(), headers: r.headers.clone() }),
+            None => Err("no made-up answer for this address (a preview does not use the network)".into()),
+        }
+    };
+    let library =
+        |name: &str| builtin_library(name).or_else(|| package::library_for(package, installed, name).map(String::from));
+    let env = FetchEnv { hosts: &hosts, http: &answer };
+    // The web server waits, so a preview gets a draw run's time, not a real fetch's.
+    let limits = Limits::default();
+    let out = run_fetch(&part.lua, &part.entry, &data, &resolved, &env, context, limits, Some(&library));
+
+    let mut status = if out.outcome.ok {
+        format!("ok, {} ms, {} bytes", out.outcome.milliseconds, out.outcome.peak_memory)
+    } else {
+        format!("{} (the data set is unchanged)", out.outcome.error.trim_end())
+    };
+    if !out.outcome.log.is_empty() {
+        status.push('\n');
+        status.push_str(out.outcome.log.trim_end());
+    }
+    let mut shown = to_json(&out.data);
+    if shown.len() > MAX_SHOWN_DATA {
+        let end = (0..=MAX_SHOWN_DATA).rev().find(|&i| shown.is_char_boundary(i)).unwrap_or(0);
+        shown.truncate(end);
+        shown.push_str("... (cut)");
+    }
+    let requests: Vec<Value> = asked.into_inner().into_iter().map(Value::from).collect();
+    let mut reply = Value::map();
+    reply.set("ok", out.outcome.ok).set("status", status.as_str()).set("requests", requests).set("data", shown);
+    Ok(Fetched { ok: out.outcome.ok, status, reply, data: out.data })
+}
+
+/// A data set as a widget gets it: without the source's own `_` values.
+fn public_part(data: &Value) -> Value {
+    match data {
+        Value::Map(entries) => Value::Map(entries.iter().filter(|(k, _)| !k.starts_with('_')).cloned().collect()),
+        other => other.clone(),
+    }
+}
+
+/// Tries a draft: `{"files": ..., "source": {settings, secrets, http, data}, "size": [c, r],
+/// "settings": {...}, "data": {INPUT: DATA SET}}`, all but the files optional. A source
+/// half is run first, its requests answered from `source.http`. A widget half is then
+/// drawn; `slots` are the host's, and the calendar among them is never drawn. Sample data
+/// for an input comes from `data`, else from what the draft's own source just made if the
+/// input accepts its kind, else from the built-in slot of that kind. `installed` and
+/// `builtin_library` give `require` what the draft would get once installed. The reply is
+/// `{ok, status, id, version, permissions, hash}`, with `source: {ok, status, requests,
+/// data}` for a source half, and `image` and `box` for a widget half (`image` is the whole
+/// 800 x 480 frame with the widget top left, `box` its size in pixels).
 pub fn preview(
     body: &str,
     slots: &Value,
@@ -157,8 +306,57 @@ pub fn preview(
 ) -> Result<Value, String> {
     let request = request(body)?;
     let (_, package) = build_value(&request)?;
-    let part = package.widget.as_ref().ok_or("there is no widget")?;
-    let size = size_of(&request, &part.manifest)?;
+    let fetched = match &package.source {
+        Some(part) => Some(preview_source(&request, &package, part, context, installed, builtin_library)?),
+        None => None,
+    };
+    let mut out = Value::map();
+    let mut ok = fetched.as_ref().is_none_or(|f| f.ok);
+    let mut status = fetched.as_ref().map(|f| format!("source: {}", f.status));
+    if let Some(part) = &package.widget {
+        let made = fetched.as_ref().and_then(|f| {
+            let kind = package.source.as_ref()?.manifest.provides.clone()?;
+            Some((kind, public_part(&f.data)))
+        });
+        let drawn = preview_widget(&request, &package, part, made, slots, context, installed, builtin_library)?;
+        ok &= drawn.ok;
+        status = Some(match status {
+            Some(source) => format!("{source}\nwidget: {}", drawn.status),
+            None => drawn.status,
+        });
+        out.set("image", drawn.image).set("box", drawn.size);
+    }
+    if let Some(fetched) = fetched {
+        out.set("source", fetched.reply);
+    }
+    out.set("ok", ok)
+        .set("status", status.unwrap_or_default())
+        .set("id", package.id.as_str())
+        .set("version", package.version.as_str())
+        .set("permissions", package.permissions().into_iter().map(Value::from).collect::<Vec<_>>())
+        .set("hash", package.hash.as_str());
+    Ok(out)
+}
+
+struct Drawn {
+    ok: bool,
+    status: String,
+    image: String,
+    size: Vec<Value>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn preview_widget(
+    request: &Value,
+    package: &Package,
+    part: &Part,
+    made: Option<(String, Value)>,
+    slots: &Value,
+    context: Context,
+    installed: &[Package],
+    builtin_library: &dyn Fn(&str) -> Option<String>,
+) -> Result<Drawn, String> {
+    let size = size_of(request, &part.manifest)?;
     let settings = request.get("settings").cloned().unwrap_or_else(Value::map);
     entries(&settings, "\"settings\"")?;
     let samples = request.get("data").cloned().unwrap_or_else(Value::map);
@@ -168,6 +366,9 @@ pub fn preview(
     let public = slots.clone();
     for input in &part.manifest.inputs {
         let set = samples.get(&input.name).cloned().unwrap_or_else(|| {
+            if let Some((_, data)) = made.as_ref().filter(|(kind, _)| *kind == input.accepts) {
+                return data.clone();
+            }
             let built_in = BUILTIN_SLOTS.iter().find(|(_, kind)| *kind == input.accepts);
             built_in.and_then(|(id, _)| public.get(id).cloned()).unwrap_or(Value::Nil)
         });
@@ -184,7 +385,7 @@ pub fn preview(
     let source = |_: &str| Some(part.lua.clone());
     let manifests = |_: &str| Some(part.manifest_text.clone());
     let library = |_: &str, name: &str| {
-        builtin_library(name).or_else(|| package::library_for(&package, installed, name).map(String::from))
+        builtin_library(name).or_else(|| package::library_for(package, installed, name).map(String::from))
     };
     let mut frame = vec![0xFF; opentabula_core::canvas::FRAME_BYTES];
     let outcome = scene::draw(
@@ -207,16 +408,12 @@ pub fn preview(
         status.push('\n');
         status.push_str(outcome.log.trim_end());
     }
-    let mut out = Value::map();
-    out.set("image", format!("data:image/png;base64,{}", base64(&encode_png(&frame))))
-        .set("ok", outcome.ok)
-        .set("status", status)
-        .set("box", vec![Value::from((size.0 * scene::CELL_W) as i64), Value::from((size.1 * scene::CELL_H) as i64)])
-        .set("id", package.id.as_str())
-        .set("version", package.version.as_str())
-        .set("permissions", package.permissions().into_iter().map(Value::from).collect::<Vec<_>>())
-        .set("hash", package.hash.as_str());
-    Ok(out)
+    Ok(Drawn {
+        ok: outcome.ok,
+        status,
+        image: format!("data:image/png;base64,{}", base64(&encode_png(&frame))),
+        size: vec![Value::from((size.0 * scene::CELL_W) as i64), Value::from((size.1 * scene::CELL_H) as i64)],
+    })
 }
 
 /// What `/code/open` was asked for.
@@ -226,6 +423,8 @@ pub enum Open {
     List,
     /// `{"widget": NAME}`: a copy of a built-in widget, as a new package.
     Widget(String),
+    /// `{"source": NAME}`: a copy of a built-in source, as a new package.
+    Source(String),
     /// `{"package": ID}`: an installed package.
     Package(String),
 }
@@ -233,21 +432,32 @@ pub enum Open {
 pub fn open_request(body: &str) -> Result<Open, String> {
     let request = request(body)?;
     let name = |key: &str| request.get(key).and_then(Value::as_str).map(str::to_string);
-    Ok(match (name("widget"), name("package")) {
-        (Some(widget), None) => Open::Widget(widget),
-        (None, Some(package)) => Open::Package(package),
-        (None, None) => Open::List,
-        _ => return Err("ask for a \"widget\" or a \"package\", not both".into()),
+    Ok(match (name("widget"), name("source"), name("package")) {
+        (Some(widget), None, None) => Open::Widget(widget),
+        (None, Some(source), None) => Open::Source(source),
+        (None, None, Some(package)) => Open::Package(package),
+        (None, None, None) => Open::List,
+        _ => return Err("ask for one \"widget\", \"source\" or \"package\"".into()),
     })
 }
 
-/// The reply to [`Open::List`]: `{widgets: [NAME], packages: [ID]}`.
-pub fn list_reply<'a>(widgets: impl Iterator<Item = &'a str>, packages: impl Iterator<Item = &'a str>) -> Value {
-    let names = |it: &mut dyn Iterator<Item = &'a str>| it.map(Value::from).collect::<Vec<_>>();
-    let (mut widgets, mut packages) = (widgets, packages);
+/// The reply to [`Open::List`]: `{widgets: [NAME], sources: [NAME], packages: [ID]}`.
+pub fn list_reply<'a>(
+    widgets: impl Iterator<Item = &'a str>,
+    sources: impl Iterator<Item = &'a str>,
+    packages: impl Iterator<Item = &'a str>,
+) -> Value {
+    fn names<'a>(it: impl Iterator<Item = &'a str>) -> Vec<Value> {
+        it.map(Value::from).collect()
+    }
     let mut out = Value::map();
-    out.set("widgets", names(&mut widgets)).set("packages", names(&mut packages));
+    out.set("widgets", names(widgets)).set("sources", names(sources)).set("packages", names(packages));
     out
+}
+
+/// Whether a built-in source can be copied into a draft: it only fetches.
+pub fn copyable_source(manifest: Option<&str>) -> bool {
+    Manifest::parse(manifest.unwrap_or("{}")).is_ok_and(|m| m.fetch && !m.pages && !m.push)
 }
 
 fn files_reply(files: Vec<(String, Value)>) -> Value {
@@ -267,34 +477,64 @@ pub fn open_package(package: &Package) -> Result<Value, String> {
     Ok(files_reply(files))
 }
 
+fn list(items: &[&str]) -> Vec<Value> {
+    items.iter().map(|&i| Value::from(i)).collect()
+}
+
+const ALL_MODULES: [&str; 5] = ["time/1", "text/1", "json/1", "qr/1", "xml/1"];
+
+/// The draft of a copy: a new package `my-NAME` with one half.
+fn copy(name: &str, half: &str, part: Value, entry: &str, lua: &str) -> Value {
+    let id: String = format!("my-{}", name.replace('_', "-")).chars().take(32).collect();
+    let mut top = Value::map();
+    top.set("kind", "widget")
+        .set("id", id.trim_end_matches('-'))
+        .set("name", format!("My {name}"))
+        .set("version", "1.0.0")
+        .set(half, part);
+    files_reply(vec![("manifest.json".to_string(), Value::from(to_json(&top))), (entry.to_string(), Value::from(lua))])
+}
+
 /// A built-in widget copied into a new package `my-NAME`, from its Lua and manifest.
 pub fn copy_widget(name: &str, lua: &str, manifest: Option<&str>) -> Result<Value, String> {
     let parsed = Manifest::parse(manifest.unwrap_or("{}")).map_err(|e| format!("{name}: {e}"))?;
-    let source = manifest.and_then(from_json).unwrap_or_else(Value::map);
-    let id: String = format!("my-{}", name.replace('_', "-")).chars().take(32).collect();
-    let list = |items: &[&str]| items.iter().map(|&i| Value::from(i)).collect::<Vec<_>>();
+    let given = manifest.and_then(from_json).unwrap_or_else(Value::map);
     let min = vec![Value::from(parsed.min_size.0 as i64), Value::from(parsed.min_size.1 as i64)];
     let mut widget = Value::map();
     widget
         .set("entry", "draw.lua")
         .set("sizes", vec![Value::from(min)])
         .set("requires", list(&["core/1", "draw/1", "slots/1"]))
-        .set("modules", list(&["time/1", "text/1", "json/1", "qr/1", "xml/1"]));
+        .set("modules", list(&ALL_MODULES));
     for key in ["inputs", "settings"] {
-        if let Some(value) = source.get(key) {
+        if let Some(value) = given.get(key) {
             widget.set(key, value.clone());
         }
     }
-    let mut top = Value::map();
-    top.set("kind", "widget")
-        .set("id", id.trim_end_matches('-'))
-        .set("name", format!("My {name}"))
-        .set("version", "1.0.0")
-        .set("widget", widget);
-    Ok(files_reply(vec![
-        ("manifest.json".to_string(), Value::from(to_json(&top))),
-        ("draw.lua".to_string(), Value::from(lua)),
-    ]))
+    Ok(copy(name, "widget", widget, "draw.lua", lua))
+}
+
+/// A built-in source that only fetches, copied into a new package `my-NAME`.
+pub fn copy_source(name: &str, lua: &str, manifest: Option<&str>) -> Result<Value, String> {
+    if !copyable_source(manifest) {
+        return Err(format!("{name}: only a source that just fetches can be copied here"));
+    }
+    let parsed = Manifest::parse(manifest.unwrap_or("{}")).map_err(|e| format!("{name}: {e}"))?;
+    let given = manifest.and_then(from_json).unwrap_or_else(Value::map);
+    let online =
+        !parsed.hosts.is_empty() || parsed.settings.iter().any(|s| matches!(s.kind, Kind::Site { .. } | Kind::Secret));
+    let mut requires = vec!["core/1", "data/1"];
+    if online {
+        requires.push("http/1");
+    }
+    let mut source = Value::map();
+    source.set("entry", "fetch.lua").set("requires", list(&requires)).set("modules", list(&ALL_MODULES));
+    for key in ["title", "provides", "private", "hosts", "every_minutes", "tolerance_minutes", "settings"] {
+        if let Some(value) = given.get(key) {
+            source.set(key, value.clone());
+        }
+    }
+    Ok(copy(name, "source", source, "fetch.lua", lua))
 }
 
 #[cfg(test)]
@@ -334,18 +574,167 @@ mod tests {
     }
 
     #[test]
-    fn refuses_sources_libraries_and_oversize() {
-        let source = MANIFEST.replace(
-            r#""widget":{"#,
-            r#""source":{"entry":"draw.lua","provides":"a/1","requires":["data/1"]},"widget":{"#,
-        );
-        assert!(build(&draft(&source, "function render() end")).unwrap_err().contains("sources"));
+    fn refuses_pages_pushes_libraries_and_oversize() {
+        let half = |extra: &str| {
+            MANIFEST.replace(
+                r#""widget":{"#,
+                &format!(r#""source":{{{extra},"provides":"a/1","requires":["data/1"]}},"widget":{{"#),
+            )
+        };
+        for extra in [r#""entry":"draw.lua","push":true"#, r#""entry":"draw.lua","pages":"draw.lua""#, r#""push":true"#]
+        {
+            assert!(build(&draft(&half(extra), "function render() end")).unwrap_err().contains("fetches"), "{extra}");
+        }
+        assert!(build(&draft(&half(r#""entry":"draw.lua""#), "function render() end")).is_ok());
         let library = r#"{"kind":"library","id":"l","name":"L","version":"1.0.0","entry":"draw.lua"}"#;
-        assert!(build(&draft(library, "return {}")).unwrap_err().contains("only widget"));
+        assert!(build(&draft(library, "return {}")).unwrap_err().contains("libraries"));
         let long = "-".repeat(MAX_TEXT);
         assert!(build(&draft(MANIFEST, &long)).unwrap_err().contains("KB together"));
         assert!(build("{}").unwrap_err().contains("files"));
         assert!(build("nope").unwrap_err().contains("JSON"));
+        let hosts: Vec<String> =
+            (0..8).map(|i| format!("\"{}{i}.example.com\"", "wide-subdomain-name.".repeat(4))).collect();
+        let crowded = half(&format!(r#""entry":"draw.lua","hosts":[{}]"#, hosts.join(",")))
+            .replace(r#""requires":["data/1"]"#, r#""requires":["data/1","http/1"]"#);
+        assert!(build(&draft(&crowded, "function render() end")).unwrap_err().contains("cannot show"));
+    }
+
+    const SOURCE: &str = r#""source":{"entry":"fetch.lua","provides":"count/1","private":true,
+        "requires":["data/1","http/1"],"modules":["json/1"],"hosts":["api.example.com"],
+        "settings":[{"key":"token","label":"Token","type":"secret_text"}]}"#;
+    const WIDGET: &str = r#""widget":{"entry":"draw.lua","sizes":[[1,1]],"requires":["draw/1","slots/1"],
+        "inputs":[{"name":"count","label":"Count","accepts":"count/1"}]}"#;
+    const FETCH: &str = r#"function fetch(ctx)
+        local status, body = http.get("https://api.example.com/n", { Authorization = "Bearer " .. ctx.settings.token })
+        if status ~= 200 then data.set("error", status and ("HTTP " .. status) or body) return end
+        data.set("n", require("json/1").decode(body).n)
+        data.set("_seen", "private working value")
+      end"#;
+    const DRAW: &str = r#"function render()
+        local c = slot("count")
+        print("n " .. tostring(c.n) .. " seen " .. tostring(c._seen))
+      end"#;
+
+    fn parts(halves: &[&str], files: &[(&str, &str)], extra: &str) -> String {
+        let manifest =
+            format!(r#"{{"kind":"widget","id":"count","name":"Count","version":"1.0.0",{}}}"#, halves.join(","));
+        let mut map = Value::map();
+        map.set("manifest.json", manifest);
+        for (name, text) in files {
+            map.set(name, *text);
+        }
+        let mut request = from_json(extra).unwrap();
+        request.set("files", map);
+        to_json(&request)
+    }
+
+    fn run(body: &str) -> Value {
+        preview(body, &slots_with_a_real_calendar(), context(), &[], &|_| None).unwrap()
+    }
+
+    fn text<'a>(value: &'a Value, key: &str) -> &'a str {
+        value.get(key).and_then(Value::as_str).unwrap()
+    }
+
+    #[test]
+    fn a_source_alone_is_tried_against_made_up_answers() {
+        let extra = r#"{"source":{"secrets":{"token":"made-up"},"http":{"https://api.example.com/n":"{\"n\":7}"}}}"#;
+        let body = parts(&[SOURCE], &[("fetch.lua", FETCH)], extra);
+        assert_eq!(build(&body).unwrap().1.id, "count");
+        let reply = run(&body);
+        assert_eq!(reply.get("ok"), Some(&Value::Bool(true)), "{}", text(&reply, "status"));
+        assert!(reply.get("image").is_none() && reply.get("box").is_none());
+        let source = reply.get("source").unwrap();
+        assert_eq!(text(source, "data"), r#"{"n":7,"_seen":"private working value"}"#);
+        assert_eq!(to_json(source.get("requests").unwrap()), r#"["https://api.example.com/n"]"#);
+        assert!(to_json(reply.get("permissions").unwrap()).contains("api.example.com"));
+        // No answer given: the request fails, and is listed so that one can be added.
+        let reply = run(&parts(&[SOURCE], &[("fetch.lua", FETCH)], "{}"));
+        assert!(text(reply.get("source").unwrap(), "data").contains("does not use the network"));
+        // A status and headers of one's own, on a starting data set.
+        let extra = r#"{"source":{"data":{"n":1},"http":{"https://api.example.com/n":{"status":503,"body":""}}}}"#;
+        let reply = run(&parts(&[SOURCE], &[("fetch.lua", FETCH)], extra));
+        assert_eq!(text(reply.get("source").unwrap(), "data"), r#"{"n":1,"error":"HTTP 503"}"#);
+    }
+
+    #[test]
+    fn a_previewed_source_reaches_only_its_hosts_and_refuses_bad_answers() {
+        let other = r#"function fetch() http.get("https://elsewhere.example.org/") end"#;
+        let extra = r#"{"source":{"http":{"https://elsewhere.example.org/":"x"}}}"#;
+        let reply = run(&parts(&[SOURCE], &[("fetch.lua", other)], extra));
+        assert_eq!(reply.get("ok"), Some(&Value::Bool(false)));
+        assert!(text(&reply, "status").contains("not an approved host"));
+        assert_eq!(to_json(reply.get("source").unwrap().get("requests").unwrap()), "[]");
+        for (extra, why) in [
+            (r#"{"source":{"http":{"u":1}}}"#, "the body as a string"),
+            (r#"{"source":{"http":{"u":{"code":1}}}}"#, "unknown key"),
+            (r#"{"source":{"http":{"u":{"status":9}}}}"#, "100 to 599"),
+            (r#"{"source":{"secrets":{"nope":"x"}}}"#, "not a secret"),
+            (r#"{"source":{"cal":{}}}"#, "unknown key"),
+        ] {
+            let body = parts(&[SOURCE], &[("fetch.lua", FETCH)], extra);
+            let err = preview(&body, &Value::map(), context(), &[], &|_| None).unwrap_err();
+            assert!(err.contains(why), "{why}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_previewed_source_cannot_read_slots() {
+        let peek = r#"function fetch() data.set("peek", slot("cal")) end"#;
+        let reply = run(&parts(&[SOURCE], &[("fetch.lua", peek)], "{}"));
+        assert!(text(&reply, "status").contains("unknown global 'slot'"));
+        assert!(!to_json(&reply).contains("REAL SECRET"));
+    }
+
+    #[test]
+    fn both_halves_are_tried_together_and_each_alone_fits_a_scene() {
+        let files = [("fetch.lua", FETCH), ("draw.lua", DRAW)];
+        let extra = r#"{"source":{"http":{"https://api.example.com/n":{"body":{"n":42}}}}}"#;
+        let reply = run(&parts(&[SOURCE, WIDGET], &files, extra));
+        let status = text(&reply, "status");
+        assert_eq!(reply.get("ok"), Some(&Value::Bool(true)), "{status}");
+        // The widget draws what the source made, without its `_` values.
+        assert!(status.contains("source: ok") && status.contains("n 42 seen nil"), "{status}");
+        assert!(reply.get("image").is_some());
+        // Typed sample data for the input wins over the source's.
+        let extra = r#"{"data":{"count":{"n":"typed"}}}"#;
+        assert!(text(&run(&parts(&[SOURCE, WIDGET], &files, extra)), "status").contains("n typed"));
+
+        // A source-only package and a widget-only one are linked by a scene, by kind.
+        let (_, source) = build(&parts(&[SOURCE], &[("fetch.lua", FETCH)], "{}")).unwrap();
+        let widget =
+            parts(&[WIDGET], &[("draw.lua", DRAW)], "{}").replace(r#"\"id\":\"count\""#, r#"\"id\":\"shows\""#);
+        let (_, widget) = build(&widget).unwrap();
+        assert!(source.widget.is_none() && widget.source.is_none() && widget.id == "shows");
+        let manifests = |script: &str| match script {
+            "package:count/source" => source.source.as_ref().map(|p| p.manifest_text.clone()),
+            "package:shows/widget" => widget.widget.as_ref().map(|p| p.manifest_text.clone()),
+            _ => None,
+        };
+        let scene = from_json(
+            r#"{"sources":[{"id":"n","script":"package:count/source"}],
+                "widgets":[{"script":"package:shows/widget","at":[0,0],"size":[1,1],"inputs":{"count":"n"}}]}"#,
+        )
+        .unwrap();
+        let (sources, placed) =
+            scene::validate_scene(&scene::parse_sources(&scene).unwrap(), &scene::parse(&scene).unwrap(), &manifests)
+                .unwrap();
+        // Its data is private, so showing it makes the screen private.
+        assert!(scene::reads_private(&sources, &placed, &manifests));
+    }
+
+    #[test]
+    fn a_copy_of_a_source_builds_and_opens_again() {
+        let manifest =
+            r#"{"provides":"calendar/1","private":true,"settings":[{"key":"url","label":"U","type":"secret_site"}]}"#;
+        let copy = copy_source("ics", "function fetch() end", Some(manifest)).unwrap();
+        let (_, package) = build(&to_json(&copy)).unwrap();
+        assert_eq!((package.id.as_str(), package.widget.is_none()), ("my-ics", true));
+        assert!(package.source.as_ref().unwrap().manifest.private);
+        assert_eq!(build(&to_json(&open_package(&package).unwrap())).unwrap().1.hash, package.hash);
+        assert!(copy_source("s", "", Some(r#"{"fetch":false,"push":true}"#)).is_err());
+        assert_eq!(open_request(r#"{"source":"ics"}"#).unwrap(), Open::Source("ics".into()));
+        assert!(open_request(r#"{"source":"a","widget":"b"}"#).is_err());
     }
 
     #[test]

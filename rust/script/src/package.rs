@@ -3,6 +3,8 @@
 //! that can be checked without running it, and [`Package::permissions`] says in plain words
 //! what it may do, for the approval screen. Nothing here runs a package.
 
+use opentabula_core::approval;
+use opentabula_core::font::sans18;
 use opentabula_core::json::{from_json, to_json};
 use opentabula_core::sha256::{hex, sha256};
 use opentabula_core::slots::Value;
@@ -16,6 +18,9 @@ const WIDGET_REQUIRES: [&str; 3] = ["core/1", "draw/1", "slots/1"];
 const MODULES: [&str; 5] = ["time/1", "text/1", "json/1", "qr/1", "xml/1"];
 const MAX_USES: usize = 8;
 const MAX_NAME: usize = 40;
+/// The room for the list on the panel's question: pixels across, and lines of 18 point text.
+pub const APPROVAL_WIDTH: i32 = 724;
+pub const APPROVAL_ROWS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackageKind {
@@ -223,6 +228,7 @@ fn source_part(value: &Value, files: &[(String, Vec<u8>)]) -> Result<Part, Strin
             "tolerance_minutes",
             "settings",
             "title",
+            "private",
         ],
         "source",
     )?;
@@ -257,7 +263,8 @@ fn source_part(value: &Value, files: &[(String, Vec<u8>)]) -> Result<Part, Strin
     section.set("pages", pages.is_some());
     let manifest_text = to_json(&section);
     let manifest = Manifest::parse(&manifest_text).map_err(|e| format!("source: {e}"))?;
-    if manifest.hosts.is_empty() && !manifest.settings.iter().any(|s| matches!(s.kind, Kind::Site { .. })) {
+    let own_address = |k: &Kind| matches!(k, Kind::Site { .. } | Kind::Secret);
+    if manifest.hosts.is_empty() && !manifest.settings.iter().any(|s| own_address(&s.kind)) {
         if requires.iter().any(|r| r == "http/1") {
             return Err("source: it asks for \"http/1\" but lists no hosts and has no site setting".into());
         }
@@ -348,39 +355,98 @@ impl Package {
 
     /// What the package may do, one plain line each, for the approval screen.
     pub fn permissions(&self) -> Vec<String> {
-        let mut out = Vec::new();
+        let (mut out, may) = self.allows(None, false);
+        out.extend(may);
+        out
+    }
+
+    /// What approving it allows: the lines that must be read in full (what it sends and
+    /// where, what it is given), and the lesser ones. With `update`, `old` is the version it
+    /// replaces, if that is to hand: what the new one adds is marked.
+    fn allows(&self, old: Option<&Package>, update: bool) -> (Vec<String>, Vec<String>) {
+        let (mut must, mut may) = (Vec::new(), Vec::new());
+        let before = old.filter(|_| update).map(|old| old.source.as_ref().map(|s| &s.manifest));
+        // " (new)" for what an earlier version at hand did not have.
+        let new = |had: &dyn Fn(&Manifest) -> bool| match before {
+            Some(m) if !m.is_some_and(had) => " (new)",
+            _ => "",
+        };
         if let Some(source) = &self.source {
             let m = &source.manifest;
             if !m.hosts.is_empty() {
-                out.push(format!("Sends requests to {}", m.hosts.join(", ")));
+                let hosts: Vec<String> =
+                    m.hosts.iter().map(|h| format!("{h}{}", new(&|o| o.hosts.contains(h)))).collect();
+                must.push(format!("Sends requests to {}", hosts.join(", ")));
             }
             for s in &m.settings {
-                if matches!(s.kind, Kind::Site { .. }) {
-                    out.push(format!("Sends requests to the address you enter for \"{}\"", s.label));
-                }
-            }
-            if !source.entry.is_empty() {
-                out.push(format!("Fetches about every {} minutes", m.every_minutes));
+                let what = match s.kind {
+                    Kind::Site { .. } => "Sends requests to the address you enter for",
+                    Kind::Secret => "Sends requests to the secret address you enter for",
+                    Kind::SecretText => "Is given the secret you enter for",
+                    _ => continue,
+                };
+                let same = |o: &Manifest| {
+                    o.settings
+                        .iter()
+                        .any(|x| x.key == s.key && core::mem::discriminant(&x.kind) == core::mem::discriminant(&s.kind))
+                };
+                must.push(format!("{what} \"{}\"{}", s.label, new(&same)));
             }
             if source.pages.is_some() {
-                out.push(format!("Serves pages to anyone on your network at /apps/{}/", self.id));
+                must.push(format!("Serves pages to anyone on your network at /apps/{}/", self.id));
             }
             if m.push {
-                out.push("Takes data pushed to it with a key".to_string());
+                must.push("Takes data pushed to it with a key".to_string());
+            }
+            if !m.private && before.flatten().is_some_and(|o| o.private) {
+                must.push("No longer keeps its data private".to_string());
+            }
+            if m.private {
+                may.push("Keeps its data private: the web screen then needs the code".to_string());
+            }
+            if !source.entry.is_empty() {
+                may.push(format!("Fetches about every {} minutes", m.every_minutes));
             }
             if let Some(kind) = &m.provides {
-                out.push(format!("Fills a data set of kind {kind}"));
+                may.push(format!("Fills a data set of kind {kind}"));
             }
         }
         if let Some(widget) = &self.widget {
             for i in &widget.manifest.inputs {
-                out.push(format!("Draws data of kind {} ({})", i.accepts, i.label));
+                may.push(format!("Draws data of kind {} ({})", i.accepts, i.label));
             }
         }
-        if out.iter().all(|l| !l.starts_with("Sends requests")) {
-            out.push("Sends nothing anywhere".to_string());
+        if must.iter().all(|l| !l.starts_with("Sends requests")) {
+            must.push("Sends nothing anywhere".to_string());
         }
-        out
+        (must, may)
+    }
+
+    /// The list on the panel's question, or `None` if what must be read does not fit: such a
+    /// package is not offered. `update` says it replaces a version, `old` is that one if it
+    /// is to hand, `keeps` the saved secrets it would be handed, and `written` says it was
+    /// written in the device's own editor.
+    pub fn approval(
+        &self,
+        old: Option<&Package>,
+        update: bool,
+        keeps: &[String],
+        written: bool,
+    ) -> Option<Vec<String>> {
+        let (mut must, mut may) = self.allows(old, update);
+        if written && self.widget.is_some() {
+            must.push("Its widget reads what the screen can show, your calendar included".to_string());
+        }
+        if !keeps.is_empty() {
+            must.push(format!("It gets what you saved: {}", keeps.join(", ")));
+        }
+        if update && self.source.is_some() {
+            must.push("It keeps the data its source already fetched".to_string());
+        }
+        if written && self.source.is_some() {
+            may.push("Its source cannot read your calendar or other data sets".to_string());
+        }
+        approval::list(sans18(), &must, &may, APPROVAL_WIDTH, APPROVAL_ROWS)
     }
 
     /// The Lua files this package needs, as `(name, text)`: for the host to give `require`.
@@ -464,8 +530,8 @@ mod tests {
             [
                 "Serves pages to anyone on your network at /apps/room/",
                 "Takes data pushed to it with a key",
-                "Fills a data set of kind bookings/1",
                 "Sends nothing anywhere",
+                "Fills a data set of kind bookings/1",
             ]
         );
         let push_only =
@@ -483,6 +549,49 @@ mod tests {
         assert_eq!(l.permissions(), ["Sends nothing anywhere"]);
         let uses = MANIFEST.replace(r#""version": "1.2.0","#, r#""version": "1.2.0", "uses": ["charts@2"],"#);
         assert_eq!(parse(&build(&uses)).unwrap().uses, ["charts@2"]);
+    }
+
+    #[test]
+    fn secrets_and_private_data_are_said() {
+        let manifest = r#"{"kind":"widget","id":"cal2","name":"Cal","version":"1.0.0",
+          "source":{"entry":"fetch.lua","private":true,"requires":["data/1","http/1"],
+          "settings":[{"key":"url","label":"Address","type":"secret_site"}]}}"#;
+        let p = parse(&build(manifest)).unwrap();
+        assert!(p.source.as_ref().unwrap().manifest.private);
+        let lines = p.permissions();
+        assert_eq!(lines[0], "Sends requests to the secret address you enter for \"Address\"");
+        assert!(lines.iter().any(|l| l.contains("private")) && !lines.iter().any(|l| l.contains("nothing")));
+        let token = MANIFEST
+            .replace(r#""default": 5 }]"#, r#""default": 5 }, {"key":"token","label":"Token","type":"secret_text"}]"#);
+        let said = "Is given the secret you enter for \"Token\"".to_string();
+        assert!(parse(&build(&token)).unwrap().permissions().contains(&said));
+    }
+
+    #[test]
+    fn the_question_shows_every_host_and_marks_what_an_update_adds() {
+        let old = parse(&build(MANIFEST)).unwrap();
+        let changed = MANIFEST.replace(
+            r#""hosts": ["inventory.example.com"]"#,
+            r#""hosts": ["inventory.example.com", "other.example.org"]"#,
+        );
+        let new = parse(&build(&changed)).unwrap();
+        let keeps = ["stock token".to_string()];
+        let text = new.approval(Some(&old), true, &keeps, true).unwrap().join(" ");
+        for want in ["other.example.org (new)", "calendar", "It gets what you saved: stock token", "keeps the data"] {
+            assert!(text.contains(want), "{want}: {text}");
+        }
+        assert!(!text.contains("inventory.example.com (new)"), "{text}");
+        // A first install marks nothing; replacing a widget-only version marks the hosts.
+        let first = new.approval(None, false, &[], false).unwrap().join(" ");
+        assert!(!first.contains("(new)") && !first.contains("keeps the data"), "{first}");
+        let widget_only = Package { source: None, ..old.clone() };
+        let text = new.approval(Some(&widget_only), true, &[], false).unwrap().join(" ");
+        assert!(text.contains("inventory.example.com (new)"), "{text}");
+        // Hosts too long to show whole: no question at all.
+        let long: Vec<String> =
+            (0..8).map(|i| format!("\"{}{i}.example.com\"", "wide-subdomain-name.".repeat(4))).collect();
+        let crowded = MANIFEST.replace(r#"["inventory.example.com"]"#, &format!("[{}]", long.join(",")));
+        assert!(parse(&build(&crowded)).unwrap().approval(None, false, &[], false).is_none());
     }
 
     #[test]

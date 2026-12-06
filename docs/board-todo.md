@@ -43,8 +43,23 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
 11. **Package editor** (`/code`, [app-contract.md](app-contract.md), "Writing a package on the
     device"): tried twice 2026-12-05 on USB power, by script; the page in a browser only against the
     emulator. **Left:** the page in a browser against the board, using the code from the screen;
-    physical buttons; a preview with a real calendar set; over the access point; on battery. Two
-    small warts in the replies are noted there.
+    physical buttons; a preview with a real calendar set; over the access point; on battery. The two
+    misleading replies found then are fixed (tried 2026-12-06). **Also to try, by hand:** hold the
+    top button while a second draft replaces the question; nothing should be installed until it is
+    pressed again.
+
+12. **Tabs on the device page** (Home, Scenes, Sensors, Code, Settings): looked at on the board
+    2026-12-06 in a desktop browser, with the settings window closed and open; phone width only
+    against a stand-in. Nothing was saved from the new tabs. **To try:** on a phone, from the QR
+    code, saving a setting and applying a screen, and over the access point.
+
+13. **Sources in the package editor.** On the board 2026-12-06, by script with a temporary admin
+    password: a preview of a new source and widget ran; an endless loop in `fetch` previewed as
+    an error without a restart; the approval screen showed five hosts and a `secret_text` in full
+    (the eighth line, "and 2 more", sits close above the rule), and another button declined it.
+    **To try:** hold top to install, place it with a widget, enter the secret over the access
+    point, watch it fetch; install a changed draft with one more host and check "(new)" and the
+    kept-secret line; a copy of `feed`; the `/code` page in a browser against the board.
 
 ## Build next (needs the board)
 

@@ -66,8 +66,10 @@ says it is out of date and when it was last updated.
 
 ## Web interface
 
-Once on Wi-Fi, the board serves `http://opentabula.local/`: the image currently
-on the panel and the device status. The same is available to programs and LLMs,
+Once on Wi-Fi, the board serves `http://opentabula.local/`. A bar at the top leads to **Home**
+(the image currently on the panel and the device status), **Scenes** (your scene, ready-made ones and the editors),
+**Sensors**, **Code** (the package editor, Rust firmware only) and **Settings**. Changing anything
+needs the settings page open on the device (middle button) or the admin password. The same is available to programs and LLMs,
 described at `/api.md` (also [docs/api.md](docs/api.md)):
 
 | Path | Returns |

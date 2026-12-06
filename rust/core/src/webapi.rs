@@ -240,21 +240,21 @@ pub const ROUTES: [Route; 32] = [
         post: false,
         path: "/code",
         content_type: "text/html; charset=utf-8",
-        doc: "Package editor: write a widget package (`manifest.json` and Lua), preview it, download it or install it.",
+        doc: "Package editor: write a package (`manifest.json` and Lua: a source that fetches, a widget that draws, or both), preview it, download it or install it.",
     },
     Route {
         endpoint: Endpoint::CodeOpen,
         post: true,
         path: "/code/open",
         content_type: "application/json",
-        doc: "Body `{}`: `{widgets, packages}`, what can be opened. `{\"widget\": NAME}` (a built-in one, copied as a new package) or `{\"package\": ID}` (installed): `{files: {NAME: TEXT}}`. Needs the code or password in `X-Code`. Changes nothing.",
+        doc: "Body `{}`: `{widgets, sources, packages}`, what can be opened. `{\"widget\": NAME}` or `{\"source\": NAME}` (a built-in one, copied as a new package) or `{\"package\": ID}` (installed): `{files: {NAME: TEXT}}`. Needs the code or password in `X-Code`. Changes nothing.",
     },
     Route {
         endpoint: Endpoint::CodePreview,
         post: true,
         path: "/code/preview",
         content_type: "application/json",
-        doc: "Body `{files: {NAME: TEXT}, size?: [columns, rows], settings?: {}, data?: {INPUT: DATA SET}}`: draws the widget without keeping it: `{image, ok, status, box, id, version, permissions, hash}`. The calendar it sees is made up. Always needs the code or password in `X-Code`. Changes nothing.",
+        doc: "Body `{files: {NAME: TEXT}, source?: {settings?, secrets?, http?: {URL: BODY or {status?, headers?, body?}}, data?}, size?: [columns, rows], settings?: {}, data?: {INPUT: DATA SET}}`: tries the draft without keeping it. A source is run with its requests answered from `source.http`: it never uses the network, and sees only the secrets and starting data set sent here. A widget is then drawn; the calendar it sees is made up. `{ok, status, id, version, permissions, hash}`, with `source: {ok, status, requests, data}` for a source and `image`, `box` for a widget. Always needs the code or password in `X-Code`. Changes nothing.",
     },
     Route {
         endpoint: Endpoint::CodePackage,
@@ -268,7 +268,7 @@ pub const ROUTES: [Route; 32] = [
         post: true,
         path: "/settings/code",
         content_type: "text/plain; charset=utf-8",
-        doc: "Body `{files: {NAME: TEXT}}`: asks to keep this widget package. It runs only after the owner holds the top button on the device (`X-Approve` does not do). Widgets only: a package with a source is refused.",
+        doc: "Body `{files: {NAME: TEXT}}`: asks to keep this package: a source that fetches, a widget or both. It runs only after the owner holds the top button on the device (`X-Approve` does not do), and the panel shows every address it sends to. Refused: sources with pages or pushes, libraries, more than the panel can show, and (409) exactly the file already installed.",
     },
 ];
 

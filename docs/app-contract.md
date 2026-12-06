@@ -195,25 +195,51 @@ reading data of other devices, page apps and pushes on the device.
 
 ## Writing a package on the device
 
-**Built 2026-12-05; tried on the PC and on the board ("Tried on the board" below).**
+**Widgets built 2026-12-05; tried on the PC and on the board ("Tried on the board" below).
+Sources added 2026-12-06; tried on the PC only ("Sources in the editor" below).**
 The device serves a package editor at `/code` (`rust/emulator/src/code.html`, shared with the
-emulator): plain text boxes for `manifest.json` and the Lua, no downloaded libraries. A new
-widget can start empty, as a copy of a built-in widget, or from an installed package. Rules:
+emulator): plain text boxes for `manifest.json` and the Lua, no downloaded libraries. A package
+has two optional halves, each with its own box and on/off switch: a **source** that fetches and
+a **widget** that draws. They meet only in a scene, by kind of data, so each half also works
+with other packages or built-in parts. A draft can start empty (a widget, a source or both), as
+a copy of a built-in widget or fetching source, or from an installed package. Rules:
 `rust/script/src/authoring.rs`; routes in [api.md](api.md).
 
-- **Widgets only.** A draft with a `source` (which could use the network) or a library is
-  refused. At most 8 files and 32 KB of text.
+- **Fetching sources and widgets only.** A source that serves pages or takes pushes (both
+  answer the network, and need server mode) and a library are refused. At most 8 files and
+  32 KB of text.
 - **Every request needs the code or the admin password**, previews too, calendar set or not:
   they run Lua sent over the network. With the code only, the settings page must be open on
   the device.
-- **Preview** is drawn by the device with the usual limits, and shows Lua errors and
-  `print` output. The calendar it sees is made up, whatever name the widget reads it by.
-  Weather and sensor readings are the real ones. Sample data for other inputs can be typed in;
-  it is not part of the package.
+- **Preview** runs on the device with the usual limits, and shows Lua errors and
+  `print` output.
+  - A **source** runs `fetch(ctx)` once. Its requests are answered from text typed in the
+    request (`source.http`), checked against the same hosts as a real run; any other address
+    fails and is listed. It starts from a typed data set, sees only typed secrets, never saved
+    ones, and has no slots, so no calendar. Nothing is kept. It gets a draw run's time limit
+    (3 s), not a fetch's.
+  - A **widget** is then drawn. The calendar it sees is made up, whatever name it reads it by.
+    Weather and sensor readings are the real ones; installed sources' data sets are not given.
+    An input of the kind the draft's source provides gets what that source just made, without
+    its `_` values. Sample data for any input can be typed in; it is not part of the package.
 - **Install** builds the stored ZIP, shows name, version, the start of the hash and the
-  permissions on the panel, and waits for the top button. `X-Approve` does not do. The panel
-  says the widget reads what the screen can show, the calendar included: any widget can read
-  `slot("cal")`. A widget has no network, so it cannot send it anywhere.
+  permissions on the panel, and waits for the top button. `X-Approve` does not do. For a
+  widget the panel says it reads what the screen can show, the calendar included: any widget
+  can read `slot("cal")`, but has no network to send it with. A source can send: its settings,
+  secrets and own data set, to its hosts. It cannot read the calendar or another data set.
+- **The panel shows every address in full** (any package, from an address too): the hosts, the
+  settings that take an address or a secret, saved secrets handed on, and the widget's reading
+  line, wrapped over as many lines as they take. Lesser lines are counted ("and 2 more") if the
+  8 lines are full. A package whose list of those does not fit is not offered. On an update,
+  new hosts and settings are marked "(new)" (when the old version is at hand), the panel says
+  the fetched data is kept, and says if it is no longer private.
+- **`"private": true` and secret settings** (`secret_site`, `secret_text`) may be used in a
+  package's source. A `secret_site` counts as an address for `http/1`. Secrets are still entered
+  only over the access point or USB. Replacing a written package with an update hands on its
+  saved secrets as for a downloaded one, listed on the panel: **check the hosts, since a new
+  draft may send them somewhere new**. The actual address of a `site` setting is approved when a
+  scene uses it, as before (there the password with `X-Approve` does do). Firmware from before
+  2026-12-06 refuses a package that has `"private"` in its source.
 - **Download ZIP** gives the same bytes, to host and add on another device.
 - **The device's copy is the only one** (apart from a ZIP you downloaded, and the draft the
   browser keeps). Unload, load and update by address are refused for it; installing a changed
@@ -223,7 +249,9 @@ widget can start empty, as a copy of a built-in widget, or from an installed pac
   still read the list after a rollback (that older firmware has not been tried with it).
 - **Plain HTTP:** others on the network can read or alter the code, password, draft and
   download on the way. The button press shows permissions and a hash, not the Lua, so it does
-  not show that the Lua arrived unaltered.
+  not show that the Lua arrived unaltered. An altered source could send its secrets and data to
+  the hosts shown; an added host shows on the panel. The page does not keep typed preview
+  secrets in the browser, and they should be made up: they cross the network.
 - **Emulator:** `serve` and `edit` serve the same page. "Install" writes the files to
   `layouts/packages/ID/` (beside the edited scene's folder for `edit`), with no code or
   button. The emulator's scene editor cannot place a package yet.
@@ -270,14 +298,25 @@ added from an address (host tests only); older firmware reading a library that h
 package.
 
 A wart: `/settings/package` answers `update` and `load` of a written package with 202 and
-"Downloading..." before refusing; the refusal is in `status.json`'s `package`. Likewise,
-`/settings/code` with a draft identical to the installed package answers 202 "hold the top button",
-asks nothing, and notes "not installed: that is the file already in the library". While a question
-waits, the note of a later package change takes the place of "waiting for you to hold the top
-button".
+"Downloading..." before refusing; the refusal is in `status.json`'s `package`.
 
-Not yet: sources, library packages, editing static files that are not text, and removing a
-package from the page (use `/settings/package`).
+Fixed and tried on the board 2026-12-06: `/settings/code` with exactly the installed file answers
+409 and asks nothing; while a package question waits, a later package note ends with "waiting for
+you to hold the top button".
+
+A button already down when a question comes up, or replaces another, answers nothing: it takes a
+new press, so a draft swapped under a hold is not allowed by it (host test only; the USB console's
+presses cannot overlap a redraw).
+
+**Sources in the editor (2026-12-06):** host tests in `rust/script` (authoring, package) and
+`rust/core` (the panel's list), the emulator's copy of every fetching built-in source, and the
+page in a browser against the emulator (`edit`): both halves, source only, a copy of the feed
+source previewed on a typed feed and written to a folder, phone width. **Not tried on the
+board:** any of it, including the firmware build's new approval page, a preview of a source
+on the web server's thread, and a written source fetching.
+
+Not yet: sources with pages or pushes, library packages, editing static files that are not
+text, and removing a package from the page (use `/settings/package`).
 
 ## Library and loading
 

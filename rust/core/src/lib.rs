@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod address;
+pub mod approval;
 pub mod canvas;
 pub mod dates;
 pub mod encoding;

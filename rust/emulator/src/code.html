@@ -24,68 +24,143 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 #view img { display: block; max-width: none; image-rendering: pixelated; transform-origin: 0 0; }
 #status { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, monospace; }
 #status.bad { color: var(--bad); }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; padding: 4px 10px 10px; min-width: 0; }
+legend { padding: 0 4px; }
+legend label { display: flex; gap: 6px; align-items: center; font-size: 15px; color: var(--fg); font-weight: bold; }
+#made { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 20em; overflow: auto; }
+.sections { display: flex; flex-wrap: wrap; gap: 2px; }
+.sections a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
+.sections a:hover { background: rgba(136, 136, 136, 0.15); }
+.sections a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
+@media (max-width: 440px) { .sections { gap: 0; } .sections a { padding-left: 5px; padding-right: 5px; } }
 </style>
 </head>
 <body>
+<nav class="sections" aria-label="Sections"><a href="/">Home</a><a href="/#tab=scenes">Scenes</a><a href="/#tab=sensors">Sensors</a><a href="/code" aria-current="page">Code</a><a href="/#tab=settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a></nav>
 <h1>Package editor</h1>
-<p class="hint">Write a widget package: its <code>manifest.json</code> and Lua (<a href="/api.md">draw API</a>).
-  Widgets only: they draw, and cannot use the network. Once installed, place it with the <a href="/editor">scene editor</a>.
-  <a href="/">Device page</a>.</p>
-<p class="hint">This page uses plain HTTP: others on your network could read or change what you send, the code or password included.
+<p class="hint">Write a package: its <code>manifest.json</code> and Lua (<a href="/api.md">API</a>).
+  It has a <b>source</b> that fetches data, a <b>widget</b> that draws, or both. The two meet only in a scene, by kind of
+  data: a widget's input takes any source of that kind, so each half also works with other packages.
+  Once installed, place it with the <a href="/editor">scene editor</a>.</p>
+<p class="hint">This page uses plain HTTP: others on your network could read or change what you send, the code or password
+  included. A source can send data away: check the addresses on the panel before you allow it.
   Your text is also kept in this browser until you replace it.</p>
 
 <div class="row">
   <label>Code on the device, or the admin password
     <br><input id="code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"></label>
-  <label>Start from<br><select id="from"><option value="new">A new, empty widget</option></select></label>
-  <button type="button" id="list">List widgets</button>
+  <label>Start from<br><select id="from">
+    <option value="new:widget">A new, empty widget</option>
+    <option value="new:source">A new source</option>
+    <option value="new:both">A new source and widget</option>
+  </select></label>
+  <button type="button" id="list">List more</button>
   <button type="button" id="open">Open</button>
 </div>
 
 <label>manifest.json<textarea id="manifest" rows="14" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
-<label><span id="entry">draw.lua</span><textarea id="lua" rows="22" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
-<p class="hint" id="others" hidden></p>
-<details>
-  <summary class="hint">Preview data (not part of the package)</summary>
-  <label>Settings and sample data, as JSON: <code>{"settings": {}, "data": {"input name": {}}}</code>
-    <textarea id="samples" rows="5" spellcheck="false">{}</textarea></label>
-</details>
 
+<fieldset>
+  <legend><label><input type="checkbox" id="has-source"> Fetches data (source)</label></legend>
+  <div id="part-source">
+    <p class="hint">Runs on a timer. It can reach only the hosts it lists, or an address you enter. It cannot draw, and
+      cannot read your calendar or other data. Only fetching: no pages or pushes here.</p>
+    <label><span id="entry-source">fetch.lua</span><textarea id="lua-source" rows="18" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
+    <details open>
+      <summary class="hint">Made-up answers for the preview (not part of the package)</summary>
+      <label>As JSON: <code>{"settings": {}, "secrets": {}, "data": {}, "http": {"https://...": "body"}}</code>
+        (an answer may also be <code>{"status": 404, "headers": {}, "body": ""}</code>)
+        <textarea id="samples-source" rows="6" spellcheck="false" autocapitalize="none" autocorrect="off">{}</textarea></label>
+      <p class="hint">A preview never uses the network or anything saved on the device. Type made-up secrets, never real ones.</p>
+    </details>
+  </div>
+</fieldset>
+
+<fieldset>
+  <legend><label><input type="checkbox" id="has-widget"> Draws (widget)</label></legend>
+  <div id="part-widget">
+    <p class="hint">Draws when its screen is shown. It never uses the network.</p>
+    <label><span id="entry-widget">draw.lua</span><textarea id="lua-widget" rows="20" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
+    <details>
+      <summary class="hint">Preview data (not part of the package)</summary>
+      <label>Settings and sample data, as JSON: <code>{"settings": {}, "data": {"input name": {}}}</code>.
+        An input of the kind your source provides gets what the source made, unless given here.
+        <textarea id="samples-widget" rows="5" spellcheck="false" autocapitalize="none" autocorrect="off">{}</textarea></label>
+    </details>
+    <div class="row">
+      <label>Size, cells (columns x rows)<br><select id="size"><option value="">Smallest it allows</option></select></label>
+    </div>
+    <p class="hint">The preview's calendar is made up. An installed widget can read your real one.</p>
+  </div>
+</fieldset>
+
+<p class="hint" id="others" hidden></p>
 <div class="row">
-  <label>Size, cells (columns x rows)<br><select id="size"><option value="">Smallest it allows</option></select></label>
   <button type="button" id="preview" class="primary">Preview</button>
   <button type="button" id="download">Download ZIP</button>
   <button type="button" id="install">Install on the device</button>
 </div>
-<p class="hint">Preview is drawn by the device, with a made-up calendar. An installed widget can read your real one.</p>
 <p id="status" role="status"></p>
 <div id="view" hidden><img id="image" alt="Preview of the widget"></div>
+<pre id="made" hidden></pre>
 
 <script>
 const $ = id => document.getElementById(id);
 const DRAFT = "opentabula-draft";
-const NEW = {
-  "manifest.json": `{
-  "kind": "widget",
-  "id": "my-widget",
-  "name": "My widget",
-  "version": "1.0.0",
-  "widget": {
-    "entry": "draw.lua",
-    "sizes": [[1, 1]],
-    "requires": ["core/1", "draw/1", "slots/1"],
-    "modules": ["time/1", "text/1"]
-  }
-}
-`,
-  "draw.lua": `function render(ctx)
+const HALVES = ["source", "widget"];
+const ENTRY = { source: "fetch.lua", widget: "draw.lua" };
+
+const FETCH = `function fetch(ctx)
+  local json = require("json/1")
+  local status, body = http.get("https://api.example.com/value.json")
+  if status ~= 200 then
+    -- Keep the earlier value and say why it is old.
+    data.set("error", status and ("HTTP " .. status) or body)
+    return
+  end
+  data.set("value", json.decode(body).value)
+  data.set("error", nil)
+end
+`;
+const HELLO = `function render(ctx)
   text(WIDTH // 2, HEIGHT // 2 - 12, "Hello", { font = "bold24", align = "center", max_w = WIDTH - 16 })
 end
-`,
-};
-// Every file of the draft; the manifest and the entry file are edited, the rest kept as they are.
-let files = { ...NEW };
-let entry = "draw.lua";
+`;
+const SHOW = `function render(ctx)
+  local d = slot("value")
+  local shown = d and d.value and tostring(d.value) or "no data"
+  text(WIDTH // 2, HEIGHT // 2 - 12, shown, { font = "bold24", align = "center", max_w = WIDTH - 16 })
+end
+`;
+const ANSWERS = `{"http": {"https://api.example.com/value.json": {"body": {"value": 42}}}}`;
+
+const sourcePart = () => ({
+  entry: "fetch.lua", provides: "my-value/1", requires: ["core/1", "data/1", "http/1"], modules: ["json/1"],
+  hosts: ["api.example.com"], every_minutes: 60,
+});
+function widgetPart(manifest) {
+  const part = { entry: "draw.lua", sizes: [[1, 1]], requires: ["core/1", "draw/1", "slots/1"], modules: ["time/1", "text/1"] };
+  const kind = manifest.source && manifest.source.provides;
+  if (kind) part.inputs = [{ name: "value", label: "Value", accepts: kind }];
+  return part;
+}
+
+// A new draft with a source, a widget or both.
+function fresh(what) {
+  const id = { widget: "my-widget", source: "my-source", both: "my-package" }[what];
+  const manifest = { kind: "widget", id, name: id.replace("my-", "My "), version: "1.0.0" };
+  const out = {};
+  if (what !== "widget") { manifest.source = sourcePart(); out["fetch.lua"] = FETCH; }
+  if (what !== "source") { manifest.widget = widgetPart(manifest); out["draw.lua"] = what === "both" ? SHOW : HELLO; }
+  return { "manifest.json": pretty(manifest) + "\n", ...out };
+}
+
+// Every file of the draft; the manifest and the two entry files are edited, the rest kept as they are.
+let files = {};
+// The file each half's box holds; null for a half the package does not have.
+let entry = { source: null, widget: null };
+// What a half held when it was switched off, to give back.
+let shelf = {};
 
 for (let r = 1; r <= 4; r++) for (let c = 1; c <= 4; c++) $("size").add(new Option(`${c} x ${r}`, `${c},${r}`));
 
@@ -95,35 +170,96 @@ function pretty(value) {
     .replace(/\[\s*((?:\[[^\[\]{}]*\],?\s*)+)\]/g, (all, inner) => `[${inner.trim().replace(/\]\s*,\s*\[/g, "], [")}]`);
 }
 
-function entryOf(text) {
-  try { const e = JSON.parse(text).widget.entry; return typeof e === "string" ? e : null; } catch { return null; }
+const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+function readManifest() {
+  try { const m = JSON.parse($("manifest").value); return isObject(m) ? m : null; } catch { return null; }
 }
 
-function show() {
-  entry = entryOf(files["manifest.json"]) || "draw.lua";
-  $("manifest").value = files["manifest.json"] || "";
-  $("lua").value = files[entry] || "";
-  $("entry").textContent = entry;
-  const others = Object.keys(files).filter(n => n !== "manifest.json" && n !== entry);
+function showParts() {
+  for (const half of HALVES) {
+    $(`has-${half}`).checked = entry[half] !== null;
+    $(`part-${half}`).hidden = entry[half] === null;
+    $(`entry-${half}`).textContent = entry[half] || ENTRY[half];
+  }
+  const others = Object.keys(files).filter(n => n !== "manifest.json" && n !== entry.source && n !== entry.widget);
   $("others").hidden = !others.length;
   $("others").textContent = "Also in the package, kept as they are: " + others.join(", ");
 }
 
+// Brings the files and boxes up to date with each other, following the manifest where it reads:
+// a half added or removed there shows or goes, and a renamed entry file takes its text along.
 function collect() {
   files["manifest.json"] = $("manifest").value;
-  const named = entryOf($("manifest").value);
-  if (named && named !== entry && named !== "manifest.json") {
-    // The manifest renamed the entry file: the text moves with it.
-    delete files[entry];
-    entry = named;
-    $("entry").textContent = entry;
+  for (const half of HALVES) if (entry[half] !== null) files[entry[half]] = $(`lua-${half}`).value;
+  const manifest = readManifest();
+  if (!manifest) return files;
+  for (const half of HALVES) {
+    const part = isObject(manifest[half]) ? manifest[half] : null;
+    const named = part && typeof part.entry === "string" && part.entry !== "manifest.json" ? part.entry : null;
+    if (part && entry[half] === null) {
+      entry[half] = named || ENTRY[half];
+      if (!(entry[half] in files)) files[entry[half]] = (shelf[half] && shelf[half].text) ?? (half === "source" ? FETCH : manifest.source ? SHOW : HELLO);
+      $(`lua-${half}`).value = files[entry[half]];
+    } else if (!part && entry[half] !== null) {
+      shelf[half] = { ...shelf[half], text: $(`lua-${half}`).value };
+      delete files[entry[half]];
+      entry[half] = null;
+    } else if (part && named && named !== entry[half] && !(named in files)) {
+      files[named] = files[entry[half]];
+      delete files[entry[half]];
+      entry[half] = named;
+    }
   }
-  files[entry] = $("lua").value;
+  showParts();
   return files;
 }
 
+// Puts a whole draft into the boxes.
+function load(draft) {
+  files = { ...draft };
+  entry = { source: null, widget: null };
+  $("manifest").value = files["manifest.json"] || "";
+  const manifest = readManifest();
+  for (const half of HALVES) {
+    const part = manifest ? manifest[half] : null;
+    // An unreadable manifest: the usual file names show what there is.
+    const name = isObject(part) ? (typeof part.entry === "string" ? part.entry : ENTRY[half]) : !manifest && ENTRY[half] in files ? ENTRY[half] : null;
+    entry[half] = name;
+    $(`lua-${half}`).value = (name && files[name]) || "";
+  }
+  showParts();
+  collect();
+}
+
+function toggle(half) {
+  const manifest = readManifest();
+  const wanted = $(`has-${half}`).checked;
+  const other = HALVES.find(h => h !== half);
+  let problem = null;
+  if (!manifest) problem = "Make manifest.json readable first.";
+  else if (!wanted && !isObject(manifest[other])) problem = "A package has a source, a widget or both.";
+  if (problem) { showParts(); return say(problem, true); }
+  if (wanted) manifest[half] = (shelf[half] && shelf[half].part) || (half === "source" ? sourcePart() : widgetPart(manifest));
+  else {
+    shelf[half] = { ...shelf[half], part: manifest[half] };
+    delete manifest[half];
+  }
+  $("manifest").value = pretty(manifest) + "\n";
+  collect();
+  keepDraft();
+  say("");
+}
+
+// Secrets typed for a preview are not kept in the browser.
+function keptAnswers() {
+  const text = $("samples-source").value;
+  try { const value = JSON.parse(text); if (!("secrets" in value)) return text; delete value.secrets; return JSON.stringify(value); }
+  catch { return /secrets/.test(text) ? "{}" : text; }
+}
+
 function keepDraft() {
-  try { localStorage.setItem(DRAFT, JSON.stringify({ files: collect(), samples: $("samples").value })); } catch {}
+  try { localStorage.setItem(DRAFT, JSON.stringify({ files: collect(), samples: $("samples-widget").value, answers: keptAnswers(), shelf })); } catch {}
 }
 
 function say(text, bad) {
@@ -131,13 +267,20 @@ function say(text, bad) {
   $("status").className = bad ? "bad" : "";
 }
 
+function typed(id, what) {
+  try { return JSON.parse($(id).value || "{}"); } catch (e) { throw new Error(`${what}: not JSON (${e.message})`); }
+}
+
 function request(withPreviewData) {
   const body = { files: collect() };
   if (withPreviewData) {
-    const extra = JSON.parse($("samples").value || "{}");
-    if (extra.settings) body.settings = extra.settings;
-    if (extra.data) body.data = extra.data;
-    if ($("size").value) body.size = $("size").value.split(",").map(Number);
+    if (entry.source !== null) body.source = typed("samples-source", "Made-up answers");
+    if (entry.widget !== null) {
+      const extra = typed("samples-widget", "Preview data");
+      if (extra.settings) body.settings = extra.settings;
+      if (extra.data) body.data = extra.data;
+      if ($("size").value) body.size = $("size").value.split(",").map(Number);
+    }
   }
   return body;
 }
@@ -164,25 +307,32 @@ function act(id, run) {
 
 act("list", async () => {
   const found = await (await post("/code/open", {})).json();
-  $("from").length = 1;
+  $("from").length = 3;
   for (const id of found.packages) $("from").add(new Option(`Installed package: ${id}`, `package:${id}`));
   for (const name of found.widgets) $("from").add(new Option(`Copy of the widget: ${name}`, `widget:${name}`));
+  for (const name of found.sources) $("from").add(new Option(`Copy of the source: ${name}`, `source:${name}`));
   say("Pick one under \"Start from\", then Open.");
 });
 
 act("open", async () => {
   const [what, name] = $("from").value.split(":");
-  const opened = what === "new" ? { files: { ...NEW } } : await (await post("/code/open", { [what]: name })).json();
-  const edited = JSON.stringify(collect()) !== JSON.stringify(NEW);
-  if (edited && !confirm("Replace what is in the editor?")) return say("");
-  files = opened.files;
+  const opened = what === "new" ? { files: fresh(name) } : await (await post("/code/open", { [what]: name })).json();
+  const now = JSON.stringify(sorted(collect()));
+  const untouched = ["widget", "source", "both"].some(w => JSON.stringify(sorted(fresh(w))) === now);
+  if (!untouched && !confirm("Replace what is in the editor?")) return say("");
   // A copy comes as one long line; a package's own manifest keeps its layout.
-  if (what === "widget") files["manifest.json"] = pretty(JSON.parse(files["manifest.json"]));
-  show();
+  if (what === "widget" || what === "source") opened.files["manifest.json"] = pretty(JSON.parse(opened.files["manifest.json"])) + "\n";
+  shelf = {};
+  $("samples-widget").value = "{}";
+  $("samples-source").value = what === "new" && name !== "widget" ? ANSWERS : `{"settings": {}, "http": {}}`;
+  load(opened.files);
   keepDraft();
   $("view").hidden = true;
+  $("made").hidden = true;
   say("Opened. Nothing is saved on the device until you install it.");
 });
+
+const sorted = object => Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
 
 let drawn = null;
 function fit() {
@@ -198,11 +348,21 @@ function fit() {
 window.addEventListener("resize", fit);
 
 act("preview", async () => {
+  $("view").hidden = true;
+  $("made").hidden = true;
   const out = await (await post("/code/preview", request(true))).json();
-  $("image").src = out.image;
-  $("view").hidden = false;
-  drawn = out.box;
-  fit();
+  if (out.image) {
+    $("image").src = out.image;
+    $("view").hidden = false;
+    drawn = out.box;
+    fit();
+  }
+  if (out.source) {
+    let data = out.source.data;
+    try { data = pretty(JSON.parse(data)); } catch {}
+    $("made").textContent = `Requests: ${out.source.requests.join("\n  ") || "none"}\nData set after the run:\n${data}`;
+    $("made").hidden = false;
+  }
   say(`${out.status}\n${out.id} ${out.version}. Installing it allows: ${out.permissions.join("; ")}.`, !out.ok);
 });
 
@@ -224,28 +384,33 @@ act("install", async () => {
 });
 
 // Tab indents; Escape then Tab leaves the box.
-for (const box of [$("lua"), $("manifest"), $("samples")]) {
+for (const box of document.querySelectorAll("textarea")) {
   let escaped = false;
   box.addEventListener("keydown", e => {
     if (e.key === "Tab" && !e.shiftKey && !escaped) {
       e.preventDefault();
       box.setRangeText("  ", box.selectionStart, box.selectionEnd, "end");
+      box.dispatchEvent(new Event("input"));
     }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("preview").click(); }
     escaped = e.key === "Escape";
   });
   box.addEventListener("input", keepDraft);
 }
+for (const half of HALVES) $(`has-${half}`).addEventListener("change", () => toggle(half));
 
-try {
-  const kept = JSON.parse(localStorage.getItem(DRAFT));
-  if (kept && kept.files && kept.files["manifest.json"] !== undefined) { files = kept.files; $("samples").value = kept.samples || "{}"; }
-} catch {}
+let kept = null;
+try { kept = JSON.parse(localStorage.getItem(DRAFT)); } catch {}
+if (kept && kept.files && kept.files["manifest.json"] !== undefined) {
+  shelf = kept.shelf || {};
+  $("samples-widget").value = kept.samples || "{}";
+  $("samples-source").value = kept.answers || "{}";
+  load(kept.files);
+} else load(fresh("widget"));
 if (location.hash) {
   $("code").value = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);
 }
-show();
 </script>
 </body>
 </html>

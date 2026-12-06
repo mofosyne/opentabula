@@ -134,7 +134,8 @@ one until this one matches it.
   `room [on|off]`, `calendar every [MINUTES]`. Tried on the board on USB power; **not on the battery,
   and with no room sensor.**
 
-- Package editor at `/code`: write, preview, download and install a widget package
+- Package editor at `/code`: write, preview, download and install a package: a widget, a
+  fetching source or both (sources not tried on the board)
   ([docs/app-contract.md](../../docs/app-contract.md), "Writing a package on the device").
   Tried on the board on USB power by script, not yet in a browser against it. About 42 KB more
   image.

@@ -326,6 +326,12 @@ fn authoring_request(
             .and_then(|what| match what {
                 authoring::Open::List => Ok(authoring::list_reply(
                     crate::builtin::widget_names().map(|(name, _)| name),
+                    crate::builtin::source_names()
+                        .filter(|(name, _)| {
+                            let manifest = crate::builtin::manifest(&format!("../sources/{name}.lua"));
+                            authoring::copyable_source(manifest.as_deref())
+                        })
+                        .map(|(name, _)| name),
                     installed.iter().filter(|p| authoring::writable(p).is_ok()).map(|p| p.id.as_str()),
                 )),
                 authoring::Open::Widget(name) => {
@@ -334,6 +340,13 @@ fn authoring_request(
                         .ok_or("there is no such widget")?;
                     let manifest = crate::builtin::manifest(&format!("../widgets/{name}.lua"));
                     authoring::copy_widget(&name, lua, manifest.as_deref())
+                }
+                authoring::Open::Source(name) => {
+                    let (_, lua) = crate::builtin::source_names()
+                        .find(|(n, _)| *n == name)
+                        .ok_or("there is no such source")?;
+                    let manifest = crate::builtin::manifest(&format!("../sources/{name}.lua"));
+                    authoring::copy_source(&name, lua, manifest.as_deref())
                 }
                 authoring::Open::Package(id) => {
                     let package = installed.iter().find(|p| p.id == id).ok_or("there is no such package")?;
@@ -351,7 +364,11 @@ fn authoring_request(
                 .map(|reply| (200, route.content_type, to_json(&reply).into_bytes()))
         }
         Endpoint::CodePackage => authoring::build(&body).map(|(bytes, _)| (200, route.content_type, bytes)),
-        _ => authoring::build(&body).map(|(bytes, _)| {
+        _ => authoring::build(&body).map(|(bytes, package)| {
+            // Nothing would be asked, so the reply must not say to look at the device.
+            if installed.iter().any(|p| p.id == package.id && p.hash == package.hash) {
+                return (409, text, b"That is exactly what is installed: nothing to do.\n".to_vec());
+            }
             let mut s = shared.lock().unwrap();
             if bytes.len() > crate::pkgstore::MAX_FILE {
                 (413, text, b"The package is too large to keep.\n".to_vec())

@@ -696,3 +696,28 @@ fn an_approved_request_is_not_told_to_hold_the_button() {
     assert!(approved_reply(&Change::ServerMode(false)).is_none());
     assert!(approved_reply(&Change::Package(PackageChange::Remove("x".into()))).is_none());
 }
+
+/// A question that replaces another while the top button is being held is not allowed by
+/// that hold: only a press that began with it on the screen counts.
+#[test]
+fn a_hold_begun_before_a_question_does_not_answer_it() {
+    let mut press = Press::default();
+    let mut at = 0;
+    let mut run = |press: &mut Press, down: bool, ms: u32| {
+        let mut events = Vec::new();
+        for _ in 0..ms / 10 {
+            at += 10;
+            events.extend(press.sample(down, at));
+        }
+        events
+    };
+    assert_eq!(run(&mut press, true, 2000), []);
+    press.new_question(true);
+    assert_eq!(run(&mut press, true, 5000), [], "the old press");
+    assert_eq!(run(&mut press, false, 100), [], "nor its release");
+    assert_eq!(run(&mut press, true, 3500), [PressEvent::Hold], "a new one counts");
+    // A question while nothing is down changes nothing.
+    assert_eq!(run(&mut press, false, 100), []);
+    press.new_question(false);
+    assert_eq!(run(&mut press, true, 3500), [PressEvent::Hold]);
+}

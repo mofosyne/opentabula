@@ -61,7 +61,7 @@ use opentabula_core::schedule::{self, Job, Plan};
 use opentabula_script::fetch::{FetchEnv, MAX_BODY};
 use opentabula_script::library::{Library, LOCAL_URL};
 use opentabula_script::manifest::Manifest;
-use opentabula_script::package::Package;
+use opentabula_script::package::{Package, APPROVAL_WIDTH};
 use opentabula_script::scene::{self, Placed, SourceSpec};
 use opentabula_script::secrets;
 use opentabula_script::{run, run_fetch, Context, Limits, ZoneName};
@@ -526,8 +526,8 @@ enum Question {
         bytes: Vec<u8>,
         host: String,
         update: bool,
-        /// For an update: the saved secrets the new version will get ("home token").
-        keeps: Vec<String>,
+        /// What approving it allows, as the lines of the page (`Package::approval`).
+        allows: Vec<String>,
     },
     /// Turn on server mode: the device then answers anyone on the network.
     ServerMode,
@@ -540,6 +540,10 @@ enum Question {
 struct Approval {
     question: Question,
     since: Instant,
+}
+
+fn waiting_note(package: &Package) -> String {
+    format!("{} {}: waiting for you to hold the top button", package.name, package.version)
 }
 
 /// A QR code for the firmware's own pages; none if the text is too long.
@@ -684,6 +688,8 @@ struct Device {
     epoch: Instant,
     next_sources: Option<Instant>,
     approval: Option<Approval>,
+    /// A question came up since the buttons were last read.
+    new_question: bool,
     /// The packages the owner added, and their approvals.
     library: Library,
     /// Presses typed on the USB console (`button top hold`), for the loop to treat
@@ -1469,6 +1475,7 @@ impl Device {
             self.shared().firmware_busy = false; // the new question takes its place
         }
         self.approval = Some(Approval { question, since: Instant::now() });
+        self.new_question = true;
         self.show();
     }
 
@@ -1881,7 +1888,7 @@ impl Device {
                     y += 30;
                 }
             }
-            Question::Package { package, host, update, keeps, .. } => {
+            Question::Package { package, host, update, allows, .. } => {
                 let title = if *update { "Update this package?" } else { "Add this package?" };
                 canvas.text(font("bold32"), 32, 24, title, Black, Align::Left, 736);
                 canvas.fill_rect(32, 70, 736, 2, Black);
@@ -1893,21 +1900,10 @@ impl Device {
                 let digest = package.hash.strip_prefix("sha256:").unwrap_or(&package.hash);
                 canvas.text(font("sans18"), 32, 140, &format!("sha256 {}...", &digest[..digest.len().min(16)]), Black, Align::Left, 736);
                 canvas.text(font("bold24"), 32, 174, "Approving it allows:", Black, Align::Left, 736);
-                let mut lines = package.permissions();
-                if written {
-                    lines.insert(0, "Reads what the screen can show, your calendar included".to_string());
-                }
                 let mut y = 208;
-                for line in lines.iter().take(6) {
-                    canvas.text(font("sans18"), 44, y, &format!("- {line}"), Black, Align::Left, 724);
-                    y += 26;
-                }
-                if !keeps.is_empty() {
-                    let kept = format!("It gets what you saved: {}", keeps.join(", "));
-                    canvas.text(font("bold24"), 32, 366, &kept, Black, Align::Left, 736);
-                }
-                if lines.len() > 6 {
-                    canvas.text(font("sans18"), 44, y, &format!("and {} more", lines.len() - 6), Black, Align::Left, 724);
+                for line in allows {
+                    canvas.text(font("sans18"), 44, y, line, Black, Align::Left, APPROVAL_WIDTH);
+                    y += 24;
                 }
             }
         }
@@ -1974,8 +1970,15 @@ impl Device {
         Ok(())
     }
 
+    /// What happened to a package. While a package question waits, the note keeps saying so.
     fn package_note(&self, note: impl Into<String>) {
-        let note = note.into();
+        let mut note = note.into();
+        if let Some(Approval { question: Question::Package { package, .. }, .. }) = &self.approval {
+            let waiting = waiting_note(package);
+            if note != waiting {
+                note = format!("{note}. {waiting}");
+            }
+        }
         println!("package: {note}");
         self.shared().package_note = note;
     }
@@ -1998,6 +2001,22 @@ impl Device {
         Ok(reply.body)
     }
 
+    /// Asks the owner about a package from `url`, unless the page cannot show in full what
+    /// it sends and is given: then it is not offered.
+    fn ask_package(&mut self, library: Library, package: Package, bytes: Vec<u8>, url: &str, update: bool) {
+        let keeps = self.secrets_for_package(&package, url, update);
+        let installed = builtin::packages();
+        let old = installed.iter().find(|p| p.id == package.id);
+        let written = url.starts_with(LOCAL_URL);
+        let Some(allows) = package.approval(old, update, &keeps, written) else {
+            return self.package_note(format!("{}: asks for more than the screen can show", package.name));
+        };
+        let waiting = waiting_note(&package);
+        let host = net::host_of(url);
+        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update, allows });
+        self.package_note(waiting);
+    }
+
     fn change_package(&mut self, change: PackageChange) {
         match change {
             PackageChange::Add(url) => {
@@ -2009,10 +2028,7 @@ impl Device {
                 });
                 match result {
                     Ok((library, package, bytes)) => {
-                        self.package_note(format!("{} {}: waiting for you to hold the top button", package.name, package.version));
-                        let host = net::host_of(&url);
-                        let keeps = self.secrets_for_package(&package, &url, false);
-                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update: false, keeps });
+                        self.ask_package(library, package, bytes, &url, false);
                     }
                     Err(e) => self.package_note(format!("not added: {e}")),
                 }
@@ -2021,9 +2037,8 @@ impl Device {
                 let mut library = self.library.clone();
                 match library.install_local(&bytes) {
                     Ok((package, update)) => {
-                        self.package_note(format!("{} {}: waiting for you to hold the top button", package.name, package.version));
-                        let host = net::host_of(&format!("{LOCAL_URL}{}", package.id));
-                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update, keeps: Vec::new() });
+                        let url = format!("{LOCAL_URL}{}", package.id);
+                        self.ask_package(library, package, bytes, &url, update);
                     }
                     Err(e) => self.package_note(format!("not installed: {e}")),
                 }
@@ -2041,10 +2056,7 @@ impl Device {
                 });
                 match result {
                     Ok((library, package, bytes)) => {
-                        self.package_note(format!("{} {}: waiting for you to hold the top button", package.name, package.version));
-                        let host = net::host_of(&url);
-                        let keeps = self.secrets_for_package(&package, &url, true);
-                        self.ask(Question::Package { library, package: Box::new(package), bytes, host, update: true, keeps });
+                        self.ask_package(library, package, bytes, &url, true);
                     }
                     Err(e) => self.package_note(format!("not updated: {e}")),
                 }
@@ -3476,6 +3488,7 @@ fn main() {
         epoch: Instant::now(),
         next_sources: None,
         approval: None,
+        new_question: false,
         injected: [None; 3],
         library: match keep::load_library() {
             None => Library::default(),
@@ -3542,6 +3555,12 @@ fn main() {
 
         let now_ms = start.elapsed().as_millis() as u32;
         let down = [top.is_low(), middle.is_low(), bottom.is_low()];
+        // A hold begun before a question came up (or replaced another) does not answer it.
+        if std::mem::take(&mut device.new_question) {
+            for (press, down) in presses.iter_mut().zip(down) {
+                press.new_question(down);
+            }
+        }
         let mut events: Vec<_> = (0..3).map(|i| presses[i].sample(down[i], now_ms)).collect();
         for (event, injected) in events.iter_mut().zip(device.injected.iter_mut()) {
             if let Some(press) = injected.take() {
