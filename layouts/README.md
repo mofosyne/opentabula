@@ -61,6 +61,14 @@ those that differ from the default:
 { "script": "../widgets/days.lua", "at": [0, 3], "size": [4, 1], "settings": { "days": 3 } }
 ```
 
+### Lines round a widget
+
+Any widget entry may have `"border"`: `"box"`, or any of `top`, `bottom`, `left`, `right`
+joined by commas, for example `"border": "top,bottom"`. The host draws a black line 2
+pixels wide along those edges of the widget's box, over its outermost pixels, so widgets
+need no code for it. The scene editor has a Border choice for the selected widget.
+`layouts/scenes/weather.json` uses it to separate the weather widgets.
+
 The checks: a box smaller than `min_size`, an unknown key or a value that does
 not fit is refused when you save in the editor and when the emulator draws a
 scene. A scene already stored on the device never stops a widget: a bad value
@@ -243,12 +251,16 @@ chart.bars(0, 0, WIDTH, HEIGHT, rain, { max = 100, unit = "%", values = true, la
 
 ## Scenes
 
-A scene places widgets on a 4 × 4 grid of 200 × 120 cells, without overlap:
+A scene places widgets on a 20 × 20 grid of 40 × 24 pixel cells, without overlap. It says
+`"grid": [40, 24]` first. A scene without that line counts blocks of 200 × 120 pixels
+(5 cells each way), as scenes did before the fine grid, so older ones still work. A manifest's
+`min_size` counts those blocks; `min_cells` ([columns, rows], 1 to 20) says it in cells,
+for a strip such as `status`. The example is the old `[4, 1]` and `[4, 2]` scene written in cells (the numbers times 5):
 
 ```json
-{ "widgets": [
-  { "script": "../widgets/clock.lua", "at": [0, 0], "size": [4, 1] },
-  { "script": "../widgets/days.lua",  "at": [0, 1], "size": [4, 2] }
+{ "grid": [40, 24], "widgets": [
+  { "script": "../widgets/clock.lua", "at": [0, 0], "size": [20, 5] },
+  { "script": "../widgets/days.lua",  "at": [0, 5], "size": [20, 10] }
 ] }
 ```
 

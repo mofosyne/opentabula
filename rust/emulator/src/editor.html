@@ -37,7 +37,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 #stage img { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 #stage.grid::before { content: ""; position: absolute; inset: 0; pointer-events: none;
   background-image: linear-gradient(to right, rgba(42,100,168,0.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(42,100,168,0.18) 1px, transparent 1px);
-  background-size: 25% 25%; }
+  background-size: 25% 25%; } /* a line every 5 cells, the old 200 x 120 block */
 .box { position: absolute; border: 2px solid var(--accent); background: var(--accent-soft); cursor: move; touch-action: none; }
 .box.selected { box-shadow: 0 0 0 3px rgba(42, 100, 168, 0.35); }
 .box .name { position: absolute; left: 0; top: 0; background: var(--accent); color: #fff; font-size: 12px; padding: 1px 6px; border-bottom-right-radius: 4px; pointer-events: none; }
@@ -136,7 +136,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
       Keys: arrows move the selected box, Shift+arrows resize it, Delete removes it.</p>
   </aside>
   <section>
-    <h2>Screen (4 × 4 cells of 200 × 120)</h2>
+    <h2>Screen (20 × 20 cells of 40 × 24 pixels)</h2>
     <div id="stage" class="grid" tabindex="0" aria-label="Scene grid"><img id="preview" alt="Preview of the scene"></div>
     <div id="status" role="status"></div>
     <div id="settings" hidden></div>
@@ -154,7 +154,8 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 </main>
 <script>
 "use strict";
-const GRID = 4;
+const COLUMNS = 20, ROWS = 20;  // cells of 40 x 24 pixels
+const BLOCK = 5;                // a scene without "grid" counts blocks of 5 cells (200 x 120 pixels)
 const stage = document.getElementById("stage");
 const preview = document.getElementById("preview");
 const statusLine = document.getElementById("status");
@@ -165,7 +166,7 @@ const sourceInfo = {};  // source name -> about, provides, settings
 let sources = [];       // the scene's sources: { id, script, settings }
 // Data a widget input can be linked to besides a source (the device sends none).
 let builtinData = [{ id: "weather", kind: "weather/1" }, { id: "cal", kind: "calendar/1" }, { id: "room", kind: "room/1" }];
-const minSize = name => (info[name] && info[name].min_size) || [1, 1];
+const minSize = name => (info[name] && info[name].min_size) || [BLOCK, BLOCK];
 let selected = -1;
 let selectedSource = -1;  // a source whose settings are shown instead of a widget's
 let dirty = false;
@@ -179,7 +180,7 @@ const nameOf = s => s.startsWith("package:") ? "pkg:" + s.slice(8).replace(/\/wi
 
 function cellSize() {
   const r = stage.getBoundingClientRect();
-  return { w: r.width / GRID, h: r.height / GRID, left: r.left, top: r.top };
+  return { w: r.width / COLUMNS, h: r.height / ROWS, left: r.left, top: r.top };
 }
 
 function cellAt(clientX, clientY) {
@@ -188,17 +189,17 @@ function cellAt(clientX, clientY) {
 }
 
 function fits(at, size, ignore) {
-  if (size[0] < 1 || size[1] < 1 || at[0] < 0 || at[1] < 0 || at[0] + size[0] > GRID || at[1] + size[1] > GRID) return false;
+  if (size[0] < 1 || size[1] < 1 || at[0] < 0 || at[1] < 0 || at[0] + size[0] > COLUMNS || at[1] + size[1] > ROWS) return false;
   return placed.every((p, i) => i === ignore ||
     at[0] >= p.at[0] + p.size[0] || p.at[0] >= at[0] + size[0] ||
     at[1] >= p.at[1] + p.size[1] || p.at[1] >= at[1] + size[1]);
 }
 
 function place(el, at, size) {
-  el.style.left = (at[0] * 25) + "%";
-  el.style.top = (at[1] * 25) + "%";
-  el.style.width = (size[0] * 25) + "%";
-  el.style.height = (size[1] * 25) + "%";
+  el.style.left = (at[0] * 100 / COLUMNS) + "%";
+  el.style.top = (at[1] * 100 / ROWS) + "%";
+  el.style.width = (size[0] * 100 / COLUMNS) + "%";
+  el.style.height = (size[1] * 100 / ROWS) + "%";
 }
 
 function ghost(at, size, ok) {
@@ -274,7 +275,7 @@ function flowModel() {
   const used = new Set();
   const widgets = placed.map((p, index) => {
     const w = info[p.name] || {};
-    const node = { label: p.name, sub: `${p.size[0]} × ${p.size[1]} cells`, needs: [], missing: [] };
+    const node = { label: p.name, sub: `${p.size[0] * 40} × ${p.size[1] * 24} px`, needs: [], missing: [] };
     for (const input of w.inputs || []) {
       const target = p.inputs[input.name];
       const src = sources.find(s => s.id === target);
@@ -559,7 +560,16 @@ function renderSettings() {
   heading.textContent = `${p.name}: settings`;
   panel.append(heading);
   const min = minSize(p.name);
-  if (min[0] > 1 || min[1] > 1) panel.append(note(`Needs at least ${min[0]} × ${min[1]} cells.`));
+  if (min[0] > BLOCK || min[1] > BLOCK) panel.append(note(`Needs at least ${min[0] * 40} × ${min[1] * 24} pixels.`));
+  const border = document.createElement("select");
+  for (const [value, label] of [["", "no lines"], ["box", "a box"], ["top", "a line above"], ["bottom", "a line below"],
+    ["top,bottom", "lines above and below"], ["left", "a line on the left"], ["right", "a line on the right"]]) {
+    border.add(new Option(label, value, false, (p.border || "") === value));
+  }
+  border.onchange = () => { p.border = border.value; changed(); };
+  const borderRow = document.createElement("label");
+  borderRow.append("Border: ", border);
+  panel.append(borderRow);
   for (const input of w.inputs || []) {
     const row = document.createElement("label");
     row.className = "setting";
@@ -601,10 +611,12 @@ function remove(i) {
 
 function sceneJson() {
   const scene = {
+    grid: [40, 24],
     widgets: placed.map(p => {
       const w = { script: script(p.name), at: p.at, size: p.size };
       if (Object.keys(p.inputs).length) w.inputs = p.inputs;
       if (Object.keys(p.settings).length) w.settings = p.settings;
+      if (p.border) w.border = p.border;
       return w;
     }),
   };
@@ -686,14 +698,14 @@ function startResize(e, i) {
 }
 
 function startAdd(e, name) {
-  // Start at 2 x 1 cells (or the widget's smallest size if that is more), or at its
+  // Start at 400 x 120 pixels (10 x 5 cells), or the widget's smallest size if that is more), or at its
   // smallest size where that does not fit.
   const min = minSize(name);
-  const want = [Math.max(2, min[0]), min[1]];
+  const want = [Math.max(2 * BLOCK, min[0]), min[1]];
   let target = null;
   track(e, ev => {
     const c = cellAt(ev.clientX, ev.clientY);
-    const inside = c[0] >= 0 && c[1] >= 0 && c[0] < GRID && c[1] < GRID;
+    const inside = c[0] >= 0 && c[1] >= 0 && c[0] < COLUMNS && c[1] < ROWS;
     if (!inside) { clearGhost(); target = null; return; }
     const size = fits(c, want, -1) ? want : min;
     target = { at: c, size };
@@ -759,8 +771,9 @@ window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); })
 
 async function loadScene() {
   const scene = await (await fetch("/scene.json")).json();
+  const k = scene.grid ? 1 : BLOCK;  // an older scene counted blocks of 200 x 120 pixels
   placed = (scene.widgets || []).map(w => ({
-    name: nameOf(w.script), at: w.at, size: w.size, settings: w.settings || {}, inputs: w.inputs || {},
+    name: nameOf(w.script), at: w.at.map(v => v * k), size: w.size.map(v => v * k), settings: w.settings || {}, inputs: w.inputs || {}, border: w.border || "",
   }));
   sources = (scene.sources || []).map(s => ({ id: s.id, script: s.script, settings: s.settings || {} }));
   selected = -1;

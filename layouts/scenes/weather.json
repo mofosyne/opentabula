@@ -1,0 +1,10 @@
+{
+  "grid": [40, 24],
+  "widgets": [
+    { "script": "../widgets/title.lua", "at": [0, 0], "size": [20, 3], "border": "bottom" },
+    { "script": "../widgets/now.lua", "at": [0, 3], "size": [12, 8], "border": "right" },
+    { "script": "../widgets/today.lua", "at": [12, 3], "size": [8, 8] },
+    { "script": "../widgets/days.lua", "at": [0, 11], "size": [20, 8], "border": "top" },
+    { "script": "../widgets/status.lua", "at": [0, 19], "size": [20, 1] }
+  ]
+}

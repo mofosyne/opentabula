@@ -270,18 +270,19 @@ mod tests {
             placed[1],
             Placed {
                 script: "../widgets/days.lua".into(),
-                at: (0, 1),
-                size: (4, 3),
+                at: (0, 5),
+                size: (20, 15),
                 settings: Value::map(),
-                inputs: Vec::new()
+                inputs: Vec::new(),
+                border: String::new()
             }
         );
         assert_eq!(
             scene::format(&placed),
-            "{\n  \"widgets\": [\n    { \"script\": \"../widgets/clock.lua\", \"at\": [0, 0], \"size\": [2, 1] },\n    \
-             { \"script\": \"../widgets/days.lua\", \"at\": [0, 1], \"size\": [4, 3] }\n  ]\n}\n"
+            "{\n  \"grid\": [40, 24],\n  \"widgets\": [\n    { \"script\": \"../widgets/clock.lua\", \"at\": [0, 0], \"size\": [10, 5] },\n    \
+             { \"script\": \"../widgets/days.lua\", \"at\": [0, 5], \"size\": [20, 15] }\n  ]\n}\n"
         );
-        assert_eq!(scene::format(&[]), "{\n  \"widgets\": []\n}\n");
+        assert_eq!(scene::format(&[]), "{\n  \"grid\": [40, 24],\n  \"widgets\": []\n}\n");
         for (bad, why) in [
             (r#"{"widgets":[{"script":"../widgets/clock.lua","at":[3,0],"size":[2,1]}]}"#, "outside"),
             (r#"{"widgets":[{"script":"../widgets/clock.lua","at":[0,0],"size":[0,1]}]}"#, "outside"),

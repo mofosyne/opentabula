@@ -105,6 +105,10 @@ pub struct Input {
 pub struct Manifest {
     /// Columns and rows of the smallest box the widget draws in.
     pub min_size: (usize, usize),
+    /// The smallest box in grid cells (40 x 24 pixels), for a widget that fits in less than
+    /// `min_size`'s blocks of 200 x 120 pixels, such as a strip one row high. Takes the
+    /// place of `min_size` when present.
+    pub min_cells: Option<(usize, usize)>,
     pub settings: Vec<Setting>,
     /// Hosts a fetch run may contact (exact, lower case); none by default.
     pub hosts: Vec<String>,
@@ -132,6 +136,7 @@ impl Default for Manifest {
     fn default() -> Self {
         Manifest {
             min_size: (1, 1),
+            min_cells: None,
             settings: Vec::new(),
             hosts: Vec::new(),
             provides: None,
@@ -362,6 +367,11 @@ fn read_setting(item: &Value) -> Result<Setting, String> {
 }
 
 impl Manifest {
+    /// The smallest box in grid cells: `min_cells`, or `min_size`'s blocks.
+    pub fn smallest_cells(&self, block: usize) -> (usize, usize) {
+        self.min_cells.unwrap_or((self.min_size.0 * block, self.min_size.1 * block))
+    }
+
     /// Reads a manifest from its JSON text.
     pub fn parse(text: &str) -> Result<Manifest, String> {
         let value = from_json(text).ok_or("not valid JSON")?;
@@ -375,6 +385,13 @@ impl Manifest {
                 return Err("\"min_size\" is [columns, rows], each 1 to 4".into());
             };
             manifest.min_size = (columns as usize, rows as usize);
+        }
+        if let Some(size) = value.get("min_cells") {
+            let cell = |i: usize| size.items().get(i).and_then(Value::as_int).filter(|n| (1..=20).contains(n));
+            let (Some(columns), Some(rows), 2) = (cell(0), cell(1), size.items().len()) else {
+                return Err("\"min_cells\" is [columns, rows], each 1 to 20".into());
+            };
+            manifest.min_cells = Some((columns as usize, rows as usize));
         }
         if let Some(every) = value.get("every_minutes") {
             match every.as_int() {

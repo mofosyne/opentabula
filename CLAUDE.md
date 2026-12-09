@@ -65,8 +65,8 @@ Always render and look at the PNG after changing a layout or widget.
 
 - Full-screen layouts: `firmware/scripts/` (`weather.lua` is the one the device runs).
 - Widgets: `layouts/widgets/`, one Lua file each, drawing into `WIDTH` × `HEIGHT`,
-  which is the widget's box. Scenes: `layouts/scenes/*.json`, widgets on a 4 × 4
-  grid of 200 × 120 cells. Shared Lua (charts, icons): `layouts/lib/`, loaded
+  which is the widget's box. Scenes: `layouts/scenes/*.json`, widgets on a 20 × 20
+  grid of 40 × 24 pixel cells (`"grid": [40, 24]`; a scene without it counts blocks of 200 × 120). Shared Lua (charts, icons): `layouts/lib/`, loaded
   with `require`. Ready-made screens for the web page: `layouts/screens.json` (pictures in
   `docs/screens/`). See [layouts/README.md](layouts/README.md).
 - The draw API is in [docs/api.md](docs/api.md). Slots: `weather` (sample:

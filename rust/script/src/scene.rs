@@ -10,11 +10,18 @@ use opentabula_core::slots::Value;
 use crate::manifest::Manifest;
 use crate::{run_widget, Context, Limits, Outcome};
 
-pub const GRID: usize = 4;
-pub const CELL_W: usize = 200;
-pub const CELL_H: usize = 120;
-/// No more than the grid has cells.
-pub const MAX_WIDGETS: usize = GRID * GRID;
+/// The grid: 20 columns of 40 pixels, 20 rows of 24 pixels on the 800 x 480 screen. A scene
+/// says `"grid": [40, 24]`, the cell size in pixels, so one made for another cell size is
+/// refused, not misdrawn. A cell's width is a multiple of 8, as the frame packs 8 pixels to a byte.
+pub const COLUMNS: usize = 20;
+pub const ROWS: usize = 20;
+pub const CELL_W: usize = 40;
+pub const CELL_H: usize = 24;
+/// Scenes before the fine grid had no `"grid"` and counted blocks of 200 x 120 pixels; each
+/// block is this many cells in each direction. A manifest's `min_size` still counts blocks.
+pub const BLOCK: usize = 5;
+/// A scene holds this many widgets at most.
+pub const MAX_WIDGETS: usize = 16;
 /// The longest scene text the device stores (its slot holds 4000 bytes).
 pub const MAX_SCENE_BYTES: usize = 3800;
 
@@ -54,6 +61,9 @@ pub struct Placed {
     /// Which data each input of the widget draws: input name, then a source id or
     /// a built-in slot name. [`validate_scene`] checks the links.
     pub inputs: Vec<(String, String)>,
+    /// Lines the host draws on the edges of the widget's box: empty for none, or
+    /// "box", or a comma-separated list of "top", "bottom", "left", "right".
+    pub border: String,
 }
 
 /// The widget name in a script path of the form "../widgets/NAME.lua", the
@@ -157,23 +167,58 @@ pub fn parse_sources(scene: &Value) -> Result<Vec<SourceSpec>, String> {
 }
 
 /// Checks a scene: a "widgets" list, each inside the grid and not overlapping.
+/// Checks a border: "", "box", or "top", "bottom", "left", "right" joined by commas.
+pub fn valid_border(text: &str) -> Result<(), String> {
+    if text.is_empty() || text == "box" {
+        return Ok(());
+    }
+    for part in text.split(',') {
+        if !["top", "bottom", "left", "right"].contains(&part.trim()) {
+            return Err(format!("\"border\" is box, or top, bottom, left, right separated by commas, not \"{text}\""));
+        }
+    }
+    Ok(())
+}
+
+/// Which edges (top, bottom, left, right) a border names.
+fn border_edges(text: &str) -> [bool; 4] {
+    if text == "box" {
+        return [true; 4];
+    }
+    let has = |name: &str| text.split(',').any(|part| part.trim() == name);
+    [has("top"), has("bottom"), has("left"), has("right")]
+}
+
 pub fn parse(scene: &Value) -> Result<Vec<Placed>, String> {
     let items = scene.get("widgets").map(Value::items).ok_or("the scene has no \"widgets\" list")?;
     if items.len() > MAX_WIDGETS {
         return Err(format!("at most {MAX_WIDGETS} widgets"));
     }
-    let mut taken = [[false; GRID]; GRID];
+    let scale = match scene.get("grid") {
+        None | Some(Value::Nil) => BLOCK, // a scene from before the fine grid: blocks of 200 x 120
+        Some(grid) => {
+            let cell: Vec<i64> = grid.items().iter().filter_map(Value::as_int).collect();
+            if cell != [CELL_W as i64, CELL_H as i64] {
+                return Err(format!("\"grid\" is [{CELL_W}, {CELL_H}]: the cell size in pixels this device uses"));
+            }
+            1
+        }
+    };
+    let mut taken = [[false; COLUMNS]; ROWS];
     let mut out = Vec::new();
     for (i, widget) in items.iter().enumerate() {
         let script = widget.get("script").and_then(Value::as_str).ok_or(format!("widget {i}: no script"))?;
         let pair = |key: &str| -> Option<(usize, usize)> {
             let items = widget.get(key)?.items();
-            Some((usize::try_from(items.first()?.as_int()?).ok()?, usize::try_from(items.get(1)?.as_int()?).ok()?))
+            Some((
+                usize::try_from(items.first()?.as_int()?).ok()?.checked_mul(scale)?,
+                usize::try_from(items.get(1)?.as_int()?).ok()?.checked_mul(scale)?,
+            ))
         };
         let at = pair("at").ok_or(format!("widget {i}: \"at\" must be [column, row]"))?;
         let size = pair("size").ok_or(format!("widget {i}: \"size\" must be [columns, rows]"))?;
-        if size.0 == 0 || size.1 == 0 || at.0 + size.0 > GRID || at.1 + size.1 > GRID {
-            return Err(format!("widget {i} ({script}): outside the 4 x 4 grid"));
+        if size.0 == 0 || size.1 == 0 || at.0 + size.0 > COLUMNS || at.1 + size.1 > ROWS {
+            return Err(format!("widget {i} ({script}): outside the {COLUMNS} x {ROWS} grid"));
         }
         for row in &mut taken[at.1..at.1 + size.1] {
             for cell in &mut row[at.0..at.0 + size.0] {
@@ -197,7 +242,15 @@ pub fn parse(scene: &Value) -> Result<Vec<Placed>, String> {
             }
             Some(_) => return Err(format!("widget {i} ({script}): \"inputs\" must be an object")),
         };
-        out.push(Placed { script: script.to_string(), at, size, settings, inputs });
+        let border = match widget.get("border") {
+            None | Some(Value::Nil) => String::new(),
+            Some(v) => {
+                let text = v.as_str().ok_or(format!("widget {i} ({script}): \"border\" is text"))?;
+                valid_border(text).map_err(|e| format!("widget {i} ({script}): {e}"))?;
+                text.to_string()
+            }
+        };
+        out.push(Placed { script: script.to_string(), at, size, settings, inputs, border });
     }
     Ok(out)
 }
@@ -246,8 +299,9 @@ pub fn validate_scene(
     for p in placed {
         let name = widget_name(&p.script).unwrap_or(&p.script);
         let manifest = manifest_of(manifests, &p.script, name)?;
-        if p.size.0 < manifest.min_size.0 || p.size.1 < manifest.min_size.1 {
-            return Err(format!("{name}: needs at least {} x {} cells", manifest.min_size.0, manifest.min_size.1));
+        let (least_w, least_h) = manifest.smallest_cells(BLOCK);
+        if p.size.0 < least_w || p.size.1 < least_h {
+            return Err(format!("{name}: needs at least {} x {} pixels", least_w * CELL_W, least_h * CELL_H));
         }
         let settings = manifest.check(&p.settings).map_err(|e| format!("{name}: {e}"))?;
         // Links in the order of the manifest's inputs.
@@ -372,7 +426,13 @@ pub fn widget_info(name: &str, source: &str, manifest: Option<&str>) -> Value {
     };
     let direct: Vec<Value> =
         reads(source).into_iter().filter(|name| !parsed.inputs.iter().any(|i| &i.name == name)).map(Value::from).collect();
-    item.set("min_size", vec![Value::from(parsed.min_size.0 as i64), Value::from(parsed.min_size.1 as i64)])
+    item.set(
+        "min_size",
+        vec![
+            Value::from(parsed.smallest_cells(BLOCK).0 as i64),
+            Value::from(parsed.smallest_cells(BLOCK).1 as i64),
+        ],
+    )
         .set("settings", parsed.describe())
         .set("inputs", parsed.describe_inputs())
         .set("reads", direct);
@@ -439,8 +499,9 @@ pub fn format_scene(sources: &[SourceSpec], placed: &[Placed]) -> String {
                     .collect();
                 format!(", \"inputs\": {{ {} }}", links.join(", "))
             };
+            let border = if p.border.is_empty() { String::new() } else { format!(", \"border\": \"{}\"", p.border) };
             format!(
-                "    {{ \"script\": \"{}\", \"at\": [{}, {}], \"size\": [{}, {}]{inputs}{} }}",
+                "    {{ \"script\": \"{}\", \"at\": [{}, {}], \"size\": [{}, {}]{inputs}{border}{} }}",
                 p.script,
                 p.at.0,
                 p.at.1,
@@ -456,9 +517,9 @@ pub fn format_scene(sources: &[SourceSpec], placed: &[Placed]) -> String {
         format!("  \"sources\": [\n{}\n  ],\n", source_lines.join(",\n"))
     };
     if widget_lines.is_empty() {
-        return format!("{{\n{sources}  \"widgets\": []\n}}\n");
+        return format!("{{\n  \"grid\": [{CELL_W}, {CELL_H}],\n{sources}  \"widgets\": []\n}}\n");
     }
-    format!("{{\n{sources}  \"widgets\": [\n{}\n  ]\n}}\n", widget_lines.join(",\n"))
+    format!("{{\n  \"grid\": [{CELL_W}, {CELL_H}],\n{sources}  \"widgets\": [\n{}\n  ]\n}}\n", widget_lines.join(",\n"))
 }
 
 /// The first sentence of a script's leading `--` comment, at most 140
@@ -541,14 +602,22 @@ pub fn add_page_widget(sources: &[SourceSpec], placed: &[Placed], manifests: Man
     if !sources.iter().any(serves) || placed.iter().any(|p| p.script == PAGE_WIDGET) {
         return None;
     }
+    // A free block of 5 x 5 cells (200 x 120 pixels), the last one in reading order.
     let free = |column: usize, row: usize| {
-        !placed
-            .iter()
-            .any(|p| (p.at.0..p.at.0 + p.size.0).contains(&column) && (p.at.1..p.at.1 + p.size.1).contains(&row))
+        !placed.iter().any(|p| {
+            p.at.0 < column + BLOCK && column < p.at.0 + p.size.0 && p.at.1 < row + BLOCK && row < p.at.1 + p.size.1
+        })
     };
-    let at = (0..GRID * GRID).rev().map(|i| (i % GRID, i / GRID)).find(|&(column, row)| free(column, row))?;
+    let at = (0..COLUMNS / BLOCK * ROWS / BLOCK)
+        .rev()
+        .map(|i| (i % (COLUMNS / BLOCK) * BLOCK, i / (COLUMNS / BLOCK) * BLOCK))
+        .find(|&(column, row)| free(column, row))?;
     let mut out = placed.to_vec();
-    out.push(Placed { script: PAGE_WIDGET.into(), at, size: (1, 1), settings: Value::map(), inputs: Vec::new() });
+    out.push(Placed { script: PAGE_WIDGET.into(), at, size: (BLOCK, BLOCK),
+        settings: Value::map(),
+        inputs: Vec::new(),
+        border: String::new(),
+    });
     (format_scene(sources, &out).len() <= MAX_SCENE_BYTES).then_some(out)
 }
 
@@ -566,6 +635,31 @@ pub fn mark_serving(frame: &mut [u8], placed: &[Placed], slots: &Value) {
     canvas.fill_rect(786, 466, 12, 12, Black);
     canvas.fill_rect(788, 468, 8, 8, White);
     canvas.fill_rect(790, 470, 4, 4, Black);
+}
+
+/// The host's border: a black line, 2 pixels wide, along the named edges of a
+/// widget's box, over the outermost pixels of the box.
+fn draw_border(frame: &mut [u8], p: &Placed, box_w: usize, box_h: usize) {
+    let [top, bottom, left, right] = border_edges(&p.border);
+    if !(top || bottom || left || right) {
+        return;
+    }
+    let (x0, y0) = (p.at.0 * CELL_W, p.at.1 * CELL_H);
+    let mut canvas = Canvas::new(frame);
+    let (w, h) = (box_w as i32, box_h as i32);
+    let (x, y) = (x0 as i32, y0 as i32);
+    if top {
+        canvas.rect(x, y, w, 2, Black);
+    }
+    if bottom {
+        canvas.rect(x, y + h - 2, w, 2, Black);
+    }
+    if left {
+        canvas.rect(x, y, 2, h, Black);
+    }
+    if right {
+        canvas.rect(x + w - 2, y, 2, h, Black);
+    }
 }
 
 /// Draws the widgets into `frame`, each run in its own box with WIDTH and
@@ -645,6 +739,7 @@ pub fn draw(
             let to = (y0 + y) * row_bytes + x0;
             frame[to..to + box_w / 8].copy_from_slice(&own[from..from + box_w / 8]);
         }
+        draw_border(frame, p, box_w, box_h);
     }
     mark_serving(frame, placed, slots);
     total
@@ -681,6 +776,7 @@ mod tests {
             size: (1, 1),
             settings: Value::map(),
             inputs,
+            border: String::new(),
         };
         let placed = [widget("a", 0, Vec::new()), widget("b", 1, vec![("events".into(), "cal".into())])];
         let mut frame = vec![0; FRAME_BYTES];
@@ -699,8 +795,8 @@ mod tests {
         );
         assert_eq!(scene[1].settings, Value::map());
         let text = format(&scene);
-        assert!(text.contains(r#""size": [2, 1], "settings": { "days": 3, "title": "Hi" } }"#), "{text}");
-        assert!(!text.contains("clock.lua\", \"at\": [2, 0], \"size\": [1, 1], \"settings\""), "{text}");
+        assert!(text.contains(r#""size": [10, 5], "settings": { "days": 3, "title": "Hi" } }"#), "{text}");
+        assert!(!text.contains("clock.lua\", \"at\": [10, 0], \"size\": [5, 5], \"settings\""), "{text}");
         assert_eq!(placed(&text), scene);
         for bad in [r#""settings": [1]"#, r#""settings": "x""#, r#""settings": 3"#] {
             let text = format!(r#"{{"widgets":[{{"script":"../widgets/days.lua","at":[0,0],"size":[2,1],{bad}}}]}}"#);
@@ -721,7 +817,7 @@ mod tests {
         // The default is dropped, the rest kept.
         assert_eq!(opentabula_core::json::to_json(&checked[0].settings), r#"{"title":"Hi"}"#);
         for (bad, why) in [
-            (r#"{"script":"../widgets/days.lua","at":[0,0],"size":[1,1]}"#, "needs at least 2 x 1"),
+            (r#"{"script":"../widgets/days.lua","at":[0,0],"size":[1,1]}"#, "needs at least 400 x 120 pixels"),
             (
                 r#"{"script":"../widgets/days.lua","at":[0,0],"size":[2,1],"settings":{"days":9}}"#,
                 "days: a whole number",
@@ -767,14 +863,14 @@ mod tests {
     fn describes_widgets_for_the_editor() {
         let info = widget_info("days", "-- Forecast widget. More text.\nlocal x = 1", Some(MANIFEST));
         assert_eq!(info.get("about").and_then(Value::as_str), Some("Forecast widget."));
-        assert_eq!(info.get("min_size").unwrap().items(), [Value::Int(2), Value::Int(1)]);
+        assert_eq!(info.get("min_size").unwrap().items(), [Value::Int(10), Value::Int(5)]);
         let settings = info.get("settings").unwrap().items();
         assert_eq!(settings.len(), 2);
         assert_eq!(settings[0].get("type").and_then(Value::as_str), Some("number"));
         assert_eq!(settings[0].get("max").and_then(Value::as_int), Some(6));
         let none = widget_info("clock", "", None);
         assert_eq!(none.get("settings").unwrap().items().len(), 0);
-        assert_eq!(none.get("min_size").unwrap().items(), [Value::Int(1), Value::Int(1)]);
+        assert_eq!(none.get("min_size").unwrap().items(), [Value::Int(5), Value::Int(5)]);
         let bad = widget_info("x", "", Some("{ nope"));
         assert!(bad.get("problem").is_some() && bad.get("settings").unwrap().items().is_empty());
     }
@@ -792,6 +888,28 @@ mod tests {
         let source = source_info("feed", "", Some(r#"{ "provides": "feed-items/1", "hosts": ["a.example.com"], "private": true }"#));
         assert_eq!(source.get("hosts").unwrap().items(), [Value::from("a.example.com")]);
         assert_eq!(source.get("private"), Some(&Value::Bool(true)));
+    }
+
+    #[test]
+    fn borders_are_parsed_kept_and_drawn_by_the_host() {
+        let scene = from_json(
+            r#"{"widgets":[{"script":"../widgets/a.lua","at":[1,1],"size":[2,1],"border":"top,bottom"}]}"#,
+        )
+        .unwrap();
+        let placed = parse(&scene).unwrap();
+        assert_eq!(placed[0].border, "top,bottom");
+        assert!(format(&placed).contains("\"border\": \"top,bottom\""));
+        for bad in ["\"sides\"", "\"top,diagonal\"", "3"] {
+            let text = format!(r#"{{"widgets":[{{"script":"../widgets/a.lua","at":[0,0],"size":[1,1],"border":{bad}}}]}}"#);
+            assert!(parse(&from_json(&text).unwrap()).unwrap_err().contains("border"), "{bad}");
+        }
+        let mut frame = vec![0xFF; FRAME_BYTES];
+        let source = |_: &str| Some("function render() end".to_string());
+        draw(&placed, &mut frame, &Value::map(), &Value::map(), Context::default(), Limits::default(), &source,
+            &|_| None, None);
+        let black = |x: usize, y: usize| frame[y * 100 + x / 8] & (0x80 >> (x % 8)) == 0;
+        assert!(black(250, 120) && black(250, 121) && black(250, 239)); // the top and bottom lines
+        assert!(!black(250, 130) && !black(200, 180)); // nothing inside, none at the sides
     }
 
     #[test]
@@ -887,11 +1005,11 @@ mod tests {
         let (sources, placed) = scene_parts(text);
         assert_eq!(placed[0].inputs, [("stock".to_string(), "inventory".to_string())]);
         let written = format_scene(&sources, &placed);
-        let expected = "{\n  \"sources\": [\n    { \"id\": \"inventory\", \"script\": \"../sources/inventory.lua\", \"settings\": { \"low_at\": 3 } }\n  ],\n  \"widgets\": [\n    { \"script\": \"../widgets/stock.lua\", \"at\": [0, 0], \"size\": [2, 2], \"inputs\": { \"stock\": \"inventory\" } },\n    { \"script\": \"../widgets/forecast.lua\", \"at\": [2, 0], \"size\": [2, 1], \"inputs\": { \"forecast\": \"weather\" } }\n  ]\n}\n";
+        let expected = "{\n  \"grid\": [40, 24],\n  \"sources\": [\n    { \"id\": \"inventory\", \"script\": \"../sources/inventory.lua\", \"settings\": { \"low_at\": 3 } }\n  ],\n  \"widgets\": [\n    { \"script\": \"../widgets/stock.lua\", \"at\": [0, 0], \"size\": [10, 10], \"inputs\": { \"stock\": \"inventory\" } },\n    { \"script\": \"../widgets/forecast.lua\", \"at\": [10, 0], \"size\": [10, 5], \"inputs\": { \"forecast\": \"weather\" } }\n  ]\n}\n";
         assert_eq!(written, expected);
         assert_eq!(scene_parts(&written), (sources.clone(), placed.clone()));
         // Without sources the older form is unchanged.
-        assert_eq!(format(&placed[..0]), "{\n  \"widgets\": []\n}\n");
+        assert_eq!(format(&placed[..0]), "{\n  \"grid\": [40, 24],\n  \"widgets\": []\n}\n");
         assert!(!format(&placed[1..]).contains("sources"));
         // Bad inputs are refused when reading.
         for bad in [r#""inputs": [1]"#, r#""inputs": "x""#, r#""inputs": {"stock": 5}"#] {
@@ -1159,12 +1277,13 @@ mod tests {
             size,
             settings: Value::map(),
             inputs: Vec::new(),
+            border: String::new(),
         };
-        let some = [widget((0, 0), (4, 3)), widget((3, 3), (1, 1))];
+        let some = [widget((0, 0), (20, 15)), widget((15, 15), (5, 5))];
         let added = add_page_widget(&app, &some, &manifests).unwrap();
-        assert_eq!((added.len(), added[2].script.as_str(), added[2].at, added[2].size), (3, PAGE_WIDGET, (2, 3), (1, 1)));
+        assert_eq!((added.len(), added[2].script.as_str(), added[2].at, added[2].size), (3, PAGE_WIDGET, (10, 15), (5, 5)));
         assert!(add_page_widget(&app, &added, &manifests).is_none(), "once");
-        assert!(add_page_widget(&app, &[widget((0, 0), (4, 4))], &manifests).is_none(), "no room");
+        assert!(add_page_widget(&app, &[widget((0, 0), (20, 20))], &manifests).is_none(), "no room");
         assert!(add_page_widget(&app[..1], &some, &manifests).is_none(), "no page app");
 
         let marked = |placed: &[Placed], on: bool| {
@@ -1210,6 +1329,7 @@ mod tests {
             size: (1, 1),
             settings: Value::map(),
             inputs: vec![("x".into(), target.into())],
+            border: String::new(),
         };
         let sources = [source("s", "secret.lua"), source("o", "open.lua")];
         assert!(reads_private(&sources, &[widget("s")], &manifests));

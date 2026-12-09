@@ -62,8 +62,10 @@ Later candidates, none designed: MQTT, OpenDisplay, CalDAV, vCard.
 
 ## Widgets and scenes
 
-- **Grid**: 4 × 4 cells of 200 × 120 pixels. A widget asks for a smallest size and
-  may offer several; full screen is 4 × 4.
+- **Grid** (fine grid, issue #14, 2026-12-10): 20 × 20 cells of 40 × 24 pixels; a scene says
+  `"grid": [40, 24]`. A scene without it counts blocks of 200 × 120 pixels (5 cells), so older
+  scenes still work. A widget asks for a smallest size in `min_size` (blocks) or `min_cells`;
+  full screen is 20 × 20.
 - **Drawing**: one frame, drawn widget by widget. A widget sees only its own
   width and height, cannot draw outside its box or read pixels.
 - **No overlap**, so a widget cannot cover or fake another.
@@ -297,6 +299,6 @@ firmware's settings area unchanged.
 
 ## Open questions
 
-- Grid size: 4 × 4, or finer?
+- Grid size: decided, 20 × 20 (issue #14).
 - Which modules are in the default build?
 - Updates: see the open decisions in [updates.md](updates.md).

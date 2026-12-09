@@ -374,7 +374,7 @@ widgets needs no press, unless a setting adds a new site.
 }
 ```
 
-- **Grid:** 4 × 4 cells of 200 × 120 pixels; a widget takes one of its `sizes`.
+- **Grid:** 20 × 20 cells of 40 × 24 pixels (older scenes: blocks of 200 × 120); a widget takes one of its `sizes`.
 - **Boxes:** a draw run sees `(0, 0)` at its box's corner, and `WIDTH` and
   `HEIGHT` are its box's size (800 × 480 for a full-screen layout). Drawing
   outside is clipped; pixels cannot be read.
@@ -1192,7 +1192,7 @@ in [Scenes and widgets](#scenes-and-widgets) when packages land (phases 4 and 5)
 - Should export also run on a schedule, and to where, without sending the data
   to an outside service? Only on request for now.
 
-- Grid size: 4 × 4, or finer?
+- Grid size: decided, 20 × 20 (issue #14).
 - Which modules are in the default build?
 - Signing packages and firmware, and over-the-air updates: [updates.md](updates.md).
 - Which sensor chip, if any, does the `room` connector support first?

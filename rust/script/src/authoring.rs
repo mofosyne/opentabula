@@ -149,7 +149,7 @@ fn size_of(request: &Value, manifest: &Manifest) -> Result<(usize, usize), Strin
             let (c, r) = (c as usize, r as usize);
             if c < manifest.min_size.0 || r < manifest.min_size.1 {
                 let (c0, r0) = manifest.min_size;
-                return Err(format!("the widget says it needs at least {c0} x {r0} cells"));
+                return Err(format!("the widget says it needs at least {} x {} pixels", c0 * 200, r0 * 120));
             }
             Ok((c, r))
         }
@@ -378,9 +378,10 @@ fn preview_widget(
     let placed = Placed {
         script: scene::package_script_name(&package.id, scene::PackagePart::Widget),
         at: (0, 0),
-        size,
+        size: (size.0 * scene::BLOCK, size.1 * scene::BLOCK),
         settings,
         inputs: Vec::new(),
+        border: String::new(),
     };
     let source = |_: &str| Some(part.lua.clone());
     let manifests = |_: &str| Some(part.manifest_text.clone());
@@ -412,7 +413,7 @@ fn preview_widget(
         ok: outcome.ok,
         status,
         image: format!("data:image/png;base64,{}", base64(&encode_png(&frame))),
-        size: vec![Value::from((size.0 * scene::CELL_W) as i64), Value::from((size.1 * scene::CELL_H) as i64)],
+        size: vec![Value::from((size.0 * scene::BLOCK * scene::CELL_W) as i64), Value::from((size.1 * scene::BLOCK * scene::CELL_H) as i64)],
     })
 }
 

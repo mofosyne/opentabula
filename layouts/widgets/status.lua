@@ -1,0 +1,22 @@
+-- Status widget: when the weather was updated, the battery, and the data credit.
+-- If the data is old, a black bar says so, so old numbers are not read as today's.
+-- Data: slot("weather"). Draw API: docs/api.md
+-- Made for a strip one cell high; works wider than 2 cells best.
+
+function render(ctx)
+  local w = slot("weather")
+  if w and w.stale then
+    rect(0, 0, WIDTH, HEIGHT, { fill = true })
+    text(WIDTH // 2, HEIGHT // 2 - 12, "Out of date: updated " .. (w.updated_day or "") .. " " .. (w.updated or ""),
+      { font = "bold24", align = "center", color = WHITE, max_w = WIDTH - 16 })
+    return
+  end
+  local parts = {}
+  if w and w.updated then parts[#parts + 1] = "Updated " .. w.updated end
+  local percent = ctx.battery()
+  if percent then parts[#parts + 1] = "Battery " .. percent .. "%" end
+  local y = HEIGHT // 2 - 9
+  local credit = WIDTH >= 480
+  text(24, y, table.concat(parts, "   "), { font = "sans18", max_w = credit and WIDTH // 2 or WIDTH - 48 })
+  if credit then text(WIDTH - 24, y, "Weather: Open-Meteo.com", { font = "sans18", align = "right", max_w = WIDTH // 2 - 16 }) end
+end

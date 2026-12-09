@@ -20,7 +20,7 @@
   .choice { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px; border: 2px solid #8886; border-radius: 6px; cursor: pointer; }
   .choice:has(input:checked) { border-color: Highlight; }
   .choice input { display: inline-block; width: auto; margin: 0 6px 0 0; }
-  .map { display: grid; grid-template: repeat(4, 1fr) / repeat(4, 1fr); gap: 2px; aspect-ratio: 800 / 480; border: 1px solid #888; padding: 2px; }
+  .map { display: grid; grid-template: repeat(20, 1fr) / repeat(20, 1fr); gap: 1px; aspect-ratio: 800 / 480; border: 1px solid #888; padding: 2px; }
   .map i { display: grid; place-items: center; overflow: hidden; background: #8883; border: 1px solid #888; font-style: normal; font-size: 12px; line-height: 1.2; }
   #now .map { max-width: 360px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
@@ -251,7 +251,7 @@
   const feed = document.getElementById("feed");
   const sample = document.getElementById("sample");
   let screens, chosen, onScreen, last = {};
-  const shape = scene => JSON.stringify((scene?.widgets ?? []).map(w => [w.script, w.at, w.size]));
+  const shape = scene => JSON.stringify((scene?.widgets ?? []).map(w => [w.script, ...[w.at, w.size].map(v => v.map(n => n * (scene.grid ? 1 : 5)))]));
   async function currentScene() {
     const reply = await fetch("/scene.json", { signal: AbortSignal.timeout(8000) });
     if (!reply.ok) throw new Error(reply.status);
@@ -315,7 +315,9 @@
   const widgetName = w => (w.script ?? "").replace(/^package:|\/widget$/g, "").replace(/^.*\//, "").replace(/\.lua$/, "");
   // A scene with no widgets is the weather layout, filling the screen.
   function fillMap(map, scene) {
-    const widgets = scene.widgets?.length ? scene.widgets : [{ script: "weather", at: [0, 0], size: [4, 4] }];
+    const k = scene.grid ? 1 : 5; // a scene without "grid" counts blocks of 200 x 120 pixels
+    const widgets = (scene.widgets?.length ? scene.widgets : [{ script: "weather", at: [0, 0], size: [20, 20] }]).map(
+      w => scene.widgets?.length ? { ...w, at: w.at.map(v => v * k), size: w.size.map(v => v * k) } : w);
     map.replaceChildren(...widgets.map(widget => {
       const box = make("i", widgetName(widget));
       box.style.gridArea = `${widget.at[1] + 1} / ${widget.at[0] + 1} / span ${widget.size[1]} / span ${widget.size[0]}`;
