@@ -34,6 +34,14 @@ echo "== the sample feed on the website still reads"
   --http https://mofosyne.github.io/opentabula/feeds/sample.xml=site/feeds/sample.xml | grep -q '"items":\[{' \
   || { echo "site/feeds/sample.xml does not read as a feed"; exit 1; }
 
+echo "== the starter packages on the website are fresh builds of layouts/widgets and sources"
+starter="$(mktemp -d)"
+python3 -I tools/starter-packages.py "$emu" "$starter"
+for z in "$starter"/*.zip; do
+  cmp -s "$z" "site/packages/$(basename "$z")" \
+    || { rm -r "$starter"; echo "site/packages is out of date: run tools/starter-packages.py $emu site/packages"; exit 1; }
+done
+rm -r "$starter"
 echo "== the sample package on the website is a fresh build of layouts/packages/hello"
 tmp=$(mktemp -d)
 "$emu" package build layouts/packages/hello -o "$tmp/hello.zip" > /dev/null
