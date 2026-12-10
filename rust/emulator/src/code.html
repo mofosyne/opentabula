@@ -88,7 +88,7 @@ legend label { display: flex; gap: 6px; align-items: center; font-size: 15px; co
         <textarea id="samples-widget" rows="5" spellcheck="false" autocapitalize="none" autocorrect="off">{}</textarea></label>
     </details>
     <div class="row">
-      <label>Size, cells (columns x rows)<br><select id="size"><option value="">Smallest it allows</option></select></label>
+      <label>Size, cells of 40 x 24 pixels (columns x rows; empty: the smallest it allows)<br><input id="cols" type="number" min="1" max="20" style="width:4em"> x <input id="rows" type="number" min="1" max="20" style="width:4em"></label>
     </div>
     <p class="hint">The preview's calendar is made up. An installed widget can read your real one.</p>
   </div>
@@ -161,8 +161,6 @@ let files = {};
 let entry = { source: null, widget: null };
 // What a half held when it was switched off, to give back.
 let shelf = {};
-
-for (let r = 1; r <= 4; r++) for (let c = 1; c <= 4; c++) $("size").add(new Option(`${c} x ${r}`, `${c},${r}`));
 
 // Indented JSON, with sizes and lists of names kept on one line.
 function pretty(value) {
@@ -279,7 +277,7 @@ function request(withPreviewData) {
       const extra = typed("samples-widget", "Preview data");
       if (extra.settings) body.settings = extra.settings;
       if (extra.data) body.data = extra.data;
-      if ($("size").value) body.size = $("size").value.split(",").map(Number);
+      if ($("cols").value && $("rows").value) body.cells = [Number($("cols").value), Number($("rows").value)];
     }
   }
   return body;

@@ -141,19 +141,23 @@ fn preview_slots(slots: &Value, context: &Context) -> Value {
     out
 }
 
+/// The preview box in grid cells: `"cells": [columns, rows]` (1 to 20 each), or `"size"` in
+/// blocks of 5 cells (1 to 4 each), or the smallest the widget allows.
 fn size_of(request: &Value, manifest: &Manifest) -> Result<(usize, usize), String> {
-    let Some(size) = request.get("size") else { return Ok(manifest.min_size) };
+    let (c0, r0) = manifest.smallest_cells(scene::BLOCK);
+    let (key, scale, most) =
+        if request.get("cells").is_some() { ("cells", 1, scene::COLUMNS) } else { ("size", scene::BLOCK, 4) };
+    let Some(size) = request.get(key) else { return Ok((c0, r0)) };
     let pair: Vec<i64> = size.items().iter().filter_map(Value::as_int).collect();
     match pair[..] {
-        [c, r] if (1..=4).contains(&c) && (1..=4).contains(&r) => {
-            let (c, r) = (c as usize, r as usize);
-            if c < manifest.min_size.0 || r < manifest.min_size.1 {
-                let (c0, r0) = manifest.min_size;
-                return Err(format!("the widget says it needs at least {} x {} pixels", c0 * 200, r0 * 120));
+        [c, r] if (1..=most as i64).contains(&c) && (1..=most as i64).contains(&r) => {
+            let (c, r) = (c as usize * scale, r as usize * scale);
+            if c < c0 || r < r0 {
+                return Err(format!("the widget says it needs at least {} x {} pixels", c0 * scene::CELL_W, r0 * scene::CELL_H));
             }
             Ok((c, r))
         }
-        _ => Err("\"size\" is [columns, rows], each 1 to 4".into()),
+        _ => Err(format!("\"{key}\" is [columns, rows], each 1 to {most}")),
     }
 }
 
@@ -338,6 +342,20 @@ pub fn preview(
     Ok(out)
 }
 
+/// Made-up data of a kind, so a widget with no source still draws something to look at in a
+/// preview. Never used on the device itself. The same files feed the emulator's previews.
+pub fn sample_for_kind(kind: &str) -> Option<Value> {
+    let text = match kind {
+        "feed-items/1" => include_str!("../../../tests/fixtures/data/news.json"),
+        "inventory/1" => include_str!("../../../tests/fixtures/data/inventory.json"),
+        "bookings/1" => include_str!("../../../tests/fixtures/data/bookings.json"),
+        "note/1" => include_str!("../../../tests/fixtures/data/sticky.json"),
+        "readings/1" => include_str!("../../../tests/fixtures/data/home.json"),
+        _ => return None,
+    };
+    from_json(text)
+}
+
 struct Drawn {
     ok: bool,
     status: String,
@@ -370,7 +388,10 @@ fn preview_widget(
                 return data.clone();
             }
             let built_in = BUILTIN_SLOTS.iter().find(|(_, kind)| *kind == input.accepts);
-            built_in.and_then(|(id, _)| public.get(id).cloned()).unwrap_or(Value::Nil)
+            built_in
+                .and_then(|(id, _)| public.get(id).cloned())
+                .or_else(|| sample_for_kind(&input.accepts))
+                .unwrap_or(Value::Nil)
         });
         slots.set(&input.name, set);
     }
@@ -378,7 +399,7 @@ fn preview_widget(
     let placed = Placed {
         script: scene::package_script_name(&package.id, scene::PackagePart::Widget),
         at: (0, 0),
-        size: (size.0 * scene::BLOCK, size.1 * scene::BLOCK),
+        size,
         settings,
         inputs: Vec::new(),
         border: String::new(),
@@ -413,7 +434,7 @@ fn preview_widget(
         ok: outcome.ok,
         status,
         image: format!("data:image/png;base64,{}", base64(&encode_png(&frame))),
-        size: vec![Value::from((size.0 * scene::BLOCK * scene::CELL_W) as i64), Value::from((size.1 * scene::BLOCK * scene::CELL_H) as i64)],
+        size: vec![Value::from((size.0 * scene::CELL_W) as i64), Value::from((size.1 * scene::CELL_H) as i64)],
     })
 }
 
@@ -758,6 +779,24 @@ mod tests {
         let reply =
             preview(&draft(MANIFEST, none), &slots_with_a_real_calendar(), Context::default(), &[], &|_| None).unwrap();
         assert_eq!(reply.get("ok"), Some(&Value::Bool(true)), "{:?}", reply.get("status"));
+    }
+
+    #[test]
+    fn a_preview_box_is_given_in_cells_or_blocks() {
+        let mut request = from_json(&draft(MANIFEST, "function render() print(WIDTH, HEIGHT) end")).unwrap();
+        request.set("cells", from_json("[12,6]").unwrap());
+        let reply = preview(&to_json(&request), &Value::map(), context(), &[], &|_| None).unwrap();
+        assert!(reply.get("status").and_then(Value::as_str).unwrap().contains("480 144"), "{:?}", reply.get("status"));
+        request.set("cells", from_json("[21,3]").unwrap());
+        assert!(preview(&to_json(&request), &Value::map(), context(), &[], &|_| None).is_err());
+    }
+
+    #[test]
+    fn every_data_kind_the_widgets_accept_has_a_sample() {
+        for kind in ["feed-items/1", "inventory/1", "bookings/1", "note/1", "readings/1"] {
+            assert!(sample_for_kind(kind).is_some(), "{kind}");
+        }
+        assert!(sample_for_kind("unknown/1").is_none());
     }
 
     #[test]
