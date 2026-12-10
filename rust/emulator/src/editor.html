@@ -27,6 +27,13 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button:disabled { opacity: 0.5; cursor: default; }
 label.toggle { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 14px; }
 /* Widgets on the left, the screen and the graph in the middle, the settings on the right. */
+#strip { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding: 12px 16px 0; }
+.card { flex: 0 0 160px; display: grid; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.card[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.thumb { position: relative; display: grid; place-items: center; aspect-ratio: 800 / 480; background: #fff; color: #777; border-radius: 3px; overflow: hidden; font-size: 24px; }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.thumb i { position: absolute; border: 1px solid #555; }
+#remove-scene { align-self: center; }
 main { display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 16px; padding: 16px; max-width: 1440px; align-items: start; }
 #inspector { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
 /* Not wide enough for three: the settings go under the screen. */
@@ -122,15 +129,12 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
   <span class="spacer"></span>
   <label id="code-box" hidden>Code <input id="code" size="10" maxlength="12" autocomplete="off"
     autocapitalize="characters" spellcheck="false" placeholder="on the screen"></label>
-  <span id="slot-box" hidden>
-    <select id="slot" aria-label="Which saved scene"></select>
-    <button id="remove-scene" hidden>Remove scene</button>
-  </span>
   <label class="toggle"><input type="checkbox" id="outlines" checked> Outlines</label>
   <span id="saved">Saved</span>
   <button id="revert">Revert</button>
   <button id="save" class="primary">Save</button>
 </header>
+<div id="strip" role="group" aria-label="Saved scenes" hidden></div>
 <main>
   <aside id="palette">
     <div id="screens-box" hidden>
@@ -834,7 +838,9 @@ document.getElementById("save").addEventListener("click", async () => {
     if (saved) {
       saved.scenes[slot] = JSON.parse(body);
       saved.slot = slot;
+      delete thumbs[slot];
       showSlots();
+      drawThumbnails();
     }
     // Replaces any earlier "Not saved"; the device says when the scene shows.
     showStatus(text.trim() || "Saved.", true);
@@ -859,6 +865,7 @@ async function loadScene() {
     if (slot === null) slot = saved.slot;
     showSlots();
     showScene(structuredClone(saved.scenes[slot] || { grid: [40, 24], widgets: [] }));
+    drawThumbnails();
   } else showScene(await (await fetch("/scene.json")).json());
   dirty = false;
   savedLabel.textContent = "Saved";
@@ -885,32 +892,78 @@ async function loadScreens() {
   document.getElementById("screens-box").hidden = false;
 }
 
-function showSlots() {
-  const select = document.getElementById("slot");
-  select.replaceChildren(...saved.scenes.map((scene, i) =>
-    new Option(`Scene ${i + 1}${i === saved.slot ? " (shown)" : scene ? "" : " (empty)"}`, i, false, i === slot)));
-  document.getElementById("slot-box").hidden = false;
-  document.getElementById("remove-scene").hidden = !(slot > 0 && saved.scenes[slot]);
+// The saved scenes as pictures. Until the device has drawn one (it asks for the code when
+// the screen is private), the widgets' boxes stand in for it.
+const thumbs = [];
+
+function thumbnail(i) {
+  const thumb = document.createElement("span");
+  thumb.className = "thumb";
+  const scene = saved.scenes[i];
+  if (!scene) thumb.textContent = "+";
+  else if (thumbs[i]) thumb.append(Object.assign(new Image(), { src: thumbs[i], alt: "" }));
+  else for (const w of scene.widgets) {
+    // A scene without "grid" counts blocks of 5 by 5 cells.
+    const [cw, ch] = scene.grid || [200, 120];
+    const box = document.createElement("i");
+    box.style.cssText = `left:${w.at[0] * cw / 8}%;top:${w.at[1] * ch / 4.8}%;width:${w.size[0] * cw / 8}%;height:${w.size[1] * ch / 4.8}%`;
+    thumb.append(box);
+  }
+  return thumb;
 }
 
-document.getElementById("slot").addEventListener("change", e => {
-  if (dirty && !confirm("Throw away the changes since the last save?")) return void (e.target.value = slot);
-  slot = Number(e.target.value);
-  loadScene();
-});
+function showSlots() {
+  const strip = document.getElementById("strip");
+  const cards = saved.scenes.map((scene, i) => {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "card";
+    card.setAttribute("aria-pressed", i === slot);
+    const label = document.createElement("span");
+    label.textContent = `Scene ${i + 1}${i === saved.slot ? " · on screen" : scene ? "" : " · empty"}`;
+    card.append(thumbnail(i), label);
+    card.addEventListener("click", () => {
+      if (i === slot) return;
+      if (dirty && !confirm("Throw away the changes since the last save?")) return;
+      slot = i;
+      loadScene();
+    });
+    return card;
+  });
+  const remove = Object.assign(document.createElement("button"), { type: "button", id: "remove-scene", textContent: "Remove scene" });
+  remove.hidden = !(slot > 0 && saved.scenes[slot]);
+  remove.addEventListener("click", removeScene);
+  strip.replaceChildren(...cards, remove);
+  strip.hidden = false;
+}
 
-document.getElementById("remove-scene").addEventListener("click", async () => {
+// One at a time: the device is small.
+async function drawThumbnails() {
+  for (const [i, scene] of saved.scenes.entries()) {
+    if (!scene) { delete thumbs[i]; continue; }
+    try {
+      const res = await fetch("/preview", { method: "POST", body: JSON.stringify(scene), headers: codeHeader() });
+      if (res.ok) thumbs[i] = (await res.json()).image;
+    } catch (e) {
+      return;
+    }
+    showSlots();
+  }
+}
+
+async function removeScene() {
   if (!confirm(`Remove scene ${slot + 1} from the device?`)) return;
   const res = await fetch("/settings/scene", { method: "POST", body: JSON.stringify({ slot, widgets: [] }), headers: codeHeader() });
   if (!res.ok) return showStatus("Not removed: " + await res.text(), false);
   saved.scenes[slot] = null;
+  delete thumbs[slot];
   if (saved.slot === slot) saved.slot = 0;
   slot = saved.slot;
   dirty = false;
   showSlots();
   showScene(structuredClone(saved.scenes[slot]));
   showStatus("Removed.", true);
-});
+}
 
 function showScene(scene) {
   const k = scene.grid ? 1 : BLOCK;  // an older scene counted blocks of 200 x 120 pixels
@@ -928,6 +981,8 @@ function showScene(scene) {
 
 // On the device, saving needs the code shown on its screen (settings page), and
 // so does the preview once it holds private data. The emulator needs none.
+document.getElementById("code").addEventListener("change", () => { if (saved) drawThumbnails(); });
+
 function codeHeader() {
   return { "X-Code": document.getElementById("code").value.replace(/[^A-Za-z0-9]/g, "") };
 }

@@ -531,7 +531,11 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 .set("builtin", Value::from(builtin))
                 .set("scene", "on this device")
                 .set("needs_code", true);
-            reply(request, 200, route.content_type, to_json(&out).as_bytes())
+            // The tree is thousands of small allocations in internal memory, which sending
+            // needs too: let it go first, or the reply stalls after the first segments.
+            let body = to_json(&out);
+            drop(out);
+            reply(request, 200, route.content_type, body.as_bytes())
         }
         Endpoint::SceneData => {
             let json = {
