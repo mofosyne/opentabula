@@ -1,4 +1,7 @@
 {
   "min_size": [4, 4],
+  "inputs": [
+    { "name": "weather", "label": "Forecast", "accepts": "weather/1" }
+  ],
   "settings": []
 }

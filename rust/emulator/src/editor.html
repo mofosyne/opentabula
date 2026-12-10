@@ -16,6 +16,7 @@
   }
 }
 * { box-sizing: border-box; }
+#settings a { color: var(--accent); }
 body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
 header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 header h1 { font-size: 17px; margin: 0; }
@@ -143,7 +144,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
     <div id="flow-box" hidden>
       <h2>Where the data comes from</h2>
       <div class="flow-wrap">
-        <svg id="flow" role="img" aria-label="Where each widget's data comes from; the same is listed below."></svg>
+        <svg id="flow" role="group" aria-label="Where each widget's data comes from; the same is listed below."></svg>
       </div>
       <details><summary>As a list</summary><ul id="flow-list"></ul></details>
       <p class="hint">Left to right: where the data comes from, the data the device holds, and the widgets that
@@ -339,8 +340,17 @@ function renderFlow() {
   m.widgets.forEach((w, i) => {
     if (w.missing.length) svg.append(svgEl("path", { d: `M${cols.w - 40} ${y(i) + H / 2} L${cols.w} ${y(i) + H / 2}`, class: "missing" }));
   });
-  const node = (x, yy, label, sub, cls, title, bad) => {
+  // A node that is a widget or a source opens its settings.
+  const node = (x, yy, label, sub, cls, title, bad, open) => {
     const g = svgEl("g", { class: cls });
+    if (open) {
+      const go = () => { open(); document.getElementById("settings").scrollIntoView({ block: "nearest" }); };
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("role", "button");
+      g.setAttribute("style", "cursor: pointer");
+      g.addEventListener("click", go);
+      g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    }
     g.append(svgEl("title", {}, title || label));
     g.append(svgEl("rect", { x, y: yy - 4, width: NODE, height: H + 8, rx: 6 }));
     g.append(svgEl("text", { x: x + 9, y: yy + 9 }, clip(label, 27)));
@@ -351,9 +361,10 @@ function renderFlow() {
     svg.append(svgEl("text", { x: cols[col], y: 14, class: "head" }, name));
   }
   originKeys.forEach(k => { const o = m.origins.get(k); node(cols.o, at.o.get(k), o.label, o.sub, o.private ? "private" : "", o.label); });
-  dataKeys.forEach(k => { const d = m.data.get(k); node(cols.d, at.d.get(k), d.label, d.unused ? "no widget uses it" : d.sub, "data" + (d.private ? " private" : "") + (d.unused ? " unused" : "")); });
+  dataKeys.forEach(k => { const d = m.data.get(k); const n = k.startsWith("s:") ? sources.findIndex(s => "s:" + s.id === k) : -1;
+    node(cols.d, at.d.get(k), d.label, d.unused ? "no widget uses it" : d.sub, "data" + (d.private ? " private" : "") + (d.unused ? " unused" : ""), undefined, false, n < 0 ? null : () => selectSource(n)); });
   m.widgets.forEach((w, i) =>
-    node(cols.w, y(i), w.label, w.missing.length ? `no data for ${w.missing.join(", ")}` : w.sub, "", w.label, w.missing.length > 0));
+    node(cols.w, y(i), w.label, w.missing.length ? `no data for ${w.missing.join(", ")}` : w.sub, "", w.label, w.missing.length > 0, () => select(i)));
   const list = document.getElementById("flow-list");
   list.replaceChildren(...m.widgets.map(w => {
     const li = document.createElement("li");
@@ -533,11 +544,25 @@ function resetButton(onReset) {
   return reset;
 }
 
+// Reading and remixing: the package editor opens an installed package, or a copy of a
+// built-in widget or source. In a new tab, so unsaved changes to the scene stay.
+function codeLink(kind, name) {
+  const link = document.createElement("a");
+  const open = name.startsWith("pkg:") ? "package:" + name.slice(4) : `${kind}:${name}`;
+  link.href = "/code?open=" + encodeURIComponent(open);
+  link.target = "_blank";
+  link.textContent = name.startsWith("pkg:") ? "Edit its code" : "Read or copy its code";
+  const row = document.createElement("p");
+  row.append(link);
+  return row;
+}
+
 function renderSourceSettings(panel, src) {
   const meta = sourceInfo[sourceNameOf(src.script)] || { settings: [] };
   const heading = document.createElement("h2");
   heading.textContent = `${src.id}: source`;
   panel.append(heading);
+  panel.append(codeLink("source", sourceNameOf(src.script)));
   if (meta.provides) panel.append(note(`Fills data of kind ${meta.provides}. Widgets choose it in their own settings.`));
   if (!meta.settings.length) {
     panel.append(note("This source has no settings."));
@@ -562,7 +587,7 @@ function renderSettings() {
   const min = minSize(p.name);
   if (min[0] > BLOCK || min[1] > BLOCK) panel.append(note(`Needs at least ${min[0] * 40} × ${min[1] * 24} pixels.`));
   const border = document.createElement("select");
-  for (const [value, label] of [["", "no lines"], ["box", "a box"], ["top", "a line above"], ["bottom", "a line below"],
+  for (const [value, label] of [["", "no lines"], ["box", "a square box"], ["round", "a rounded box"], ["top", "a line above"], ["bottom", "a line below"],
     ["top,bottom", "lines above and below"], ["left", "a line on the left"], ["right", "a line on the right"]]) {
     border.add(new Option(label, value, false, (p.border || "") === value));
   }
@@ -570,13 +595,16 @@ function renderSettings() {
   const borderRow = document.createElement("label");
   borderRow.append("Border: ", border);
   panel.append(borderRow);
+  panel.append(codeLink("widget", p.name));
   for (const input of w.inputs || []) {
     const row = document.createElement("label");
     row.className = "setting";
     const name = document.createElement("span");
     name.textContent = input.label;
     const choose = document.createElement("select");
-    choose.add(new Option("(nothing)", "", false, !p.inputs[input.name]));
+    // With no link at all, an input named like built-in data reads that data.
+    const own = !Object.keys(p.inputs).length && builtinData.some(b => b.id === input.name);
+    choose.add(new Option(own ? "(the device's own)" : "(nothing)", "", false, !p.inputs[input.name]));
     for (const t of targetsFor(input.accepts)) choose.add(new Option(t.label, t.id, false, p.inputs[input.name] === t.id));
     choose.addEventListener("change", () => {
       if (choose.value) p.inputs[input.name] = choose.value;

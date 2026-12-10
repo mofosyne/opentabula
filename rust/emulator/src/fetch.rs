@@ -280,6 +280,26 @@ mod tests {
     }
 
     #[test]
+    fn the_forecast_sample_data_is_what_the_source_makes() {
+        // tests/fixtures/data/forecast.json is what layouts/sources/open-meteo.lua makes from
+        // tests/fixtures/open-meteo.json; regenerate it with opentabula-emu fetch
+        // layouts/preview/forecast.json --http URL=tests/fixtures/open-meteo.json --data-dir DIR
+        let dir = std::env::temp_dir().join(format!("ot-forecast-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let scene = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/preview/forecast.json");
+        let url = "https://api.open-meteo.com/v1/forecast?latitude=-37.81&longitude=144.96\
+                   &current=temperature_2m,weather_code&hourly=temperature_2m\
+                   &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max\
+                   &timezone=auto&forecast_days=7=ROOT/tests/fixtures/open-meteo.json";
+        assert!(fetch(&options(&[scene, "--http", url, "--data-dir", dir.to_str().unwrap()])).unwrap());
+        let made = from_json(&std::fs::read_to_string(dir.join("forecast.json")).unwrap()).unwrap();
+        let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/data/forecast.json");
+        let kept = from_json(&std::fs::read_to_string(sample).unwrap()).unwrap();
+        assert_eq!(made, kept, "tests/fixtures/data/forecast.json is out of date");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_scene_refreshes_all_its_sources() {
         let dir = std::env::temp_dir().join(format!("ot-scene-fetch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

@@ -1,5 +1,8 @@
 {
   "min_size": [1, 1],
+  "inputs": [
+    { "name": "weather", "label": "Forecast", "accepts": "weather/1" }
+  ],
   "settings": [
     { "key": "rain", "label": "Chance of rain when tall", "type": "bool", "default": true }
   ]

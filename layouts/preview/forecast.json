@@ -1,0 +1,14 @@
+{
+  "grid": [40, 24],
+  "sources": [
+    { "id": "forecast", "script": "../sources/open-meteo.lua",
+      "settings": { "latitude": "-37.81", "longitude": "144.96", "place": "Melbourne" } }
+  ],
+  "widgets": [
+    { "script": "../widgets/title.lua", "at": [0, 0], "size": [20, 3], "inputs": { "weather": "forecast" }, "border": "bottom" },
+    { "script": "../widgets/now.lua", "at": [0, 3], "size": [12, 8], "inputs": { "weather": "forecast" }, "border": "right" },
+    { "script": "../widgets/today.lua", "at": [12, 3], "size": [8, 8], "inputs": { "weather": "forecast" } },
+    { "script": "../widgets/days.lua", "at": [0, 11], "size": [20, 8], "inputs": { "weather": "forecast" }, "border": "top" },
+    { "script": "../widgets/status.lua", "at": [0, 19], "size": [20, 1], "inputs": { "weather": "forecast" } }
+  ]
+}

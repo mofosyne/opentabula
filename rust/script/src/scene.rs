@@ -62,7 +62,7 @@ pub struct Placed {
     /// a built-in slot name. [`validate_scene`] checks the links.
     pub inputs: Vec<(String, String)>,
     /// Lines the host draws on the edges of the widget's box: empty for none, or
-    /// "box", or a comma-separated list of "top", "bottom", "left", "right".
+    /// "box" (square), "round" (rounded corners), or a comma-separated list of "top", "bottom", "left", "right".
     pub border: String,
 }
 
@@ -167,14 +167,14 @@ pub fn parse_sources(scene: &Value) -> Result<Vec<SourceSpec>, String> {
 }
 
 /// Checks a scene: a "widgets" list, each inside the grid and not overlapping.
-/// Checks a border: "", "box", or "top", "bottom", "left", "right" joined by commas.
+/// Checks a border: "", "box", "round", or "top", "bottom", "left", "right" joined by commas.
 pub fn valid_border(text: &str) -> Result<(), String> {
-    if text.is_empty() || text == "box" {
+    if text.is_empty() || text == "box" || text == "round" {
         return Ok(());
     }
     for part in text.split(',') {
         if !["top", "bottom", "left", "right"].contains(&part.trim()) {
-            return Err(format!("\"border\" is box, or top, bottom, left, right separated by commas, not \"{text}\""));
+            return Err(format!("\"border\" is box, round, or top, bottom, left, right separated by commas, not \"{text}\""));
         }
     }
     Ok(())
@@ -640,6 +640,11 @@ pub fn mark_serving(frame: &mut [u8], placed: &[Placed], slots: &Value) {
 /// The host's border: a black line, 2 pixels wide, along the named edges of a
 /// widget's box, over the outermost pixels of the box.
 fn draw_border(frame: &mut [u8], p: &Placed, box_w: usize, box_h: usize) {
+    if p.border == "round" {
+        let (x, y) = ((p.at.0 * CELL_W) as i32, (p.at.1 * CELL_H) as i32);
+        draw_round_box(&mut Canvas::new(frame), x, y, box_w as i32, box_h as i32);
+        return;
+    }
     let [top, bottom, left, right] = border_edges(&p.border);
     if !(top || bottom || left || right) {
         return;
@@ -659,6 +664,31 @@ fn draw_border(frame: &mut [u8], p: &Placed, box_w: usize, box_h: usize) {
     }
     if right {
         canvas.rect(x + w - 2, y, 2, h, Black);
+    }
+}
+
+/// Corner radius of a "round" border.
+const ROUND: i32 = 10;
+
+/// A 2 pixel rounded rectangle over the outermost pixels of the box.
+fn draw_round_box(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32) {
+    let r = ROUND.min(w / 2).min(h / 2);
+    canvas.fill_rect(x + r, y, w - 2 * r, 2, Black);
+    canvas.fill_rect(x + r, y + h - 2, w - 2 * r, 2, Black);
+    canvas.fill_rect(x, y + r, 2, h - 2 * r, Black);
+    canvas.fill_rect(x + w - 2, y + r, 2, h - 2 * r, Black);
+    // The corners: pixels whose centre is 2 pixels or less inside the circle. Doubled
+    // coordinates keep this in whole numbers.
+    for j in 0..r {
+        for i in 0..r {
+            let (dx, dy) = (2 * (r - i) - 1, 2 * (r - j) - 1);
+            let d = dx * dx + dy * dy;
+            if d <= 4 * r * r && d > 4 * (r - 2) * (r - 2) {
+                for (px, py) in [(x + i, y + j), (x + w - 1 - i, y + j), (x + i, y + h - 1 - j), (x + w - 1 - i, y + h - 1 - j)] {
+                    canvas.fill_rect(px, py, 1, 1, Black);
+                }
+            }
+        }
     }
 }
 

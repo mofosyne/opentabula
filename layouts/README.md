@@ -63,7 +63,7 @@ those that differ from the default:
 
 ### Lines round a widget
 
-Any widget entry may have `"border"`: `"box"`, or any of `top`, `bottom`, `left`, `right`
+Any widget entry may have `"border"`: `"box"` (square), `"round"` (rounded corners), or any of `top`, `bottom`, `left`, `right`
 joined by commas, for example `"border": "top,bottom"`. The host draws a black line 2
 pixels wide along those edges of the widget's box, over its outermost pixels, so widgets
 need no code for it. The scene editor has a Border choice for the selected widget.
@@ -100,6 +100,13 @@ values whose names start with `_`, or nil if there is no data yet. An input may
 also be linked to built-in data (`weather`, `cal`, `room`); a widget without
 declared inputs keeps reading the built-in slots by name, as before. A link must
 match kinds: the widget's `accepts` against the source's `provides`.
+
+The weather can come from a source too: `sources/open-meteo.lua` (kind `weather/1`, settings
+`latitude`, `longitude`, `place`) makes the same forecast the device's own `weather` slot holds,
+and the weather widgets take either through their `weather` input. `layouts/preview/forecast.json`
+draws the Weather scene from it, pixel for pixel the same as the built-in. The device still
+fetches the built-in one itself for its time zone, so use the source for a second place.
+Weather data: Open-Meteo, CC BY 4.0.
 
 A source's address is a `site` setting: the feed source (`sources/feed.lua`)
 has `url`, and may contact that host only. `tests/fixtures/feeds/` holds made-up

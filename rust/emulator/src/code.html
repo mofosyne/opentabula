@@ -426,6 +426,14 @@ if (kept && kept.files && kept.files["manifest.json"] !== undefined) {
   $("samples-source").value = kept.answers || "{}";
   load(kept.files);
 } else load(fresh("widget"));
+// "?open=widget:NAME" (from the scene editor) picks that to start from and opens it.
+const asked = new URLSearchParams(location.search).get("open");
+if (asked && /^(widget|source|package):/.test(asked)) {
+  $("from").add(new Option(asked.replace(":", ": "), asked, true, true));
+  history.replaceState(null, "", location.pathname + location.hash);
+  // Opening may need the code first: then the button does it.
+  setTimeout(() => $("open").click(), 0);
+}
 if (location.hash) {
   $("code").value = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);

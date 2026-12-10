@@ -1,5 +1,8 @@
 {
   "min_size": [1, 1],
+  "inputs": [
+    { "name": "weather", "label": "Forecast", "accepts": "weather/1" }
+  ],
   "min_cells": [10, 2],
   "settings": []
 }
