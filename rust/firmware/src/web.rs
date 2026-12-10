@@ -504,11 +504,11 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             };
             let checked = from_json(&body).ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
             // A source new to the scene has fetched nothing yet: its widgets say so.
-            let (sources, placed) = match checked {
+            let (sources, mut placed) = match checked {
                 Ok(scene) => scene,
                 Err(e) => return reply(request, 400, "text/plain; charset=utf-8", e.as_bytes()),
             };
-            let (slots, data, context) = {
+            let (slots, mut data, context) = {
                 let mut s = shared.lock().unwrap();
                 // The preview draws the current data sets by source id, so it needs the code when
                 // the screen is private, when any source now on the device is, or when the
@@ -522,6 +522,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 }
                 (s.slots_for_drawing(), s.data.clone(), s.context())
             };
+            // Inputs linked to nothing show made-up data in a preview, never on the screen.
+            opentabula_script::authoring::add_sample_inputs(&mut placed, &mut data, &crate::builtin::manifest);
             let mut frame = vec![0xFF; FRAME_BYTES];
             let status = render_main(&mut frame, &slots, &data, context, &placed).0;
             let mut out = Value::map();

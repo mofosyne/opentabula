@@ -6,7 +6,7 @@ one until this one matches it.
 
 **Works on the board (2026-12-01):**
 - Joins the saved Wi-Fi, gets network time and fetches the Open-Meteo forecast.
-- Draws `firmware/scripts/weather.lua` through the Lua host in
+- Draws the saved scene (the built-in Weather scene when none is saved) through the Lua host in
   [../script](../script) (about 66 ms, 56 KB).
 - Refreshes the panel only when the picture changes. It retries after 2
   minutes, updates every 30, and marks the screen out of date after 2 hours

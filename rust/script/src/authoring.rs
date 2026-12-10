@@ -356,6 +356,23 @@ pub fn sample_for_kind(kind: &str) -> Option<Value> {
     from_json(text)
 }
 
+/// For a preview of a scene: an input linked to nothing reads made-up data of its kind, when
+/// there is some. The sample goes in `data` under `sample:KIND`, and the widget is linked to it.
+pub fn add_sample_inputs(placed: &mut [Placed], data: &mut Value, manifests: &dyn Fn(&str) -> Option<String>) {
+    for p in placed.iter_mut() {
+        let Some(manifest) = manifests(&p.script).and_then(|text| Manifest::parse(&text).ok()) else { continue };
+        for input in &manifest.inputs {
+            if p.inputs.iter().any(|(name, _)| *name == input.name) {
+                continue;
+            }
+            let Some(sample) = sample_for_kind(&input.accepts) else { continue };
+            let id = format!("sample:{}", input.accepts);
+            data.set(&id, sample);
+            p.inputs.push((input.name.clone(), id));
+        }
+    }
+}
+
 struct Drawn {
     ok: bool,
     status: String,
@@ -789,6 +806,27 @@ mod tests {
         assert!(reply.get("status").and_then(Value::as_str).unwrap().contains("480 144"), "{:?}", reply.get("status"));
         request.set("cells", from_json("[21,3]").unwrap());
         assert!(preview(&to_json(&request), &Value::map(), context(), &[], &|_| None).is_err());
+    }
+
+    #[test]
+    fn a_scene_preview_links_loose_inputs_to_samples() {
+        let manifests = |_: &str| Some(r#"{"inputs":[{"name":"stock","label":"S","accepts":"inventory/1"}]}"#.to_string());
+        let mut placed = vec![Placed {
+            script: "w.lua".into(),
+            at: (0, 0),
+            size: (5, 5),
+            settings: Value::map(),
+            inputs: Vec::new(),
+            border: String::new(),
+        }];
+        let mut data = Value::map();
+        add_sample_inputs(&mut placed, &mut data, &manifests);
+        assert_eq!(placed[0].inputs, vec![("stock".to_string(), "sample:inventory/1".to_string())]);
+        assert!(data.get("sample:inventory/1").is_some());
+        // A linked input is left alone.
+        let before = placed.clone();
+        add_sample_inputs(&mut placed, &mut data, &manifests);
+        assert_eq!(placed[0].inputs, before[0].inputs);
     }
 
     #[test]

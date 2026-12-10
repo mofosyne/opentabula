@@ -1449,14 +1449,23 @@ impl Device {
     /// hold the top button. Shown at once, or when the settings page closes.
     fn set_scene(&mut self, json: &str) {
         let checked = from_json(json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v));
-        let (sources, placed) = match checked {
+        // An empty scene means the built-in Weather scene, kept as no saved text.
+        let checked = match checked {
+            Ok((sources, placed)) if sources.is_empty() && placed.is_empty() => builtin::scene("weather")
+                .and_then(from_json)
+                .ok_or("no default scene".to_string())
+                .and_then(|v| check_scene(&v))
+                .map(|(sources, placed)| (sources, placed, true)),
+            other => other.map(|(sources, placed)| (sources, placed, false)),
+        };
+        let (sources, placed, default) = match checked {
             Ok(checked) => checked,
             Err(e) => {
                 println!("scene: {e}");
                 return;
             }
         };
-        let text = if placed.is_empty() && sources.is_empty() { String::new() } else { scene::format_scene(&sources, &placed) };
+        let text = if default { String::new() } else { scene::format_scene(&sources, &placed) };
         let hosts = new_hosts(&sources, &self.config.hosts);
         if hosts.is_empty() {
             self.commit_scene(text, sources, placed, Vec::new());
@@ -3360,7 +3369,8 @@ fn main() {
     let suffix = format!("{:02x}{:02x}", mac[4], mac[5]);
     let hostname = format!("{SHARED_NAME}-{suffix}");
 
-    let saved_scene = from_json(&config.scene);
+    // A board with no saved scene shows the built-in Weather scene.
+    let saved_scene = from_json(&config.scene).or_else(|| builtin::scene("weather").and_then(from_json));
     let shared = Arc::new(Mutex::new(Shared {
         shown: vec![0xFF; FRAME_BYTES],
         secrets: Secrets::None,

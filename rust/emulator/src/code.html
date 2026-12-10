@@ -58,6 +58,7 @@ legend label { display: flex; gap: 6px; align-items: center; font-size: 15px; co
   <button type="button" id="open">Open</button>
 </div>
 
+<p id="flow" class="hint"></p>
 <label>manifest.json<textarea id="manifest" rows="14" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
 
 <fieldset>
@@ -217,7 +218,7 @@ function collect() {
 function load(draft) {
   files = { ...draft };
   entry = { source: null, widget: null };
-  $("manifest").value = files["manifest.json"] || "";
+  $("manifest").value = files["manifest.json"] || ""; showFlow();
   const manifest = readManifest();
   for (const half of HALVES) {
     const part = manifest ? manifest[half] : null;
@@ -243,7 +244,7 @@ function toggle(half) {
     shelf[half] = { ...shelf[half], part: manifest[half] };
     delete manifest[half];
   }
-  $("manifest").value = pretty(manifest) + "\n";
+  $("manifest").value = pretty(manifest) + "\n"; showFlow();
   collect();
   keepDraft();
   say("");
@@ -331,6 +332,26 @@ act("open", async () => {
 });
 
 const sorted = object => Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
+
+// The data flow, in words: what the source makes, and which widget input takes it.
+function showFlow() {
+  let m;
+  try { m = JSON.parse($("manifest").value); } catch (e) { $("flow").textContent = ""; return; }
+  const made = m.source && m.source.provides;
+  const takes = (m.widget && m.widget.inputs) || [];
+  const parts = [];
+  if (m.source) parts.push(`source (${$("has-source").checked ? "fetches" : "off"}) makes ${made || "nothing"}`);
+  if (m.widget) {
+    if (!takes.length) parts.push("widget takes no input");
+    for (const i of takes) {
+      const how = i.accepts === made ? "from the source above" : "sample data of that kind, if there is some";
+      parts.push(`widget input "${i.name}" (${i.accepts}) reads ${how}`);
+    }
+  }
+  $("flow").textContent = parts.length ? "Data flow: " + parts.join("  ->  ") : "";
+}
+$("manifest").addEventListener("input", showFlow);
+for (const id of ["has-source", "has-widget"]) $(id).addEventListener("change", showFlow);
 
 let drawn = null;
 function fit() {

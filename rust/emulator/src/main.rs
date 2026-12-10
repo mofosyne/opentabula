@@ -377,7 +377,7 @@ fn draw_scene(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>
     let path = &options.layout;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let scene = from_json(&text).ok_or(format!("{}: not JSON", path.display()))?;
-    draw_scene_live(&scene, path.parent().unwrap_or(Path::new(".")), options, slots, live)
+    draw_scene_live(&scene, path.parent().unwrap_or(Path::new(".")), options, slots, live, false)
 }
 
 /// Draws a scene already parsed; script paths are relative to `base`.
@@ -387,7 +387,18 @@ fn draw_scene_value(
     options: &Options,
     slots: &Value,
 ) -> Result<(Vec<u8>, Outcome), String> {
-    draw_scene_live(scene, base, options, slots, &Value::map())
+    draw_scene_live(scene, base, options, slots, &Value::map(), false)
+}
+
+/// As [`draw_scene_value`], for the editor's preview: an input linked to nothing reads
+/// made-up data of its kind.
+fn draw_scene_sampled(
+    scene: &Value,
+    base: &Path,
+    options: &Options,
+    slots: &Value,
+) -> Result<(Vec<u8>, Outcome), String> {
+    draw_scene_live(scene, base, options, slots, &Value::map(), true)
 }
 
 /// As [`draw_scene_value`], with data sets a page app has changed since the files were
@@ -398,6 +409,7 @@ fn draw_scene_live(
     options: &Options,
     slots: &Value,
     live: &Value,
+    samples: bool,
 ) -> Result<(Vec<u8>, Outcome), String> {
     if !options.set.is_empty() {
         return Err("--set is for a single widget; put settings in the scene file".into());
@@ -406,8 +418,11 @@ fn draw_scene_live(
     let manifests = |script: &str| std::fs::read_to_string(base.join(script).with_extension("json")).ok();
     // Strict here: a typo in a setting, a box smaller than the widget allows, or an input
     // linked to the wrong kind of data is an error.
-    let (sources, placed) = scene::validate_scene(&scene::parse_sources(scene)?, &scene::parse(scene)?, &manifests)?;
+    let (sources, mut placed) = scene::validate_scene(&scene::parse_sources(scene)?, &scene::parse(scene)?, &manifests)?;
     let mut data = load_data_sets(&sources, &options.data_dir())?;
+    if samples {
+        opentabula_script::authoring::add_sample_inputs(&mut placed, &mut data, &manifests);
+    }
     if let Value::Map(entries) = live {
         for (id, set) in entries {
             data.set(id, set.clone());

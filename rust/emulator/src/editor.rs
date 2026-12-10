@@ -15,7 +15,7 @@ use opentabula_core::slots::Value;
 use opentabula_core::encoding::base64;
 use opentabula_script::scene::{self, source_name, widget_name, Placed, SourceSpec};
 
-use super::{draw_scene_value, respond, slots, Options};
+use super::{draw_scene_sampled, respond, slots, Options};
 
 const PAGE: &str = include_str!("editor.html");
 const BODY_LIMIT: usize = 64 * 1024;
@@ -208,7 +208,7 @@ pub fn edit(options: &Options) -> Result<bool, String> {
                 let result = parse_body(&request.body).and_then(|scene| {
                     check_scene(scene_path, &scene, &names, &source_names)?;
                     let slots = slots(options)?;
-                    draw_scene_value(&scene, &base, options, &slots)
+                    draw_scene_sampled(&scene, &base, options, &slots)
                 });
                 match result {
                     Ok((frame, outcome)) => {

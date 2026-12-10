@@ -63,7 +63,7 @@ Always render and look at the PNG after changing a layout or widget.
 
 ## Layouts and widgets
 
-- Full-screen layouts: `firmware/scripts/` (`weather.lua` is the one the device runs).
+- Full-screen layouts: `firmware/scripts/` (`weather.lua` is now only the emulator default and a test; a device with no saved scene shows the Weather scene).
 - Widgets: `layouts/widgets/`, one Lua file each, drawing into `WIDTH` × `HEIGHT`,
   which is the widget's box. Scenes: `layouts/scenes/*.json`, widgets on a 20 × 20
   grid of 40 × 24 pixel cells (`"grid": [40, 24]`; a scene without it counts blocks of 200 × 120). Shared Lua (charts, icons): `layouts/lib/`, loaded
