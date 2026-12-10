@@ -169,7 +169,7 @@ pub fn edit(options: &Options) -> Result<bool, String> {
         let source_names: Vec<String> = known_sources.iter().map(|(n, _)| n.clone()).collect();
         let scene_path = &scene_path;
         match (request.method.as_str(), request.path.as_str()) {
-            ("GET", "/") => respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE.as_bytes()),
+            ("GET", "/" | "/editor") => respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE.as_bytes()),
             ("GET", "/widgets.json") => {
                 let list = known
                     .iter()
@@ -199,6 +199,9 @@ pub fn edit(options: &Options) -> Result<bool, String> {
                     .set("builtin", Value::List(builtin))
                     .set("scene", scene_path.display().to_string());
                 respond(&mut stream, "200 OK", "application/json", to_json(&out).as_bytes());
+            }
+            ("GET", "/screens.json") => {
+                respond(&mut stream, "200 OK", "application/json", include_str!("../../../layouts/screens.json").as_bytes())
             }
             ("GET", "/scene.json") => match std::fs::read_to_string(scene_path) {
                 Ok(text) => respond(&mut stream, "200 OK", "application/json", text.as_bytes()),

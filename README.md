@@ -153,7 +153,7 @@ keeps its own licences: [docs/licenses.md](docs/licenses.md). To help, see
 - Deep sleep is new and not yet proven; battery life is unmeasured.
 - The access point does not start by itself when the saved network is missing:
   press the middle button, then the top one (or hold the middle one).
-  Top and bottom buttons refresh the screen, at most once a minute.
+  Top and bottom buttons switch between saved scenes (with only one, they refresh).
 - A phone's location cannot be read by the page: browsers allow that only over
   HTTPS.
 - The settings page, and its code, stay valid until you leave it.

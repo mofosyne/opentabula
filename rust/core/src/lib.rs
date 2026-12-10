@@ -25,6 +25,7 @@ pub mod qr;
 pub mod redraw;
 pub mod romfs;
 pub mod room;
+pub mod scenesched;
 pub mod schedule;
 pub mod sensorlog;
 pub mod servermode;

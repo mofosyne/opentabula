@@ -61,7 +61,15 @@ one until this one matches it.
 **Buttons:**
 - Middle: open or close the settings page. Hold it: access point.
 - Top, on the settings page: access point.
-- Top or bottom, otherwise: refresh, at most once a minute.
+- Top or bottom, otherwise: the saved scene before or after. With only one scene: refresh, at
+  most once a minute.
+
+## Scenes and schedule
+
+Up to 4 scenes are kept, made in the editor (`/editor`). The Schedule tab of the web page sets
+up to 8 rules of days, time and scene; the console takes `schedule 12345 07:00 2; 1234567 09:00 1`
+(days 1 Monday to 7 Sunday) or `schedule off`. A scene stays until the next rule, and a button
+press holds until then. A rule that falls in the quiet hours is carried out when they end.
 
 **Tried on the board:**
 - Sources: a scene with the feed source waited for the top button, applied,

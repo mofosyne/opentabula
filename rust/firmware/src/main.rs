@@ -55,6 +55,7 @@ use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy}
 use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange};
 use opentabula_core::encoding::unbase64;
 use opentabula_core::json::{from_json, to_json};
+use opentabula_core::scenesched::Schedule;
 use opentabula_core::slots::Value;
 use opentabula_core::text::wrap;
 use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
@@ -63,6 +64,7 @@ use opentabula_script::fetch::{FetchEnv, MAX_BODY};
 use opentabula_script::library::{Library, LOCAL_URL};
 use opentabula_script::manifest::Manifest;
 use opentabula_script::package::{Package, APPROVAL_WIDTH};
+use opentabula_script::scene::SCENE_SLOTS;
 use opentabula_script::scene::{self, Placed, SourceSpec};
 use opentabula_script::secrets;
 use opentabula_script::{run, run_fetch, Context, Limits, ZoneName};
@@ -112,6 +114,10 @@ pub enum Secrets {
 
 /// Shared between the drawing loop and the web server.
 pub struct Shared {
+    pub schedule: String,
+    /// The shown scene's slot, and every slot's saved text.
+    pub slot: usize,
+    pub scene_texts: Vec<String>,
     /// The frame on the panel.
     pub shown: Vec<u8>,
     pub secrets: Secrets,
@@ -332,6 +338,7 @@ impl Shared {
             .set("uptime_s", self.started.elapsed().as_secs() as i64)
             .set("sleep", self.sleep_policy)
             .set("quiet", self.quiet.as_str())
+            .set("schedule", self.schedule.as_str())
             .set("charge", self.charge.name())
             .set("awake_because", self.awake_because)
             .set("woke", self.woke)
@@ -432,6 +439,18 @@ fn sensor_wake(carried: &Carried, config: &store::Config, battery: &mut Option<b
     }
 }
 
+/// Every slot's saved text, the shown one included. Slot 0 is always a scene (empty text:
+/// the built-in Weather); another slot with an empty text holds none.
+fn scene_texts(config: &store::Config) -> Vec<String> {
+    let mut texts = config.scenes.to_vec();
+    texts[config.slot] = config.scene.clone();
+    texts
+}
+
+fn sources_of(text: &str) -> Vec<SourceSpec> {
+    from_json(text).and_then(|v| scene::parse_sources(&v).ok()).unwrap_or_default()
+}
+
 /// `map` without `key`.
 fn without(map: &Value, key: &str) -> Value {
     match map {
@@ -519,6 +538,8 @@ enum Question {
         scene: String,
         /// (source id, host)
         hosts: Vec<(String, String)>,
+        /// Where the scene is to be kept.
+        slot: usize,
     },
     /// Keep a package file and let it run.
     Package {
@@ -1425,6 +1446,9 @@ impl Device {
             println!("store: cannot save: {e}");
         }
         let mut s = self.shared();
+        s.slot = self.config.slot;
+        s.schedule = self.config.schedule.clone();
+        s.scene_texts = scene_texts(&self.config);
         s.place = self.config.place.clone();
         s.ssid = self.config.ssid.clone();
         s.calendar_set = !self.config.calendar.is_empty();
@@ -1451,7 +1475,22 @@ impl Device {
     /// source asking for an address not yet approved waits for the owner to
     /// hold the top button. Shown at once, or when the settings page closes.
     fn set_scene(&mut self, json: &str) {
-        let checked = from_json(json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v));
+        let value = from_json(json);
+        let slot = match value.as_ref().and_then(|v| v.get("slot")) {
+            None => self.config.slot,
+            Some(v) => match v.as_int() {
+                Some(n) if (0..SCENE_SLOTS as i64).contains(&n) => n as usize,
+                _ => {
+                    println!("scene: \"slot\" is 0 to {}", SCENE_SLOTS - 1);
+                    return;
+                }
+            },
+        };
+        let checked = value.ok_or("not JSON".to_string()).and_then(|v| check_scene(&v));
+        if slot > 0 && matches!(&checked, Ok((sources, placed)) if sources.is_empty() && placed.is_empty()) {
+            self.remove_scene(slot);
+            return;
+        }
         // An empty scene means the built-in Weather scene, kept as no saved text.
         let checked = match checked {
             Ok((sources, placed)) if sources.is_empty() && placed.is_empty() => builtin::scene("weather")
@@ -1471,11 +1510,11 @@ impl Device {
         let text = if default { String::new() } else { scene::format_scene(&sources, &placed) };
         let hosts = new_hosts(&sources, &self.config.hosts);
         if hosts.is_empty() {
-            self.commit_scene(text, sources, placed, Vec::new());
+            self.commit_scene(text, sources, placed, Vec::new(), slot);
             return;
         }
         println!("scene: waiting for the owner to allow {} new address(es): hold the top button", hosts.len());
-        self.ask(Question::Hosts { scene: text, hosts });
+        self.ask(Question::Hosts { scene: text, hosts, slot });
     }
 
     fn ask(&mut self, question: Question) {
@@ -1592,19 +1631,135 @@ impl Device {
     }
 
     /// Applies a scene, with the addresses just approved.
-    fn commit_scene(&mut self, text: String, sources: Vec<SourceSpec>, placed: Vec<Placed>, allow: Vec<String>) {
+    /// The sources of every saved scene, with `slot`'s taken from `replace`.
+    fn saved_sources(&self, replace: Option<(usize, &[SourceSpec])>) -> Result<Vec<SourceSpec>, String> {
+        let lists: Vec<Vec<SourceSpec>> = scene_texts(&self.config)
+            .iter()
+            .enumerate()
+            .map(|(i, text)| match replace {
+                Some((slot, sources)) if slot == i => sources.to_vec(),
+                _ => sources_of(text),
+            })
+            .collect();
+        scene::merge_sources(&lists)
+    }
+
+    /// Makes `slot` the one `config.scene` holds, keeping the text it held.
+    fn move_to_slot(&mut self, slot: usize) {
+        if slot != self.config.slot {
+            self.config.scenes[self.config.slot] = std::mem::take(&mut self.config.scene);
+            self.config.scene = std::mem::take(&mut self.config.scenes[slot]);
+            self.config.slot = slot;
+        }
+    }
+
+    /// Puts the scene of `config.scene` on the screen. What its sources fetched before is
+    /// read back from flash.
+    fn show_saved_scene(&mut self) {
+        let json = match self.config.scene.is_empty() {
+            true => builtin::scene("weather").unwrap_or("").to_string(),
+            false => self.config.scene.clone(),
+        };
+        let (sources, placed) = match from_json(&json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v)) {
+            Ok(checked) => checked,
+            // A package it names may have been removed since.
+            Err(e) => {
+                println!("scene: {e}");
+                (Vec::new(), Vec::new())
+            }
+        };
+        {
+            let mut s = self.shared();
+            s.scene = placed;
+            s.sources = sources;
+            s.source_status = Value::map();
+        }
+        self.plan_sources();
+        self.note_disconnected();
+        if !self.show_settings {
+            self.show();
+        }
+    }
+
+    /// To the next (`step` 1) or previous (-1) saved scene; false when there is only one.
+    fn switch_scene(&mut self, step: isize) -> bool {
+        let texts = scene_texts(&self.config);
+        let n = SCENE_SLOTS as isize;
+        let next = (1..n)
+            .map(|k| (self.config.slot as isize + step * k).rem_euclid(n) as usize)
+            .find(|&i| i == 0 || !texts[i].is_empty());
+        let Some(next) = next else { return false };
+        self.move_to_slot(next);
+        self.save();
+        println!("scene: showing slot {next}");
+        self.show_saved_scene();
+        true
+    }
+
+    /// New rules count from now: the one in force is carried out at once.
+    fn set_schedule(&mut self, text: String) {
+        println!("schedule: {}", if text.is_empty() { "none" } else { &text });
+        self.config.schedule = text;
+        self.config.schedule_done = 0;
+        self.save();
+    }
+
+    /// Switches to the scene of a rule that has come due. A rule that falls in the quiet
+    /// hours waits for their end; without the time, everything waits.
+    fn follow_schedule(&mut self) {
+        let Some(schedule) = Schedule::parse(&self.config.schedule).filter(|s| !s.is_empty()) else { return };
+        let Some(local) = self.local_now() else { return };
+        let Some((at, slot)) = schedule.last(local) else { return };
+        if at <= self.config.schedule_done || Quiet::parse(&self.config.quiet).is_some_and(|q| q.holds(local)) {
+            return;
+        }
+        self.config.schedule_done = at;
+        let held = slot == 0 || !scene_texts(&self.config)[slot].is_empty();
+        if held && slot != self.config.slot {
+            self.move_to_slot(slot);
+            self.save();
+            println!("schedule: showing slot {slot}");
+            self.show_saved_scene();
+        } else {
+            self.save();
+        }
+    }
+
+    fn remove_scene(&mut self, slot: usize) {
+        let before = self.saved_sources(None).unwrap_or_default();
+        let shown = slot == self.config.slot;
+        if shown {
+            self.move_to_slot(0);
+        }
+        self.config.scenes[slot].clear();
+        if let Ok(after) = self.saved_sources(None) {
+            self.forget_sources(&scene::sources_to_reset(&before, &after, &builtin::manifest));
+        }
+        self.save();
+        println!("scene: slot {slot} removed");
+        if shown {
+            self.show_saved_scene();
+        }
+    }
+
+    fn commit_scene(&mut self, text: String, sources: Vec<SourceSpec>, placed: Vec<Placed>, allow: Vec<String>, slot: usize) {
         // What was kept for a source that is gone, new, or now another script or
         // another server's: its data and its secrets go.
-        let reset = {
-            let s = self.shared();
-            scene::sources_to_reset(&s.sources, &sources, &builtin::manifest)
+        let after = match self.saved_sources(Some((slot, &sources))) {
+            Ok(after) => after,
+            Err(e) => {
+                println!("scene: {e}");
+                return;
+            }
         };
-        self.forget_sources(&reset);
+        let before = self.saved_sources(None).unwrap_or_default();
+        self.forget_sources(&scene::sources_to_reset(&before, &after, &builtin::manifest));
         for host in allow {
             if !self.config.hosts.contains(&host) {
                 self.config.hosts.push(host);
             }
         }
+        self.move_to_slot(slot);
         self.config.scene = text;
         self.shared().approved_hosts = self.config.hosts.clone();
         self.save();
@@ -1628,14 +1783,16 @@ impl Device {
     fn approve(&mut self) {
         let Some(approval) = self.approval.take() else { return };
         match approval.question {
-            Question::Hosts { scene, hosts } => {
-                let Ok((sources, placed)) = from_json(&scene).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v))
+            Question::Hosts { scene, hosts, slot } => {
+                // An empty text is the default scene.
+                let json = if scene.is_empty() { builtin::scene("weather").unwrap_or("").to_string() } else { scene.clone() };
+                let Ok((sources, placed)) = from_json(&json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v))
                 else {
                     return;
                 };
                 println!("scene: new address(es) allowed");
                 let allow = hosts.into_iter().map(|(_, host)| host).collect();
-                self.commit_scene(scene, sources, placed, allow);
+                self.commit_scene(scene, sources, placed, allow, slot);
             }
             Question::Package { library, package, bytes, update, .. } => {
                 self.commit_package(library, *package, &bytes, update)
@@ -2504,6 +2661,11 @@ impl Device {
         }
         due.extend(self.next_sources.map(|at| network(until(at))));
         due.extend(self.redraws_due());
+        // The schedule's next scene, after the quiet hours if it falls in them.
+        if let (Some(schedule), Some(local)) = (Schedule::parse(&self.config.schedule), self.local_now()) {
+            let next = schedule.next_in(local).map(|due| quiet.map_or(due, |(q, local)| q.defer(due, local)));
+            due.extend(next);
+        }
         // Data going out of date changes the screen.
         let forecast_age = self
             .fetched_at
@@ -2998,6 +3160,7 @@ impl Device {
             Change::Wifi { ssid, password } => self.try_wifi(ssid, password),
             Change::Name(name) => self.set_name(name),
             Change::Scene(json) => self.set_scene(&json),
+            Change::Schedule(text) => self.set_schedule(text),
             Change::Package(change) => self.change_package(change),
             Change::ServerMode(false) => self.set_server_mode(false),
             Change::ServerMode(true) => self.ask_server_mode(),
@@ -3220,6 +3383,14 @@ impl Device {
             }
             "sleep" => self.sleep_command(rest, separator),
             "quiet" => self.quiet_command(rest),
+            "schedule" => match rest.trim() {
+                "" => println!("schedule: {}", if self.config.schedule.is_empty() { "none" } else { &self.config.schedule }),
+                "off" => self.set_schedule(String::new()),
+                rules => match Schedule::parse(rules) {
+                    Some(s) => self.set_schedule(s.text()),
+                    None => println!("usage: schedule DAYS HH:MM SCENE; ... | schedule off"),
+                },
+            },
             "battery" => self.battery_command(rest, separator),
             "sensors" => self.sensors_command(rest, separator),
             "room" => self.room_command(rest),
@@ -3288,7 +3459,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], battery [test VOLTS|off], sensors [log|every MINUTES|off], room [on|off], calendar every [MINUTES], fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], sensors [log|every MINUTES|off], room [on|off], calendar every [MINUTES], fetch, redraw, settings, \
                  ap, forget"
             ),
         }
@@ -3395,6 +3566,9 @@ fn main() {
     // A board with no saved scene shows the built-in Weather scene.
     let saved_scene = from_json(&config.scene).or_else(|| builtin::scene("weather").and_then(from_json));
     let shared = Arc::new(Mutex::new(Shared {
+        schedule: config.schedule.clone(),
+        slot: config.slot,
+        scene_texts: scene_texts(&config),
         shown: vec![0xFF; FRAME_BYTES],
         secrets: Secrets::None,
         slots: Value::map(),
@@ -3632,12 +3806,15 @@ fn main() {
                 }
             }
             (Some(PressEvent::Short), _, _) if device.show_settings => device.open_access_point(),
-            (Some(PressEvent::Short), _, _) | (_, _, Some(PressEvent::Short)) if !device.show_settings
-                && last_refresh.elapsed() >= REFRESH_AT_MOST => {
+            // Top: the saved scene before; bottom: the one after. With only one, refresh.
+            (top @ Some(PressEvent::Short), _, _) | (top, _, Some(PressEvent::Short)) if !device.show_settings => {
+                let step = if top == Some(PressEvent::Short) { -1 } else { 1 };
+                if !device.switch_scene(step) && last_refresh.elapsed() >= REFRESH_AT_MOST {
                     info!("button: refresh");
                     last_refresh = Instant::now();
                     device.fetch_soon();
                 }
+            }
             _ => {}
         }
 
@@ -3648,6 +3825,9 @@ fn main() {
         }
         if std::mem::take(&mut device.charge_changed) {
             device.show_main_if_due(true);
+        }
+        if !device.show_settings && device.approval.is_none() {
+            device.follow_schedule();
         }
         if device.redraw_at.is_some_and(|at| Instant::now() >= at) && !device.show_settings && device.approval.is_none() {
             device.redraw_at = None;

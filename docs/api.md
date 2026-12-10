@@ -20,6 +20,7 @@ Reading is open to anyone on the same network, except what is marked private bel
 | `/scene.json` | The scene on the screen: `{widgets: [{script, at, size}]}`, scripts as `../widgets/NAME.lua`. No widgets means the full-screen layout. |
 | `/places.json` | For picking a location: `[[country, [[city, latitude, longitude], ...]], ...]`, the capital and largest cities of each country (GeoNames, CC BY 4.0). Sent gzipped. |
 | `/world.svg` | A rough world map for picking a location, 360 by 180 units: x is longitude + 180, y is 90 - latitude (Natural Earth). Sent gzipped. |
+| `/scenes.json` | The saved scenes: `{slot, scenes: [SCENE or null, 4 of them]}`; `slot` is the one shown. A scene posted to `/settings/scene` with `"slot": N` (0 to 3) is kept there and shown; without it, it replaces the shown one. No widgets removes slot 1 to 3, and puts slot 0 back to the Weather scene. The top and bottom buttons switch between saved scenes. |
 | `/screens.json` | The ready-made screens the page offers: `[{id, name, about, needs, scene}]`. A `scene` goes to `/preview` or `/settings/scene` as it is; `needs` lists `location`, `calendar` or `feed` (the address of the source `news`). |
 | `/secrets.json` | For the secret form, never any value: `{settings: [{id, key, label, token, set, reuse}], saved: [{id, key, entered_for}]}`. `settings` are the secret settings of the scene's sources; `reuse` says what a saved secret that could be reused was entered for. `saved` are those no source gets at present. Needs the code or password in `X-Code`. |
 | `/code` | Package editor: write a package (`manifest.json` and Lua: a source that fetches, a widget that draws, or both), preview it, download it or install it. |
@@ -30,6 +31,7 @@ Only while the settings page is open on the device (middle button, or its access
 
 | POST | What it does |
 |---|---|
+| `/settings/schedule` | Field `schedule`: rules joined by `;`, each `DAYS HH:MM SCENE` (days 1 Monday to 7 Sunday, scene 1 to 4), 8 at most; empty removes them. The scene stays until the next rule, and a button press holds until then. Read back as `schedule` in `status.json`. |
 | `/settings/location` | Fields `latitude` and `longitude` (both, or neither to keep them) and `place` (a label up to 40 bytes; blank keeps it). Saves and fetches a new forecast. |
 | `/settings/wifi` | Fields `ssid`, `password` (empty for an open network). Tries the network and saves it only if it can join. |
 | `/settings/calendar` | Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned. |

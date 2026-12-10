@@ -1,6 +1,7 @@
 //! Saved settings, in namespace "ot" with the C++ firmware's keys and formats,
 //! so both firmwares share them. Nothing is ever erased.
 
+use opentabula_script::scene::SCENE_SLOTS;
 use core::ffi::CStr;
 use std::ffi::CString;
 
@@ -19,6 +20,13 @@ pub struct Config {
     pub name: String,
     /// The scene as JSON; empty for the full-screen layout.
     pub scene: String,
+    /// Which of the saved scenes `scene` is.
+    pub slot: usize,
+    /// The scene schedule's rules, and the local time of the rule last carried out.
+    pub schedule: String,
+    pub schedule_done: i64,
+    /// The saved scenes by slot; the entry at `slot` is not used (`scene` holds it).
+    pub scenes: [String; SCENE_SLOTS],
     /// Addresses (host names) a source's `site` setting may use, each approved
     /// on the device. Sources built into the firmware list their own hosts.
     pub hosts: Vec<String>,
@@ -79,6 +87,8 @@ fn double(handle: &Handle, key: &CStr) -> Option<f64> {
     (ok == sys::ESP_OK && len == 8).then(|| f64::from_le_bytes(buffer)).filter(|v| v.is_finite())
 }
 
+const SCENE_KEYS: [&CStr; SCENE_SLOTS] = [c"sc0", c"sc1", c"sc2", c"sc3"];
+
 pub fn load() -> Config {
     let handle = open(false);
     let get = |key: &CStr| handle.as_ref().and_then(|h| string(h, key));
@@ -92,6 +102,10 @@ pub fn load() -> Config {
         calendar: get(c"cal").unwrap_or_default(),
         name: get(c"name").unwrap_or_default(),
         scene: get(c"scene").unwrap_or_default(),
+        slot: get(c"slot").and_then(|s| s.parse().ok()).filter(|&s| s < SCENE_SLOTS).unwrap_or(0),
+        schedule: get(c"sch").unwrap_or_default(),
+        schedule_done: get(c"schd").and_then(|s| s.parse().ok()).unwrap_or(0),
+        scenes: SCENE_KEYS.map(|key| get(key).unwrap_or_default()),
         hosts: get(c"hosts").unwrap_or_default().split(',').filter(|h| !h.is_empty()).map(String::from).collect(),
         server_mode: get(c"srv").as_deref() == Some("1"),
         admin_password: get(c"adm").unwrap_or_default(),
@@ -122,6 +136,12 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"cal", &config.calendar)?;
     text(c"name", &config.name)?;
     text(c"scene", &config.scene)?;
+    text(c"slot", &config.slot.to_string())?;
+    text(c"sch", &config.schedule)?;
+    text(c"schd", &config.schedule_done.to_string())?;
+    for (key, scene) in SCENE_KEYS.into_iter().zip(&config.scenes) {
+        text(key, scene)?;
+    }
     text(c"hosts", &config.hosts.join(","))?;
     text(c"srv", if config.server_mode { "1" } else { "" })?;
     text(c"adm", &config.admin_password)?;

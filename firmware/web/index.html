@@ -16,17 +16,6 @@
   button { font: inherit; padding: 4px 16px; }
   .result { font-weight: bold; }
   [hidden] { display: none !important; }
-  .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-  .choice { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px; border: 2px solid #8886; border-radius: 6px; cursor: pointer; }
-  .choice:has(input:checked) { border-color: Highlight; }
-  .choice input { display: inline-block; width: auto; margin: 0 6px 0 0; }
-  .map { display: grid; grid-template: repeat(20, 1fr) / repeat(20, 1fr); gap: 1px; aspect-ratio: 800 / 480; border: 1px solid #888; padding: 2px; }
-  .map i { display: grid; place-items: center; overflow: hidden; background: #8883; border: 1px solid #888; font-style: normal; font-size: 12px; line-height: 1.2; }
-  #now .map { max-width: 360px; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-  .actions a { color: inherit; text-decoration: none; padding: 6px 16px; border: 1px solid #888; border-radius: 6px; }
-  .actions a:hover { background: #8882; }
-  #sample { margin: 8px 0; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; border-bottom: 1px solid #8886; }
   .bar h1 { font-size: 20px; margin: 0 auto 0 0; }
   .bar nav { display: flex; flex-wrap: wrap; gap: 2px; }
@@ -37,12 +26,17 @@
   #world { position: relative; min-height: 80px; cursor: crosshair; }
   #world img { display: block; width: 100%; height: auto; aspect-ratio: 2; border-radius: 4px; }
   #world-pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #d33; border: 2px solid #fff; pointer-events: none; }
+  .day { display: inline-flex; gap: 4px; margin-right: 10px; align-items: center; }
+  .day input { width: auto; display: inline-block; }
+  .rule { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .rule input, .rule select { width: auto; }
 </style>
 <header class="bar">
   <h1>OpenTabula</h1>
   <nav aria-label="Sections">
     <a href="#tab=home" data-link="home">Home</a>
-    <a href="#tab=scenes" data-link="scenes">Scenes</a>
+    <a href="/editor">Scenes</a>
+    <a href="#tab=schedule" data-link="schedule">Schedule</a>
     <a href="#tab=sensors" data-link="sensors">Sensors</a>
     <a href="/code" data-rust>Code</a>
     <a href="#tab=settings" data-link="settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a>
@@ -67,27 +61,16 @@
 <p><a href="/screen.png">screen.png</a> | <a href="/status.json">status.json</a> |
   <a href="/slots.json">slots.json</a> | <a href="/sensors.csv">sensors.csv</a> | <a href="/api.md">api.md</a></p>
 </section>
-<section data-tab="scenes" aria-label="Scenes" hidden>
-<div id="now" hidden>
-  <h2>Your scene now</h2>
-  <p id="now-name"></p>
-  <div id="now-map" class="map" role="img"></div>
+<section data-tab="schedule" aria-label="Schedule" hidden>
+<h2>Schedule</h2>
+<p>Which scene shows when. A scene stays until the next rule. The top and bottom buttons still switch by hand,
+  until then. Make the scenes in the <a href="/editor">editor</a>.</p>
+<p id="schedule-none">No rules: the scene changes only by the buttons.</p>
+<div id="schedule-rules"></div>
+<div class="locked" hidden>
+  <p><button type="button" id="schedule-add">Add a rule</button> <button type="button" id="schedule-save">Save schedule</button></p>
+  <p class="result" role="status" id="schedule-result"></p>
 </div>
-<p class="actions" data-rust><a href="/editor">Edit this scene</a> <a href="/code">Write a widget or source</a></p>
-<fieldset id="screens" hidden><legend>Ready-made scenes</legend>
-  <p>Picking one replaces your scene. If you are unsure, pick Weather.</p>
-  <div id="screen-list" class="choices"></div>
-  <div class="locked" hidden>
-    <ul id="screen-needs"></ul>
-    <label id="feed-label" hidden>Feed address (RSS or Atom; not one that holds a private token)
-      <input id="feed" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="500"
-        placeholder="https://..."></label>
-    <p><button type="button" id="screen-preview">Preview</button>
-      <button type="button" id="screen-use">Use this scene</button></p>
-    <img id="sample" alt="Preview of the chosen scene" hidden>
-    <p class="result" role="status" id="screen-result"></p>
-  </div>
-</fieldset>
 </section>
 <section data-tab="settings" aria-label="Settings" hidden>
 <h2>Settings</h2>
@@ -207,7 +190,7 @@
   let shown;
   // The tabs are '#tab=NAME'. Anything else after '#' is the access code, which the QR code
   // puts there: it moves into the field, out of the address, and the settings open.
-  const TABS = ["home", "scenes", "sensors", "settings"];
+  const TABS = ["home", "schedule", "sensors", "settings"];
   let tab = "home", usable;
   function showTab() {
     for (const section of document.querySelectorAll("section[data-tab]")) section.hidden = section.dataset.tab !== tab;
@@ -215,9 +198,9 @@
       if (anchor.dataset.link === tab) anchor.setAttribute("aria-current", "page");
       else anchor.removeAttribute("aria-current");
     }
-    // Scenes and settings change things: they share the code field. Nothing is said before
-    // the device has answered.
-    document.getElementById("access").hidden = usable === undefined || (tab !== "scenes" && tab !== "settings");
+    // Settings change things, so they have the code field. Nothing is said before the device
+    // has answered.
+    document.getElementById("access").hidden = usable === undefined || (tab !== "settings" && tab !== "schedule");
     document.getElementById("closed").hidden = usable === true;
     document.getElementById("code-box").hidden = usable !== true;
     for (const part of document.querySelectorAll(".locked")) part.hidden = usable !== true;
@@ -229,6 +212,8 @@
       history.replaceState(null, "", location.pathname + "#tab=settings");
     }
     const asked = location.hash.slice(5);
+    // The scenes are in the editor now.
+    if (asked === "scenes") return location.replace("/editor");
     tab = TABS.includes(asked) ? asked : "home";
     showTab();
   }
@@ -278,6 +263,68 @@
       choose(Math.max(-90, Math.min(90, lat)), Math.max(-180, Math.min(180, lon)));
     });
   }
+  // The schedule: one row per rule, "DAYS HH:MM SCENE" joined by ";".
+  let scheduleShown = false;
+  const scheduleRules = document.getElementById("schedule-rules");
+  const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const noRules = () => { document.getElementById("schedule-none").hidden = scheduleRules.children.length > 0; };
+  function ruleRow(days = "12345", time = "07:00", scene = "1") {
+    const row = document.createElement("fieldset");
+    const boxes = DAY_NAMES.map((name, i) => {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = i + 1;
+      box.checked = days.includes(i + 1);
+      const label = document.createElement("label");
+      label.className = "day";
+      label.append(box, name);
+      return label;
+    });
+    const when = document.createElement("input");
+    when.type = "time";
+    when.value = time;
+    when.setAttribute("aria-label", "Time");
+    const which = document.createElement("select");
+    which.setAttribute("aria-label", "Scene");
+    for (let n = 1; n <= 4; n++) which.add(new Option(`Scene ${n}`, n, false, String(n) === scene));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => { row.remove(); noRules(); });
+    const line = document.createElement("div");
+    line.className = "rule";
+    line.append(when, which, remove);
+    row.append(...boxes, line);
+    return row;
+  }
+  function showSchedule(text) {
+    // Once: later status reads must not undo what is being typed.
+    if (scheduleShown) return;
+    scheduleShown = true;
+    const rules = text.split(";").map(r => r.trim().split(/\s+/)).filter(r => r.length === 3);
+    scheduleRules.replaceChildren(...rules.map(r => ruleRow(...r)));
+    noRules();
+  }
+  document.getElementById("schedule-add").addEventListener("click", () => { scheduleRules.append(ruleRow()); noRules(); });
+  document.getElementById("schedule-save").addEventListener("click", async () => {
+    const result = document.getElementById("schedule-result");
+    const rules = [...scheduleRules.children].map(row => ({
+      days: [...row.querySelectorAll("[type=checkbox]:checked")].map(b => b.value).join(""),
+      time: row.querySelector("[type=time]").value,
+      scene: row.querySelector("select").value,
+    }));
+    if (rules.some(r => !r.days || !r.time)) return void (result.textContent = "Give every rule a day and a time.");
+    result.textContent = "Sending...";
+    try {
+      const reply = await fetch("/settings/schedule", {
+        method: "POST", headers: { "X-Code": code() }, signal: AbortSignal.timeout(15000),
+        body: new URLSearchParams({ schedule: rules.map(r => `${r.days} ${r.time} ${r.scene}`).join("; ") }),
+      });
+      result.textContent = await reply.text();
+    } catch (error) {
+      result.textContent = "No answer from the device. Try again.";
+    }
+  });
   for (const form of document.querySelectorAll("form[data-path]")) {
     form.addEventListener("submit", async event => {
       event.preventDefault();
@@ -304,163 +351,6 @@
   // The code from the screen, or the admin password, as typed: the device ignores
   // the code's dashes and case itself.
   function code() { return document.getElementById("code").value.trim(); }
-  // Ready-made screens: the list comes from the device (/screens.json), and a choice is
-  // sent to /preview or /settings/scene as the editor would send it.
-  const screenResult = document.getElementById("screen-result");
-  const feed = document.getElementById("feed");
-  const sample = document.getElementById("sample");
-  let screens, chosen, onScreen, last = {};
-  const shape = scene => JSON.stringify((scene?.widgets ?? []).map(w => [w.script, ...[w.at, w.size].map(v => v.map(n => n * (scene.grid ? 1 : 5)))]));
-  async function currentScene() {
-    const reply = await fetch("/scene.json", { signal: AbortSignal.timeout(8000) });
-    if (!reply.ok) throw new Error(reply.status);
-    return reply.json();
-  }
-  // The scene to send, with the feed address filled in.
-  function sceneOf(screen) {
-    const scene = structuredClone(screen.scene);
-    if (screen.needs.includes("feed")) scene.sources[0].settings = { url: feed.value.trim() };
-    return scene;
-  }
-  function showNeeds() {
-    const list = document.getElementById("screen-needs");
-    const items = (chosen?.needs ?? []).map(need => {
-      if (need === "location") {
-        const item = make("li", `Weather is for ${last.place ?? "the saved place"}. `);
-        item.append(link("Change the location", "location-form"));
-        return item;
-      }
-      if (need === "calendar") {
-        if (last.calendar_set) return make("li", "A calendar is saved.");
-        const item = make("li", "No calendar yet: its part of the screen stays empty until you add one. ");
-        item.append(link("Add the calendar", "calendar-form"));
-        return item;
-      }
-      return make("li", "Needs the address of a feed. The device asks before it first contacts a new site.");
-    });
-    list.replaceChildren(...items);
-    document.getElementById("feed-label").hidden = !chosen?.needs.includes("feed");
-  }
-  function link(text, target) {
-    const anchor = make("a", text);
-    anchor.href = "#tab=settings";
-    anchor.addEventListener("click", () => setTimeout(() => document.getElementById(target).scrollIntoView(), 0));
-    return anchor;
-  }
-  function choose(screen) {
-    chosen = screen;
-    sample.hidden = true;
-    screenResult.textContent = "";
-    showNeeds();
-  }
-  function choice(screen) {
-    const label = make("label");
-    label.className = "choice";
-    const radio = make("input");
-    radio.type = "radio";
-    radio.name = "screen";
-    radio.value = screen.id;
-    radio.addEventListener("change", () => choose(screen));
-    const map = make("div");
-    map.className = "map";
-    map.setAttribute("aria-hidden", "true");
-    fillMap(map, screen.scene);
-    const title = make("span");
-    title.append(radio, make("strong", screen.name));
-    label.append(title, map, make("span", screen.about));
-    return label;
-  }
-  // The widget's short name: "../widgets/clock.lua" or "package:ID/widget".
-  const widgetName = w => (w.script ?? "").replace(/^package:|\/widget$/g, "").replace(/^.*\//, "").replace(/\.lua$/, "");
-  // A scene with no widgets is the weather layout, filling the screen.
-  function fillMap(map, scene) {
-    const k = scene.grid ? 1 : 5; // a scene without "grid" counts blocks of 200 x 120 pixels
-    const widgets = (scene.widgets?.length ? scene.widgets : [{ script: "weather", at: [0, 0], size: [20, 20] }]).map(
-      w => scene.widgets?.length ? { ...w, at: w.at.map(v => v * k), size: w.size.map(v => v * k) } : w);
-    map.replaceChildren(...widgets.map(widget => {
-      const box = make("i", widgetName(widget));
-      box.style.gridArea = `${widget.at[1] + 1} / ${widget.at[0] + 1} / span ${widget.size[1]} / span ${widget.size[0]}`;
-      return box;
-    }));
-    return widgets.map(widgetName).join(", ");
-  }
-  // The scene the device has, drawn as boxes: the panel itself may be showing another page.
-  function showNow() {
-    const match = screens.find(s => shape(s.scene) === shape(onScreen));
-    document.getElementById("now-name").textContent = match ? match.name : "One you arranged yourself.";
-    const map = document.getElementById("now-map");
-    map.setAttribute("aria-label", "Widgets: " + fillMap(map, onScreen));
-    document.getElementById("now").hidden = false;
-    return match;
-  }
-  async function loadScreens() {
-    if (screens) return;
-    try {
-      const reply = await fetch("/screens.json", { signal: AbortSignal.timeout(8000) });
-      if (!reply.ok) return;
-      const list = await reply.json();
-      onScreen = await currentScene();
-      screens = list;
-      document.getElementById("screen-list").replaceChildren(...screens.map(choice));
-      const match = showNow();
-      if (match) {
-        document.querySelector(`[name=screen][value="${match.id}"]`).checked = true;
-        feed.value = onScreen.sources?.find(s => s.id === "news")?.settings?.url ?? "";
-        choose(match);
-      }
-      document.getElementById("screens").hidden = false;
-    } catch (error) {}
-  }
-  function ready() {
-    if (!chosen) screenResult.textContent = "Pick a scene first.";
-    else if (chosen.needs.includes("feed") && !feed.value.trim()) screenResult.textContent = "Enter the feed address.";
-    else return true;
-    return false;
-  }
-  async function sendScene(path, scene) {
-    screenResult.textContent = "Sending...";
-    return fetch(path, {
-      method: "POST", headers: { "X-Code": code() }, body: JSON.stringify(scene),
-      signal: AbortSignal.timeout(30000),
-    });
-  }
-  document.getElementById("screen-preview").addEventListener("click", async () => {
-    if (!ready()) return;
-    try {
-      const reply = await sendScene("/preview", sceneOf(chosen));
-      if (!reply.ok) return void (screenResult.textContent = await reply.text());
-      const preview = await reply.json();
-      sample.src = preview.image;
-      sample.hidden = false;
-      screenResult.textContent = !preview.ok ? preview.status : chosen.needs.includes("feed")
-        ? "Preview with the data the device has now: a new feed shows after its first fetch."
-        : "Preview with the data the device has now. Nothing has changed yet.";
-    } catch (error) {
-      screenResult.textContent = "No answer from the device. Try again.";
-    }
-  });
-  document.getElementById("screen-use").addEventListener("click", async () => {
-    if (!ready()) return;
-    try {
-      const next = sceneOf(chosen);
-      const now = await currentScene();
-      // A source that leaves the screen takes the data the device keeps for it.
-      const kept = (now.sources ?? []).filter(old => !(next.sources ?? []).some(s =>
-        s.id === old.id && s.script === old.script && s.settings?.url === old.settings?.url));
-      const arranged = now.widgets.length && !screens.some(s => shape(s.scene) === shape(now));
-      if (kept.length && !confirm(`This replaces your scene. Data the device keeps for ${kept.map(s => s.id).join(", ")} ` +
-        "may be dropped. If it matters, cancel and save a backup first.")) return;
-      if (!kept.length && arranged && !confirm("This replaces the scene you arranged.")) return;
-      const reply = await sendScene("/settings/scene", next);
-      screenResult.textContent = await reply.text();
-      if (reply.ok) {
-        onScreen = await currentScene();
-        showNow();
-      }
-    } catch (error) {
-      screenResult.textContent = "No answer from the device. Try again.";
-    }
-  });
   document.getElementById("calendar-remove").addEventListener("click", async () => {
     const form = document.getElementById("calendar-form");
     if (!confirm("Remove the saved calendar address?")) return;
@@ -646,12 +536,9 @@
       document.getElementById("firmware").hidden = !("firmware_version" in status);
       // Only firmware that has the setting reports name_state.
       document.getElementById("name-form").hidden = !("name_state" in status);
-      // Ready-made screens and the calendar form: firmware that reports calendar_set has both.
+      // Only firmware with the calendar form reports calendar_set.
       document.getElementById("calendar-form").hidden = !("calendar_set" in status);
-      const changed = last.place !== status.place || last.calendar_set !== status.calendar_set;
-      last = status;
-      if ("calendar_set" in status) loadScreens();
-      if (changed) showNeeds();
+      showSchedule(status.schedule ?? "");
       document.querySelector("[name=place]").placeholder = status.place;
       document.getElementById("status").replaceChildren(...ROWS.map(([label, value]) => {
         const row = document.createElement("tr");

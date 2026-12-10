@@ -36,6 +36,8 @@ pub enum Endpoint {
     CodePackage,
     CodeInstall,
     PackageFile,
+    Scenes,
+    Schedule,
     Places,
     WorldMap,
 }
@@ -48,7 +50,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 35] = [
+pub const ROUTES: [Route; 37] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -146,6 +148,20 @@ pub const ROUTES: [Route; 35] = [
         path: "/world.svg",
         content_type: "image/svg+xml",
         doc: "A rough world map for picking a location, 360 by 180 units: x is longitude + 180, y is 90 - latitude (Natural Earth). Sent gzipped.",
+    },
+    Route {
+        endpoint: Endpoint::Scenes,
+        post: false,
+        path: "/scenes.json",
+        content_type: "application/json",
+        doc: "The saved scenes: `{slot, scenes: [SCENE or null, 4 of them]}`; `slot` is the one shown. A scene posted to `/settings/scene` with `\"slot\": N` (0 to 3) is kept there and shown; without it, it replaces the shown one. No widgets removes slot 1 to 3, and puts slot 0 back to the Weather scene. The top and bottom buttons switch between saved scenes.",
+    },
+    Route {
+        endpoint: Endpoint::Schedule,
+        post: true,
+        path: "/settings/schedule",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Field `schedule`: rules joined by `;`, each `DAYS HH:MM SCENE` (days 1 Monday to 7 Sunday, scene 1 to 4), 8 at most; empty removes them. The scene stays until the next rule, and a button press holds until then. Read back as `schedule` in `status.json`.",
     },
     Route {
         endpoint: Endpoint::Screens,

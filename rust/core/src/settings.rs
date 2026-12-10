@@ -164,6 +164,8 @@ pub struct Form {
     pub key: String,
     /// Reconnect a saved secret to the source as it is now.
     pub relink: String,
+    /// The scene schedule's rules; empty removes them.
+    pub schedule: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -201,6 +203,8 @@ pub enum Change {
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
     /// layout. Checked by the caller, which knows the widgets.
     Scene(String),
+    /// The scene schedule, checked and as [`crate::scenesched::Schedule::text`] writes it.
+    Schedule(String),
     /// A change to the library of packages. Nothing runs until the owner holds
     /// the top button on the device.
     Package(PackageChange),
@@ -490,6 +494,12 @@ pub fn accept_change(
                 ));
             }
             Ok((Change::Secret { source, key, address: Some(address.to_string()) }, reply(202, "Saved.")))
+        }
+        Endpoint::Schedule => {
+            let schedule = crate::scenesched::Schedule::parse(&form.schedule)
+                .ok_or(reply(400, "Each rule is days (1 Monday to 7 Sunday), a time and a scene 1 to 4; 8 rules at most."))?;
+            let message = if schedule.is_empty() { "Schedule removed." } else { "Schedule saved." };
+            Ok((Change::Schedule(schedule.text()), reply(202, message)))
         }
         Endpoint::Name => {
             if form.name.trim_matches(' ').is_empty() {

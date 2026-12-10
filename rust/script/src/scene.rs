@@ -373,6 +373,25 @@ pub fn sources_to_reset(old: &[SourceSpec], new: &[SourceSpec], manifests: Manif
     out
 }
 
+/// How many scenes a device keeps, switched with its buttons.
+pub const SCENE_SLOTS: usize = 4;
+
+/// The sources of all saved scenes together, each id once. Scenes share a source's data by
+/// its id, so an id must be the same script with the same settings in each.
+pub fn merge_sources(scenes: &[Vec<SourceSpec>]) -> Result<Vec<SourceSpec>, String> {
+    let mut all: Vec<SourceSpec> = Vec::new();
+    for source in scenes.iter().flatten() {
+        match all.iter().find(|s| s.id == source.id) {
+            None => all.push(source.clone()),
+            Some(s) if s.script == source.script && s.settings == source.settings => {}
+            Some(_) => {
+                return Err(format!("another saved scene uses the source id \"{}\" differently: rename one", source.id))
+            }
+        }
+    }
+    Ok(all)
+}
+
 /// The hosts the sources' `site` settings would contact that are not in
 /// `approved` and not among the manifest's own `hosts` (those are part of the
 /// source itself), as (source id, host), each host once. Sources whose manifest
@@ -1408,5 +1427,13 @@ mod tests {
         // A script whose manifest cannot be read any more (its package removed).
         let gone = source("p", "package:p/source", "{}");
         assert_eq!(reset(std::slice::from_ref(&gone), std::slice::from_ref(&gone)), ["p"]);
+    }
+
+    #[test]
+    fn saved_scenes_share_a_source_only_when_it_is_the_same() {
+        let spec = |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+        let both = merge_sources(&[vec![spec("a", "x")], vec![spec("a", "x"), spec("b", "y")]]).unwrap();
+        assert_eq!(both.len(), 2);
+        assert!(merge_sources(&[vec![spec("a", "x")], vec![spec("a", "y")]]).is_err());
     }
 }

@@ -47,7 +47,7 @@ Then the power decides:
 - A source within its tolerance shares the forecast's Wi-Fi session, and a forecast due within 10
   minutes shares a source's. The screen is drawn once, after both, and refreshed only if the
   picture differs from the one on the panel.
-- The three buttons (GPIO 2, 3 and 5, low when pressed). Top or bottom refreshes. A button that
+- The three buttons (GPIO 2, 3 and 5, low when pressed). Top or bottom switches saved scenes, or refreshes when there is only one. The next scheduled scene change is one of the wake times. A button that
   is held or stuck when the device goes to sleep does not wake it.
 - On battery a failed forecast backs off as sources do (a quarter of 30 minutes but at least 10
   minutes, then 30, 60 and at most 120), instead of retrying every 2 minutes.

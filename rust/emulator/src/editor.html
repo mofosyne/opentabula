@@ -33,6 +33,8 @@ main { display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 16
 @media (max-width: 1080px) { main { grid-template-columns: 220px minmax(0, 1fr); } #inspector { grid-column: 2; position: static; max-height: none; } }
 @media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } #palette { order: 3; } #inspector { grid-column: 1; order: 2; } }
 aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 8px; }
+#screens-box { margin-bottom: 14px; }
+#screens { width: 100%; font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
 #widgets { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 #widgets li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: grab; touch-action: none; user-select: none; }
 #widgets li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; align-items: start; }
@@ -116,10 +118,14 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 <header>
   <h1>Scene editor</h1>
   <span id="file"></span>
-  <nav class="sections" aria-label="Sections"><a href="/">Home</a><a href="/#tab=scenes" aria-current="true">Scenes</a><a href="/#tab=sensors">Sensors</a><a href="/code">Code</a><a href="/#tab=settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a></nav>
+  <nav class="sections" aria-label="Sections"><a href="/">Home</a><a href="/editor" aria-current="true">Scenes</a><a href="/#tab=schedule">Schedule</a><a href="/#tab=sensors">Sensors</a><a href="/code">Code</a><a href="/#tab=settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a></nav>
   <span class="spacer"></span>
   <label id="code-box" hidden>Code <input id="code" size="10" maxlength="12" autocomplete="off"
     autocapitalize="characters" spellcheck="false" placeholder="on the screen"></label>
+  <span id="slot-box" hidden>
+    <select id="slot" aria-label="Which saved scene"></select>
+    <button id="remove-scene" hidden>Remove scene</button>
+  </span>
   <label class="toggle"><input type="checkbox" id="outlines" checked> Outlines</label>
   <span id="saved">Saved</span>
   <button id="revert">Revert</button>
@@ -127,6 +133,11 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 </header>
 <main>
   <aside id="palette">
+    <div id="screens-box" hidden>
+      <h2>Ready-made</h2>
+      <select id="screens" aria-label="Load a ready-made screen"><option value="">Load a screen…</option></select>
+      <p class="hint" id="screens-note">Loading one replaces what is on the grid. Nothing is saved until you press Save.</p>
+    </div>
     <h2>Widgets</h2>
     <ul id="widgets"></ul>
     <div id="sources-box" hidden>
@@ -811,12 +822,20 @@ document.getElementById("outlines").addEventListener("change", e => {
 });
 
 document.getElementById("save").addEventListener("click", async () => {
-  const res = await fetch("/settings/scene", { method: "POST", body: sceneJson(), headers: codeHeader() });
+  const body = sceneJson();
+  if (saved && slot > 0 && !placed.length) return showStatus("Put a widget on it first, or use Remove scene.", false);
+  const res = await fetch("/settings/scene", { method: "POST", headers: codeHeader(),
+    body: saved ? JSON.stringify({ slot, ...JSON.parse(body) }) : body });
   const text = await res.text();
   if (res.ok) {
     dirty = false;
     savedLabel.textContent = "Saved";
     savedLabel.classList.remove("dirty");
+    if (saved) {
+      saved.scenes[slot] = JSON.parse(body);
+      saved.slot = slot;
+      showSlots();
+    }
     // Replaces any earlier "Not saved"; the device says when the scene shows.
     showStatus(text.trim() || "Saved.", true);
   } else {
@@ -830,8 +849,70 @@ document.getElementById("revert").addEventListener("click", () => {
 
 window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
 
+// The device keeps several scenes; the emulator's editor has just the one file.
+let slot = null, saved = null;
+
 async function loadScene() {
-  const scene = await (await fetch("/scene.json")).json();
+  const reply = await fetch("/scenes.json");
+  if (reply.ok) {
+    saved = await reply.json();
+    if (slot === null) slot = saved.slot;
+    showSlots();
+    showScene(structuredClone(saved.scenes[slot] || { grid: [40, 24], widgets: [] }));
+  } else showScene(await (await fetch("/scene.json")).json());
+  dirty = false;
+  savedLabel.textContent = "Saved";
+  savedLabel.classList.remove("dirty");
+}
+
+// Ready-made screens (/screens.json): picking one fills the grid, unsaved.
+async function loadScreens() {
+  const reply = await fetch("/screens.json");
+  if (!reply.ok) return;
+  const screens = await reply.json();
+  const select = document.getElementById("screens");
+  for (const [i, screen] of screens.entries()) select.add(new Option(screen.name, i));
+  select.addEventListener("change", () => {
+    const screen = screens[select.value];
+    select.value = "";
+    if (!screen || (placed.length && !confirm(`Replace what is on the grid with "${screen.name}"?`))) return;
+    showScene(structuredClone(screen.scene));
+    changed();
+    const needs = { location: "your location (device settings)", calendar: "a calendar (device settings)", feed: "a feed address (click the news source)" };
+    document.getElementById("screens-note").textContent = screen.about
+      + (screen.needs.length ? " Needs " + screen.needs.map(n => needs[n] || n).join(", ") + "." : "");
+  });
+  document.getElementById("screens-box").hidden = false;
+}
+
+function showSlots() {
+  const select = document.getElementById("slot");
+  select.replaceChildren(...saved.scenes.map((scene, i) =>
+    new Option(`Scene ${i + 1}${i === saved.slot ? " (shown)" : scene ? "" : " (empty)"}`, i, false, i === slot)));
+  document.getElementById("slot-box").hidden = false;
+  document.getElementById("remove-scene").hidden = !(slot > 0 && saved.scenes[slot]);
+}
+
+document.getElementById("slot").addEventListener("change", e => {
+  if (dirty && !confirm("Throw away the changes since the last save?")) return void (e.target.value = slot);
+  slot = Number(e.target.value);
+  loadScene();
+});
+
+document.getElementById("remove-scene").addEventListener("click", async () => {
+  if (!confirm(`Remove scene ${slot + 1} from the device?`)) return;
+  const res = await fetch("/settings/scene", { method: "POST", body: JSON.stringify({ slot, widgets: [] }), headers: codeHeader() });
+  if (!res.ok) return showStatus("Not removed: " + await res.text(), false);
+  saved.scenes[slot] = null;
+  if (saved.slot === slot) saved.slot = 0;
+  slot = saved.slot;
+  dirty = false;
+  showSlots();
+  showScene(structuredClone(saved.scenes[slot]));
+  showStatus("Removed.", true);
+});
+
+function showScene(scene) {
   const k = scene.grid ? 1 : BLOCK;  // an older scene counted blocks of 200 x 120 pixels
   placed = (scene.widgets || []).map(w => ({
     name: nameOf(w.script), at: w.at.map(v => v * k), size: w.size.map(v => v * k), settings: w.settings || {}, inputs: w.inputs || {}, border: w.border || "",
@@ -841,9 +922,6 @@ async function loadScene() {
   selectedSource = -1;
   renderSources();
   renderSettings();
-  dirty = false;
-  savedLabel.textContent = "Saved";
-  savedLabel.classList.remove("dirty");
   draw();
   refreshPreview();
 }
@@ -886,6 +964,7 @@ async function start() {
     list.appendChild(li);
   }
   await loadScene();
+  await loadScreens();
 }
 
 start();

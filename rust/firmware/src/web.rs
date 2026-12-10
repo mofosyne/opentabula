@@ -1,6 +1,7 @@
 //! The web server: routes come from `opentabula_core::webapi::ROUTES`, so the
 //! server and the API document cannot drift apart.
 
+use opentabula_script::scene::SCENE_SLOTS;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -101,6 +102,7 @@ fn parse_form(body: &str) -> Form {
             "url" => form.url = value,
             "key" => form.key = value,
             "relink" => form.relink = value,
+            "schedule" => form.schedule = value,
             "remove" => form.remove = value,
             "name" => form.name = value,
             "action" => form.action = value,
@@ -540,6 +542,24 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         }
         Endpoint::Places => reply_gzipped(request, route.content_type, PLACES),
         Endpoint::WorldMap => reply_gzipped(request, route.content_type, WORLD),
+        Endpoint::Scenes => {
+            let (slot, texts) = {
+                let s = shared.lock().unwrap();
+                (s.slot, s.scene_texts.clone())
+            };
+            let scenes: Vec<Value> = texts
+                .iter()
+                .enumerate()
+                .map(|(i, text)| match text.is_empty() {
+                    // Slot 0 with no text is the built-in Weather scene.
+                    true if i == 0 => crate::builtin::scene("weather").and_then(from_json).unwrap_or(Value::Nil),
+                    _ => from_json(text).unwrap_or(Value::Nil),
+                })
+                .collect();
+            let mut out = Value::map();
+            out.set("slot", slot as i64).set("scenes", scenes);
+            reply(request, 200, route.content_type, to_json(&out).as_bytes())
+        }
         Endpoint::Screens => reply(request, 200, route.content_type, SCREENS.as_bytes()),
         Endpoint::Preview => {
             let Some(body) = read_body(&mut request)? else {
@@ -584,11 +604,38 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 drop(s);
                 return refuse(request, refusal);
             }
-            let checked = from_json(&body).ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
+            let value = from_json(&body);
+            let slot = value.as_ref().and_then(|v| v.get("slot")).and_then(Value::as_int);
+            if slot.is_some_and(|n| !(0..SCENE_SLOTS as i64).contains(&n)) {
+                drop(s);
+                return reply(request, 400, route.content_type, b"\"slot\" is 0 to 3\n");
+            }
+            let checked = value.ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v)).and_then(|checked| {
+                // A source id that another saved scene uses for something else is refused here,
+                // where the sender hears of it.
+                let into = slot.map_or(s.slot, |n| n as usize);
+                let lists: Vec<_> = s
+                    .scene_texts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, text)| match i == into {
+                        true => checked.0.clone(),
+                        false => from_json(text)
+                            .and_then(|v| opentabula_script::scene::parse_sources(&v).ok())
+                            .unwrap_or_default(),
+                    })
+                    .collect();
+                opentabula_script::scene::merge_sources(&lists)?;
+                Ok(checked)
+            });
             match checked {
                 Ok((sources, placed)) => {
                     let waiting = crate::new_hosts(&sources, &s.approved_hosts).len();
-                    s.pending = Some(Change::Scene(opentabula_script::scene::format_scene(&sources, &placed)));
+                    let mut text = opentabula_script::scene::format_scene(&sources, &placed);
+                    if let Some(n) = slot {
+                        text = text.replacen('{', &format!("{{\"slot\": {n},"), 1);
+                    }
+                    s.pending = Some(Change::Scene(text));
                     let approved = approve && s.access.used_password();
                     s.pending_approved = approved;
                     drop(s);
@@ -664,6 +711,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::Secret
         | Endpoint::Password
         | Endpoint::Name
+        | Endpoint::Schedule
         | Endpoint::Update
         | Endpoint::Package
         | Endpoint::ServerMode => {
