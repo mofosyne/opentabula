@@ -26,13 +26,21 @@ button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button:disabled { opacity: 0.5; cursor: default; }
 label.toggle { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 14px; }
-main { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; padding: 16px; max-width: 1120px; }
-@media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } #palette { order: 2; } }
+/* Widgets on the left, the screen and the graph in the middle, the settings on the right. */
+main { display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 16px; padding: 16px; max-width: 1440px; align-items: start; }
+#inspector { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+/* Not wide enough for three: the settings go under the screen. */
+@media (max-width: 1080px) { main { grid-template-columns: 220px minmax(0, 1fr); } #inspector { grid-column: 2; position: static; max-height: none; } }
+@media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } #palette { order: 3; } #inspector { grid-column: 1; order: 2; } }
 aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 8px; }
 #widgets { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 #widgets li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: grab; touch-action: none; user-select: none; }
+#widgets li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; align-items: start; }
+#widgets li:hover { border-color: var(--accent); }
+#widgets li .grab { grid-row: span 2; align-self: center; color: var(--muted); font-size: 18px; line-height: 1; }
+#widgets li .add { grid-row: span 2; align-self: center; padding: 0; width: 28px; height: 28px; font-size: 18px; line-height: 1; cursor: pointer; }
 #widgets li b { display: block; }
-#widgets li span { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+#widgets li .about { display: block; grid-column: 2; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
 .hint { color: var(--muted); font-size: 13px; margin-top: 12px; }
 #stage { position: relative; width: 100%; max-width: 800px; aspect-ratio: 800 / 480; background: #fff; outline: 1px solid var(--line); user-select: none; touch-action: none; }
 #stage img { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
@@ -84,11 +92,10 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 #flow-list { margin: 6px 0 0; padding-left: 20px; }
 #flow-list .bad { color: var(--bad); }
 #settings select { max-width: 100%; }
-#settings { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); max-width: 800px; }
+#settings { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 #settings h2 { margin: 0 0 10px; text-transform: none; font-size: 15px; letter-spacing: 0; color: var(--fg); }
 #settings .note { color: var(--muted); font-size: 13px; margin: 0 0 6px; }
-#settings .setting { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 5px 0; }
-@media (max-width: 520px) { #settings .setting { grid-template-columns: minmax(0, 1fr); } }
+#settings .setting { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 5px 0; }
 #settings input[type=number], #settings input[type=text], #settings input[type=url], #settings select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); max-width: 100%; }
 #settings input[type=number] { width: 6em; }
 #settings input:invalid { outline: 2px solid var(--bad); }
@@ -132,7 +139,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
       <p class="hint">A source fetches data for widgets. Click a widget to choose which data it shows.
         Click a source to change its settings.</p>
     </div>
-    <p class="hint">Drag a widget onto the grid. Drag a box to move it, its corner to resize it. Click a box
+    <p class="hint">Drag a widget onto the grid, or press + to put it in the first free space. Drag a box to move it, its corner to resize it. Click a box
       to change its settings.
       Keys: arrows move the selected box, Shift+arrows resize it, Delete removes it.</p>
   </aside>
@@ -140,7 +147,6 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
     <h2>Screen (20 × 20 cells of 40 × 24 pixels)</h2>
     <div id="stage" class="grid" tabindex="0" aria-label="Scene grid"><img id="preview" alt="Preview of the scene"></div>
     <div id="status" role="status"></div>
-    <div id="settings" hidden></div>
     <div id="flow-box" hidden>
       <h2>Where the data comes from</h2>
       <div class="flow-wrap">
@@ -152,6 +158,11 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
         A dashed red line is a widget input with no data linked: pick one in the widget's settings.</p>
     </div>
   </section>
+  <aside id="inspector">
+    <h2>Settings</h2>
+    <p class="hint" id="settings-hint">Click a box, or a widget or source in the graph, to see its settings.</p>
+    <div id="settings" hidden></div>
+  </aside>
 </main>
 <script>
 "use strict";
@@ -575,6 +586,7 @@ function renderSourceSettings(panel, src) {
 function renderSettings() {
   const panel = document.getElementById("settings");
   panel.replaceChildren();
+  document.getElementById("settings-hint").hidden = !!(sources[selectedSource] || placed[selected]);
   const src = sources[selectedSource];
   if (src) { panel.hidden = false; renderSourceSettings(panel, src); return; }
   const p = placed[selected];
@@ -751,6 +763,27 @@ function startAdd(e, name) {
   });
 }
 
+// The first free space for a widget, at a comfortable size if one fits, else its smallest.
+function addWidget(name) {
+  const min = minSize(name);
+  for (const size of [[Math.max(min[0], 10), Math.max(min[1], 5)], min]) {
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLUMNS; col++) {
+        if (!fits([col, row], size, -1)) continue;
+        const added = { name, at: [col, row], size: [...size], settings: {}, inputs: {} };
+        autoLink(added);
+        placed.push(added);
+        selected = placed.length - 1;
+        selectedSource = -1;
+        renderSettings();
+        changed();
+        return;
+      }
+    }
+  }
+  statusLine.textContent = `No free space for ${name}: remove or shrink a widget first.`;
+}
+
 stage.addEventListener("pointerdown", e => {
   if (e.target === stage || e.target === preview) select(-1);
 });
@@ -841,9 +874,14 @@ async function start() {
   for (const w of widgets.widgets) {
     info[w.name] = w;
     const li = document.createElement("li");
-    li.innerHTML = "<b></b><span></span>";
+    li.innerHTML = '<span class="grab" aria-hidden="true">&#10303;</span><b></b><button type="button" class="add">+</button><span class="about"></span>';
     li.querySelector("b").textContent = w.name;
-    li.querySelector("span").textContent = w.about;
+    li.querySelector(".about").textContent = w.about;
+    li.title = "Drag onto the screen";
+    const add = li.querySelector(".add");
+    add.title = add.ariaLabel = `Add ${w.name} to the screen`;
+    add.addEventListener("pointerdown", e => e.stopPropagation()); // not the start of a drag
+    add.addEventListener("click", () => addWidget(w.name));
     li.addEventListener("pointerdown", e => startAdd(e, w.name));
     list.appendChild(li);
   }
