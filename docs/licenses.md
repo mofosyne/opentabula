@@ -20,6 +20,15 @@ The Open-Meteo parser and the weather and clothing icons are adapted from
 ## Weather data
 [Open-Meteo](https://open-meteo.com/), CC BY 4.0 data; free API for non-commercial use.
 
+## Places and map (website only)
+
+The helper page's location search uses places from [GeoNames](https://www.geonames.org/),
+licensed CC BY 4.0, fetched when the website is built (`tools/places.py`). Its map
+(`site/world.svg`) is made from [Natural Earth](https://www.naturalearthdata.com/) 1:110m
+land, which is public domain. The firmware
+carries a cut-down copy of each for its own location picker: the capital and largest cities per
+country, and a coarse outline (`tools/places.py --device`, in `firmware/web/`).
+
 ## QR code encoder
 
 Espressif's `qrcode` component (Apache-2.0 according to its header), linked from

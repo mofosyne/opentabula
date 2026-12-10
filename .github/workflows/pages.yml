@@ -69,6 +69,14 @@ jobs:
           tar xzf esp-web-tools-10.5.2.tgz
           test -f package/dist/web/install-button.js
 
+      # For the helper page's location search: GeoNames (CC BY 4.0), fetched at each publish.
+      - name: Get the places list
+        run: |
+          mkdir places-data
+          curl -sSfL -o places-data/cities500.zip https://download.geonames.org/export/dump/cities500.zip
+          curl -sSfL -o places-data/countryInfo.txt https://download.geonames.org/export/dump/countryInfo.txt
+          python3 -I tools/places.py places-data/cities500.zip places-data/countryInfo.txt site/places
+
       - name: Assemble the site
         run: |
           mkdir -p _site/firmware _site/esp-web-tools

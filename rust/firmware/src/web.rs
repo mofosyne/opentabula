@@ -29,6 +29,9 @@ type Error = Box<dyn std::error::Error>;
 
 const PAGE: &str = include_str!("../../../firmware/web/index.html");
 const SCREENS: &str = include_str!("../../../layouts/screens.json");
+// For picking a location without any outside service (tools/places.py --device).
+const PLACES: &[u8] = include_bytes!("../../../firmware/web/places.json.gz");
+const WORLD: &[u8] = include_bytes!("../../../firmware/web/world.svg.gz");
 /// The same scene editor the emulator serves.
 const EDITOR: &str = include_str!("../../emulator/src/editor.html");
 /// The same package editor the emulator serves.
@@ -45,6 +48,18 @@ const BODY_LIMIT: usize = 4096;
 fn reply(request: Request<&mut EspHttpConnection>, status: u16, content_type: &str, body: &[u8]) -> Result<(), Error> {
     let headers = [("Content-Type", content_type), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")];
     request.into_response(status, None, &headers)?.write_all(body)?;
+    Ok(())
+}
+
+/// A file kept gzipped in the firmware: the browser unpacks it.
+fn reply_gzipped(request: Request<&mut EspHttpConnection>, content_type: &str, body: &[u8]) -> Result<(), Error> {
+    let headers = [
+        ("Content-Type", content_type),
+        ("Content-Encoding", "gzip"),
+        ("Cache-Control", "max-age=86400"),
+        ("X-Content-Type-Options", "nosniff"),
+    ];
+    request.into_response(200, None, &headers)?.write_all(body)?;
     Ok(())
 }
 
@@ -523,6 +538,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             };
             reply(request, 200, route.content_type, json.as_bytes())
         }
+        Endpoint::Places => reply_gzipped(request, route.content_type, PLACES),
+        Endpoint::WorldMap => reply_gzipped(request, route.content_type, WORLD),
         Endpoint::Screens => reply(request, 200, route.content_type, SCREENS.as_bytes()),
         Endpoint::Preview => {
             let Some(body) = read_body(&mut request)? else {

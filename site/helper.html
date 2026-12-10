@@ -7,6 +7,7 @@
 <title>OpenTabula helper</title>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="helper.js"></script>
+<script type="module" src="place.js"></script>
 </head>
 <body>
 <div class="wip" role="note"><strong>Work in progress.</strong> OpenTabula is early and changing every week. The installer flashes the Rust firmware; the older C++ firmware is frozen and no longer offered. Expect rough edges, and see the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</div>
@@ -44,6 +45,13 @@ or set up from a phone with the device's access point instead (middle button, th
   <legend>Location</legend>
   <p class="muted">The forecast follows latitude and longitude; the name is only a label on the screen.
   Only these numbers are sent, rounded to two decimals, to Open-Meteo by the device when it fetches the forecast.</p>
+  <label>Find a town or city <input id="find-place" autocomplete="off" spellcheck="false" placeholder="Melbourne"></label>
+  <ul id="places-found"></ul>
+  <p class="muted" id="find-state" role="status"></p>
+  <p class="muted">Or tap the map for a rough position (to tens of kilometres).</p>
+  <div id="map"><img src="world.svg" alt="World map: tap to set latitude and longitude, or type them below"><span id="pin" hidden></span></div>
+  <p class="muted">Places: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Map: Natural Earth.
+  Both come from this site: what you type or tap is sent nowhere.</p>
   <div class="row">
     <label>Latitude <input id="lat" inputmode="decimal" placeholder="-33.87"></label>
     <label>Longitude <input id="lon" inputmode="decimal" placeholder="151.21"></label>

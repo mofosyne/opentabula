@@ -36,6 +36,8 @@ pub enum Endpoint {
     CodePackage,
     CodeInstall,
     PackageFile,
+    Places,
+    WorldMap,
 }
 
 pub struct Route {
@@ -46,7 +48,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 33] = [
+pub const ROUTES: [Route; 35] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -130,6 +132,20 @@ pub const ROUTES: [Route; 33] = [
         path: "/scene.json",
         content_type: "application/json",
         doc: "The scene on the screen: `{widgets: [{script, at, size}]}`, scripts as `../widgets/NAME.lua`. No widgets means the full-screen layout.",
+    },
+    Route {
+        endpoint: Endpoint::Places,
+        post: false,
+        path: "/places.json",
+        content_type: "application/json",
+        doc: "For picking a location: `[[country, [[city, latitude, longitude], ...]], ...]`, the capital and largest cities of each country (GeoNames, CC BY 4.0). Sent gzipped.",
+    },
+    Route {
+        endpoint: Endpoint::WorldMap,
+        post: false,
+        path: "/world.svg",
+        content_type: "image/svg+xml",
+        doc: "A rough world map for picking a location, 360 by 180 units: x is longitude + 180, y is 90 - latitude (Natural Earth). Sent gzipped.",
     },
     Route {
         endpoint: Endpoint::Screens,

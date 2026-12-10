@@ -101,6 +101,10 @@ also be linked to built-in data (`weather`, `cal`, `room`); a widget without
 declared inputs keeps reading the built-in slots by name, as before. A link must
 match kinds: the widget's `accepts` against the source's `provides`.
 
+A widget can draw the world: `local world = require("world")`, then `world.draw(x, y, w, h)`
+for the coastlines and `world.project(latitude, longitude, x, y, w, h)` for where a place falls
+in that box. The outline is coarse (Natural Earth 1:110m, whole degrees).
+
 The weather can come from a source too: `sources/open-meteo.lua` (kind `weather/1`, settings
 `latitude`, `longitude`, `place`) makes the same forecast the device's own `weather` slot holds,
 and the weather widgets take either through their `weather` input. `layouts/preview/forecast.json`

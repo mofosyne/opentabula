@@ -34,6 +34,9 @@
   .bar nav a:hover { background: #8882; }
   .bar nav a[aria-current] { border-bottom-color: currentColor; font-weight: bold; }
   @media (max-width: 440px) { .bar nav { gap: 0; } .bar nav a { padding-left: 5px; padding-right: 5px; } }
+  #world { position: relative; min-height: 80px; cursor: crosshair; }
+  #world img { display: block; width: 100%; height: auto; aspect-ratio: 2; border-radius: 4px; }
+  #world-pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #d33; border: 2px solid #fff; pointer-events: none; }
 </style>
 <header class="bar">
   <h1>OpenTabula</h1>
@@ -92,6 +95,11 @@
   <form data-path="/settings/location" id="location-form">
     <fieldset><legend>Location</legend>
       <p>Blank fields stay as they are. The forecast follows latitude and longitude; the name is only a label.</p>
+      <label>Country <select id="country"><option value="">Choose to pick a city</option></select></label>
+      <label>City <select id="city" disabled></select></label>
+      <p>Or tap the map for a rough position. What you pick is sent only to this device.</p>
+      <div id="world"><img id="world-map" alt="World map: tap to set latitude and longitude, or type them below"><span id="world-pin" hidden></span></div>
+      <p><small>Places: GeoNames (CC BY 4.0). Map: Natural Earth.</small></p>
       <label>Place name <input name="place" maxlength="40"></label>
       <label>Latitude (or paste "latitude, longitude" from a maps app)
         <input name="latitude" inputmode="text" placeholder="for example -33.87"></label>
@@ -226,6 +234,50 @@
   }
   addEventListener("hashchange", route);
   route();
+  // Picking a location: the capital and largest cities of each country, or a tap on a rough map.
+  {
+    const country = document.getElementById("country"), city = document.getElementById("city");
+    const fields = document.getElementById("location-form").elements;
+    const pin = document.getElementById("world-pin");
+    let places = null;
+    const choose = (lat, lon, name) => {
+      fields.latitude.value = lat.toFixed(2);
+      fields.longitude.value = lon.toFixed(2);
+      if (name !== undefined) fields.place.value = name.slice(0, 40);
+      pin.hidden = false;
+      pin.style.left = `${((lon + 180) / 360) * 100}%`;
+      pin.style.top = `${((90 - lat) / 180) * 100}%`;
+    };
+    const load = async () => {
+      document.getElementById("world-map").src = "/world.svg";
+      try {
+        places = await (await fetch("/places.json")).json();
+        for (const [i, [name]] of places.entries()) country.add(new Option(name, i));
+      } catch {
+        country.options[0].text = "The city list did not load";
+      }
+    };
+    // Only fetched once someone looks at the form.
+    new IntersectionObserver((seen, watch) => {
+      if (seen.some(e => e.isIntersecting)) { watch.disconnect(); load(); }
+    }).observe(document.getElementById("world"));
+    country.addEventListener("change", () => {
+      city.replaceChildren(new Option("Choose a city", ""));
+      const list = places?.[country.value]?.[1] ?? [];
+      for (const [i, [name]] of list.entries()) city.add(new Option(name, i));
+      city.disabled = !list.length;
+    });
+    city.addEventListener("change", () => {
+      const found = places?.[country.value]?.[1][city.value];
+      if (found && city.value !== "") choose(found[1], found[2], found[0]);
+    });
+    document.getElementById("world").addEventListener("click", event => {
+      const box = event.currentTarget.getBoundingClientRect();
+      const lon = ((event.clientX - box.left) / box.width) * 360 - 180;
+      const lat = 90 - ((event.clientY - box.top) / box.height) * 180;
+      choose(Math.max(-90, Math.min(90, lat)), Math.max(-180, Math.min(180, lon)));
+    });
+  }
   for (const form of document.querySelectorAll("form[data-path]")) {
     form.addEventListener("submit", async event => {
       event.preventDefault();

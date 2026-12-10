@@ -81,3 +81,8 @@ img.screen { width: 100%; max-width: 800px; border: 1px solid var(--line); borde
 .pictures figure { margin: 0; max-width: 100%; }
 .pictures img.screen { width: auto; max-width: 100%; height: auto; }
 .pictures figcaption { color: var(--muted); font-size: 0.9rem; }
+
+#places-found { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+#map { position: relative; max-width: 720px; cursor: crosshair; }
+#map img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; }
+#pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #d33; border: 2px solid #fff; pointer-events: none; }
