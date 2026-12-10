@@ -130,6 +130,13 @@
       <p class="result" role="status"></p>
     </fieldset>
   </form>
+  <fieldset><legend>Package</legend>
+    <p>Install a package file (<code>.zip</code>). The device shows what it may do, and runs it only when you hold
+      the top button.</p>
+    <label>File <input type="file" id="package-file" accept=".zip,application/zip"></label>
+    <button type="button" id="package-upload">Send</button>
+    <p class="result" role="status" id="package-result"></p>
+  </fieldset>
   <fieldset id="firmware" hidden><legend>Firmware</legend>
     <p>Upload an app image (<code>firmware.bin</code>). It is not signed, so it is installed only when you hold the
       top button on the device. If the new firmware does not start properly, the device goes back to this one.</p>
@@ -520,6 +527,21 @@
       backupResult.textContent = await reply.text();
     } catch (error) {
       backupResult.textContent = "No answer from the device. Try again.";
+    }
+  });
+  const packageResult = document.getElementById("package-result");
+  document.getElementById("package-upload").addEventListener("click", async () => {
+    const file = document.getElementById("package-file").files[0];
+    if (!file) { packageResult.textContent = "Pick a package file first."; return; }
+    packageResult.textContent = "Sending...";
+    try {
+      const reply = await fetch("/settings/package/file", {
+        method: "POST", headers: { "X-Code": code(), "Content-Type": "application/zip" }, body: file,
+        signal: AbortSignal.timeout(60000),
+      });
+      packageResult.textContent = await reply.text();
+    } catch (error) {
+      packageResult.textContent = "No answer from the device. Try again.";
     }
   });
   const firmwareResult = document.getElementById("firmware-result");

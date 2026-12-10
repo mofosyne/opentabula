@@ -53,6 +53,7 @@ use opentabula_core::sensorlog::{self, Reading, Why};
 use opentabula_core::servermode;
 use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy};
 use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange};
+use opentabula_core::encoding::unbase64;
 use opentabula_core::json::{from_json, to_json};
 use opentabula_core::slots::Value;
 use opentabula_core::text::wrap;
@@ -695,6 +696,8 @@ struct Device {
     /// Presses typed on the USB console (`button top hold`), for the loop to treat
     /// as the buttons' own: top, middle, bottom.
     injected: [Option<PressEvent>; 3],
+    /// A package file arriving over the console: its size, and what has come.
+    incoming: Option<(usize, Vec<u8>)>,
 }
 
 impl Device {
@@ -3147,6 +3150,26 @@ impl Device {
             "package" => {
                 let sub = console::take_word(&mut rest, separator);
                 match sub {
+                    // A package file over the cable: begin SIZE, data BASE64..., end.
+                    "begin" => match rest.trim().parse::<usize>() {
+                        Ok(size) if size > 0 && size <= pkgstore::MAX_FILE => {
+                            self.incoming = Some((size, Vec::with_capacity(size)));
+                            println!("package: ready");
+                        }
+                        _ => println!("package: bad, a file is 1 to {} bytes", pkgstore::MAX_FILE),
+                    },
+                    "data" => match (self.incoming.take(), unbase64(rest.trim())) {
+                        (Some((size, mut got)), Some(more)) if got.len() + more.len() <= size => {
+                            got.extend_from_slice(&more);
+                            println!("package: got {}", got.len());
+                            self.incoming = Some((size, got));
+                        }
+                        _ => println!("package: bad data, start again"),
+                    },
+                    "end" => match self.incoming.take() {
+                        Some((size, got)) if got.len() == size => self.change_package(PackageChange::Write(got)),
+                        _ => println!("package: bad, not all of the file arrived"),
+                    },
                     "" | "list" => {
                         if self.library.records.is_empty() {
                             println!("packages: none");
@@ -3169,7 +3192,7 @@ impl Device {
                     "remove" => self.change_package(PackageChange::Remove(rest.trim().to_string())),
                     "unload" => self.change_package(PackageChange::Unload(rest.trim().to_string())),
                     "load" => self.change_package(PackageChange::Load(rest.trim().to_string())),
-                    _ => println!("usage: package [list] | add URL | update ID | remove ID | unload ID | load ID"),
+                    _ => println!("usage: package [list] | add URL | update ID | remove ID | unload ID | load ID | begin SIZE | data BASE64 | end"),
                 }
             }
             "server" => match console::take_word(&mut rest, separator) {
@@ -3500,6 +3523,7 @@ fn main() {
         approval: None,
         new_question: false,
         injected: [None; 3],
+        incoming: None,
         library: match keep::load_library() {
             None => Library::default(),
             Some(text) => Library::from_json(&text).unwrap_or_else(|e| {

@@ -7,6 +7,66 @@ let port = null;
 let writer = null;
 let reading = false;
 
+// Waiting for the device to answer a package line.
+let heard = "";
+let waiting = null;
+function hear(text) {
+  if (!waiting) return;
+  heard += text;
+  const found = heard.match(/package: (ready|got \d+|bad[^\r\n]*)[\r\n]/);
+  if (found) waiting(found[1]);
+}
+function answer() {
+  heard = "";
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => done(null), 5000);
+    const done = (value) => {
+      clearTimeout(timer);
+      waiting = null;
+      resolve(value);
+    };
+    waiting = done;
+  });
+}
+
+async function sendPackage() {
+  const state = $("package-state");
+  const name = $("starter").value, file = $("package-file").files[0];
+  let bytes;
+  try {
+    if (name) {
+      const reply = await fetch(`packages/${name}.zip`);
+      if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
+      bytes = new Uint8Array(await reply.arrayBuffer());
+    } else if (file) bytes = new Uint8Array(await file.arrayBuffer());
+    else return (state.textContent = "Pick a package first.");
+  } catch (e) {
+    return (state.textContent = `Could not read it: ${e.message}`);
+  }
+  // One line at a time, each answered before the next: the device reads slowly.
+  const line = async (text, expected) => {
+    const reply = answer();
+    await writer.write(text + "\n");
+    const got = await reply;
+    if (got !== expected) throw new Error(got ?? "no answer (is the firmware up to date?)");
+  };
+  $("send-package").disabled = true;
+  try {
+    await line(`package begin ${bytes.length}`, "ready");
+    for (let at = 0; at < bytes.length; at += 720) {
+      const part = bytes.subarray(at, at + 720);
+      await line(`package data ${btoa(String.fromCharCode(...part))}`, `got ${at + part.length}`);
+      state.textContent = `Sending... ${Math.round(((at + part.length) / bytes.length) * 100)}%`;
+    }
+    await writer.write("package end\n");
+    state.textContent = "Sent. Look at the device's screen, and hold the top button to install.";
+  } catch (e) {
+    state.textContent = `Not sent: ${e.message}`;
+  } finally {
+    $("send-package").disabled = !writer;
+  }
+}
+
 function log(text) {
   logBox.textContent += text;
   if (logBox.textContent.length > 100000) logBox.textContent = logBox.textContent.slice(-80000);
@@ -29,7 +89,10 @@ async function readLoop() {
     while (reading) {
       const { value, done: finished } = await reader.read();
       if (finished) break;
-      if (value) log(value);
+      if (value) {
+        log(value);
+        hear(value);
+      }
     }
   } catch (e) {
     log(`\n[read stopped: ${e.message}]\n`);
@@ -97,6 +160,7 @@ function init() {
   }
   $("connect").addEventListener("click", connect);
   $("disconnect").addEventListener("click", disconnect);
+  $("send-package").addEventListener("click", sendPackage);
 
   $("send-wifi").addEventListener("click", () => {
     const ssid = $("ssid").value;

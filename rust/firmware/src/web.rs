@@ -101,6 +101,11 @@ fn read_body(request: &mut Request<&mut EspHttpConnection>) -> Result<Option<Str
 }
 
 fn read_up_to(request: &mut Request<&mut EspHttpConnection>, limit: usize) -> Result<Option<String>, Error> {
+    Ok(read_bytes(request, limit)?.and_then(|body| String::from_utf8(body).ok()))
+}
+
+/// The body, or `None` when it is over `limit`.
+fn read_bytes(request: &mut Request<&mut EspHttpConnection>, limit: usize) -> Result<Option<Vec<u8>>, Error> {
     let mut body = Vec::new();
     let mut chunk = [0u8; 512];
     loop {
@@ -113,7 +118,7 @@ fn read_up_to(request: &mut Request<&mut EspHttpConnection>, limit: usize) -> Re
         }
         body.extend_from_slice(&chunk[..n]);
     }
-    Ok(String::from_utf8(body).ok())
+    Ok(Some(body))
 }
 
 /// What the web may see of the panel: never the access code or its QR code, and
@@ -434,6 +439,27 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         Endpoint::Code => reply(request, 200, route.content_type, CODE_PAGE.as_bytes()),
         Endpoint::CodeOpen | Endpoint::CodePreview | Endpoint::CodePackage | Endpoint::CodeInstall => {
             authoring_request(shared, route, request, &code)
+        }
+        Endpoint::PackageFile => {
+            // The code first: nothing is read for someone who may not.
+            let checked = check_code(&mut shared.lock().unwrap().access, &code);
+            if let Err(refusal) = checked {
+                return refuse(request, refusal);
+            }
+            let Some(bytes) = read_bytes(&mut request, crate::pkgstore::MAX_FILE)? else {
+                return refuse(request, Reply { status: 413, message: "The package is too large to keep." });
+            };
+            let mut s = shared.lock().unwrap();
+            if s.pending.is_some() {
+                drop(s);
+                return refuse(request, Reply { status: 409, message: "The device is busy with another change. Try again." });
+            }
+            s.pending = Some(Change::Package(PackageChange::Write(bytes)));
+            s.pending_approved = false;
+            s.ap_used_at = Instant::now();
+            drop(s);
+            let message = "Sent. Look at the device: it says what the package may do; hold the top button to install it.\n";
+            reply(request, 202, route.content_type, message.as_bytes())
         }
         Endpoint::Widgets => {
             let approved = crate::builtin::packages();

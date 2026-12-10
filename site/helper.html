@@ -99,6 +99,22 @@ or set up from a phone with the device's access point instead (middle button, th
     <button data-needs-port data-command="ap" class="secondary" disabled>Start access point</button>
     <button data-needs-port id="forget" class="secondary" disabled>Forget Wi-Fi</button>
   </p>
+  <h3>Install a package</h3>
+  <p>Sends a package to the device over the cable; no Wi-Fi is needed. The screen then says what the package may
+  do, and it runs only when you hold the top button.</p>
+  <label>Starter package <select id="starter">
+    <option value="">(none: use a file)</option>
+    <option value="agenda">Agenda</option>
+    <option value="headlines">Headlines</option>
+    <option value="latest">Latest news</option>
+    <option value="stock">Stock list</option>
+    <option value="readings">Home Assistant readings</option>
+    <option value="room">Meeting room</option>
+    <option value="sticky">Sticky note</option>
+  </select></label>
+  <label>Or a file <input type="file" id="package-file" accept=".zip,application/zip"></label>
+  <p class="row"><button data-needs-port id="send-package" disabled>Send to the device</button>
+  <span class="muted" id="package-state" role="status"></span></p>
   <label>Log <pre id="log" aria-live="polite"></pre></label>
   <p class="row"><button id="save-log" class="secondary">Save the log</button>
   <span class="muted">The log can contain your network name and IP address; check before sharing it.</span></p>

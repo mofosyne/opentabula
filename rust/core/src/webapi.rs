@@ -35,6 +35,7 @@ pub enum Endpoint {
     CodePreview,
     CodePackage,
     CodeInstall,
+    PackageFile,
 }
 
 pub struct Route {
@@ -45,7 +46,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 32] = [
+pub const ROUTES: [Route; 33] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -227,6 +228,13 @@ pub const ROUTES: [Route; 32] = [
         path: "/settings/package",
         content_type: "text/plain; charset=utf-8",
         doc: "Fields `action` (`add`, `update`, `remove`, `unload` or `load`), `url` (https, for add) and `id` (for the others). Unload deletes the file and keeps the approval and saved data; load downloads it again and takes only the approved file. The device downloads the package and shows what it asks for; it runs only after the owner holds the top button on the device.",
+    },
+    Route {
+        endpoint: Endpoint::PackageFile,
+        post: true,
+        path: "/settings/package/file",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Body: a package ZIP file. The device checks it and shows what it asks for; it runs only after the owner holds the top button (`X-Approve` does not do). Like a package written on the device, it has no address to load or update it from.",
     },
     Route {
         endpoint: Endpoint::ServerMode,
