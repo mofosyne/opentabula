@@ -67,6 +67,40 @@ async function sendPackage() {
   }
 }
 
+// The device's address, read from the console's "status" line:
+//   wifi: "name" connected 192.168.1.20, -55 dBm      or      wifi: "name" not connected
+let statusText = "";
+function hearStatus(text) {
+  statusText = (statusText + text).slice(-2000);
+  const found = statusText.match(/wifi: "[^\r\n]*" (connected ([0-9.]+), -?\d+ dBm|not connected)[\r\n]/);
+  if (!found) return;
+  statusText = "";
+  const state = $("ip-state");
+  if (found[2]) {
+    state.textContent = "";
+    const link = document.createElement("a");
+    link.href = `http://${found[2]}/`;
+    link.textContent = found[2];
+    state.append("On Wi-Fi at ", link, ".");
+    ipWanted = 0;
+  } else {
+    state.textContent = ipWanted > 0 ? "Joining the network..." : "Not on Wi-Fi.";
+  }
+}
+
+// Ask for the address now, and again every 3 s (up to `tries` times) until the device has joined.
+let ipWanted = 0;
+async function askAddress(tries) {
+  ipWanted = tries;
+  $("ip-state").textContent = "Asking the device...";
+  while (ipWanted > 0 && writer) {
+    await send(["status"], "status");
+    await new Promise((r) => setTimeout(r, 3000));
+    if (ipWanted > 0) ipWanted--;
+  }
+  if (!$("ip-state").querySelector("a")) $("ip-state").textContent = "Not on Wi-Fi (check the name and password).";
+}
+
 function log(text) {
   logBox.textContent += text;
   if (logBox.textContent.length > 100000) logBox.textContent = logBox.textContent.slice(-80000);
@@ -92,6 +126,7 @@ async function readLoop() {
       if (value) {
         log(value);
         hear(value);
+        hearStatus(value);
       }
     }
   } catch (e) {
@@ -167,7 +202,9 @@ function init() {
     if (!ssid) return log("[enter the network name]\n");
     send(["wifi", ssid, $("password").value], `wifi ${ssid} (password hidden)`);
     $("password").value = "";
+    askAddress(6);
   });
+  $("show-ip").addEventListener("click", () => askAddress(1));
 
   $("locate").addEventListener("click", () => {
     if (!navigator.geolocation) return ($("locate-state").textContent = "This browser has no location.");

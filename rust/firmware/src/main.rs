@@ -3653,6 +3653,12 @@ fn main() {
     if let Some((i, press)) = wake_press {
         device.injected[i] = Some(press);
     }
+    // First boot, or Wi-Fi forgotten: nothing could be fetched, so start on the setup screen
+    // (the same access point as the middle button, then the top one) instead of an empty layout.
+    // It closes by itself after AP_IDLE_MINUTES unused, as then.
+    if cause == sleep::Cause::Start && device.config.ssid.is_empty() && device.net.is_some() {
+        device.open_access_point();
+    }
     if cause == sleep::Cause::Timer {
         device.wake_work();
     }

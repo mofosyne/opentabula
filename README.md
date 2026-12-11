@@ -23,9 +23,22 @@ its middle button opens the settings page.
 
 For battery displays that another system updates, we suggest [OpenDisplay](https://opendisplay.org/)
 on the Bluetooth-only hardware [it recommends](https://opendisplay.org/what-hardware-to-buy.html),
-which is not this firmware or this board. It needs a sender within Bluetooth range, for example
+which is not this firmware. It needs a sender within Bluetooth range, for example
 [Home Assistant](https://www.home-assistant.io/integrations/opendisplay/) with an adapter or an
 ESPHome Bluetooth proxy.
+
+**Want OpenDisplay on this board instead?** Its
+[setup page](https://opendisplay.org/firmware/toolbox/index.html?mode=setup) has no ready-made entry for
+the TRMNL kit. Choose "Something else / building your own" and pick:
+
+- Driver board: **Seeed XIAO ePaper Driver Board ESP32-S3**
+- Display: **7.5'' Monochrome (800x480)**
+
+Reported by the owner from that page; not tried here, and we have not checked that Home Assistant's
+integration works with an ESP32-S3 board. Installing it replaces OpenTabula on the device, and the
+OpenDisplay page offers to save settings first. To come back, use the
+[OpenTabula installer](https://mofosyne.github.io/opentabula/). A step-by-step guide, with
+Home Assistant: [docs/opendisplay.md](docs/opendisplay.md).
 
 ## Ready-made screens
 
