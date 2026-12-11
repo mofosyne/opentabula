@@ -21,13 +21,21 @@ From [board-todo.md](board-todo.md), "Sockets" (needs the board):
 - The spec is at <https://opendisplay.org/protocol/standard.html>. The header
   `opendisplay_protocol.h` wins over the web pages, which disagree on chunk size and timeouts.
 
-## What it would not do
+## Home Assistant: core and custom integration differ
 
-Home Assistant's official OpenDisplay integration is Bluetooth only, as far as seen
-([CONTEXT.md](CONTEXT.md)). So even with the LAN receiver, Home Assistant's
-`opendisplay.upload_image` would not reach OpenTabula. The senders would be other programs that
-speak OpenDisplay's LAN protocol. This needs checking before anyone builds it for Home Assistant's
-sake.
+- **Core** (built in): Bluetooth only. Its manifest has a Bluetooth matcher and no `zeroconf` entry,
+  and its page says it connects using Bluetooth. A device on Wi-Fi is still reached over Bluetooth.
+  The LAN receiver would not be found by it.
+- **Custom** ([OpenDisplay/Home_Assistant_Integration](https://github.com/OpenDisplay/Home_Assistant_Integration),
+  installed with HACS): its manifest lists `_opendisplay._tcp.local.`, and its README says Wi-Fi tags
+  deliver over the LAN when they have recently announced themselves over mDNS, falling back to
+  Bluetooth. This is the one a Lua port can work with.
+- Its README also says each device is set up over Bluetooth. Whether a device with no Bluetooth
+  advertising (OpenTabula does not use the radio's Bluetooth) can be added at all is **not known**;
+  its source (`py-opendisplay`) has not been read. Settle that before building.
+- Neither page gives a port for the custom integration. 2446 comes from OpenDisplay's protocol
+  pages, which also disagree on chunk size (4092 or about 1000 bytes on LAN) and on whether security
+  is TLS or a pre-shared AES key.
 
 ## What works today instead
 
