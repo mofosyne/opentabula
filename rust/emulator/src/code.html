@@ -28,11 +28,37 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; pa
 legend { padding: 0 4px; }
 legend label { display: flex; gap: 6px; align-items: center; font-size: 15px; color: var(--fg); font-weight: bold; }
 #made { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 20em; overflow: auto; }
-/* Code on the left, what it draws on the right, kept in view while scrolling. */
-#work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 0.8fr); gap: 20px; align-items: start; }
-#out { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
-#out .row { margin-top: 0; }
-@media (max-width: 1000px) { #work { grid-template-columns: minmax(0, 1fr); } #out { position: static; max-height: none; } }
+/* Package and files on the left, what it draws in the middle, the chosen file's code on the right. */
+#work { display: grid; grid-template-columns: minmax(240px, 0.8fr) minmax(300px, 1fr) minmax(0, 1.3fr); gap: 16px; align-items: start; }
+#mid { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
+#mid .row:first-child { margin-top: 0; }
+textarea.tall { height: calc(100vh - 200px); min-height: 18em; }
+#left textarea.tall { height: calc(100vh - 380px); }
+@media (max-width: 1250px) { #work { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); } #mid { grid-column: 1 / -1; grid-row: 1; position: static; max-height: none; } }
+@media (max-width: 800px) { #work { grid-template-columns: minmax(0, 1fr); } #mid { grid-row: auto; } }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
+#mid h2 { margin-top: 14px; }
+header.top { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; margin: 8px 0 4px; }
+header.top h1 { margin: 0 12px 4px 0; }
+.files { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.files li { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--panel); }
+.files li.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.files .hint { margin: 2px 0 0; }
+.file { padding: 2px 8px; font: 13px ui-monospace, monospace; margin-top: 4px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; font: 13px ui-monospace, monospace; }
+.tabs button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: bold; }
+.tabs button.absent { color: var(--muted); font-style: italic; }
+.none { border: 1px dashed var(--line); border-radius: 8px; padding: 4px 14px; }
+#graph { display: block; width: 100%; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#graph rect { fill: var(--bg); stroke: var(--line); }
+#graph g.part { cursor: pointer; }
+#graph g.part rect { stroke: var(--accent); }
+#graph g.part.current rect { stroke-width: 2.5; }
+#graph g.sample rect { stroke-dasharray: 4 3; }
+#graph text { fill: var(--fg); font: 12px system-ui, sans-serif; }
+#graph text.small { fill: var(--muted); font-size: 11px; }
+#graph path { stroke: var(--muted); fill: none; marker-end: url(#arrow); }
 label.toggle { display: flex; gap: 6px; align-items: center; color: var(--fg); }
 .sections { display: flex; flex-wrap: wrap; gap: 2px; }
 .sections a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
@@ -43,81 +69,97 @@ label.toggle { display: flex; gap: 6px; align-items: center; color: var(--fg); }
 </head>
 <body>
 <nav class="sections" aria-label="Sections"><a href="/">Home</a><a href="/editor">Scenes</a><a href="/#tab=schedule">Schedule</a><a href="/#tab=sensors">Sensors</a><a href="/code" aria-current="page">Code</a><a href="/#tab=settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a></nav>
-<h1>Package editor</h1>
-<p class="hint">Write a package: its <code>manifest.json</code> and Lua (<a href="/api.md">API</a>).
-  It has a <b>source</b> that fetches data, a <b>widget</b> that draws, or both. The two meet only in a scene, by kind of
-  data: a widget's input takes any source of that kind, so each half also works with other packages.
-  Once installed, place it with the <a href="/editor">scene editor</a>.</p>
-<p class="hint">This page uses plain HTTP: others on your network could read or change what you send, the code or password
-  included. A source can send data away: check the addresses on the panel before you allow it.
-  Your text is also kept in this browser until you replace it. Installing needs the code shown on the device.</p>
-
-<div class="row">
-  <label>Code on the device, or the admin password
-    <br><input id="code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"></label>
-  <label>Start from<br><select id="from">
+<header class="top">
+  <h1>Package editor</h1>
+  <label>Start from <select id="from">
     <option value="new:widget">A new, empty widget</option>
     <option value="new:source">A new source</option>
     <option value="new:both">A new source and widget</option>
   </select></label>
-  <button type="button" id="list">List more</button>
   <button type="button" id="open">Open</button>
-</div>
+  <label>Code on the device (only to install)
+    <input id="code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" size="10"></label>
+</header>
+<p class="hint">A package has a <b>source</b> that fetches data, a <b>widget</b> that draws it, or both
+  (<a href="/api.md">API</a>). They meet in a scene by kind of data, so each half also works with other packages; once
+  installed, place it with the <a href="/editor">scene editor</a>. This page uses plain HTTP: others on your network could
+  read what you send. Your text is kept in this browser until you replace it.</p>
 
 <div id="work">
-<div id="edit">
-<p id="flow" class="hint"></p>
-<label>manifest.json<textarea id="manifest" rows="14" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
+<section id="left" aria-label="Package">
+  <h2>Package</h2>
+  <ul class="files">
+    <li id="file-source">
+      <label class="toggle"><input type="checkbox" id="has-source"> Source: fetches data</label>
+      <button type="button" class="file" data-tab="source"><span id="entry-source">fetch.lua</span></button>
+      <p class="hint">Runs on a timer. Reaches only the hosts it lists or an address you enter. Cannot draw or read
+        your calendar.</p>
+    </li>
+    <li id="file-widget">
+      <label class="toggle"><input type="checkbox" id="has-widget"> Widget: draws</label>
+      <button type="button" class="file" data-tab="widget"><span id="entry-widget">draw.lua</span></button>
+      <p class="hint">Draws when its screen is shown. Never uses the network.</p>
+    </li>
+  </ul>
+  <p class="hint" id="others" hidden></p>
+  <label>manifest.json<textarea id="manifest" class="tall" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
+</section>
 
-<fieldset>
-  <legend><label><input type="checkbox" id="has-source"> Fetches data (source)</label></legend>
-  <div id="part-source">
-    <p class="hint">Runs on a timer. It can reach only the hosts it lists, or an address you enter. It cannot draw, and
-      cannot read your calendar or other data. Only fetching: no pages or pushes here.</p>
-    <label><span id="entry-source">fetch.lua</span><textarea id="lua-source" rows="18" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
-    <details open>
-      <summary class="hint">Made-up answers for the preview (not part of the package)</summary>
-      <label>As JSON: <code>{"settings": {}, "secrets": {}, "data": {}, "http": {"https://...": "body"}}</code>
-        (an answer may also be <code>{"status": 404, "headers": {}, "body": ""}</code>)
-        <textarea id="samples-source" rows="6" spellcheck="false" autocapitalize="none" autocorrect="off">{}</textarea></label>
-      <p class="hint">A preview never uses the network or anything saved on the device. Type made-up secrets, never real ones.</p>
-    </details>
+<section id="mid" aria-label="Preview">
+  <div class="row">
+    <button type="button" id="preview" class="primary">Preview</button>
+    <label class="toggle"><input type="checkbox" id="live" checked> Redraw as I type</label>
+    <label class="toggle">Size <input id="cols" type="number" min="1" max="20" style="width:4em" title="Columns of 40 pixels; empty: the smallest it allows">
+      x <input id="rows" type="number" min="1" max="20" style="width:4em" title="Rows of 24 pixels"></label>
   </div>
-</fieldset>
+  <p id="status" role="status"></p>
+  <div id="view" hidden><img id="image" alt="Preview of the widget"></div>
+  <pre id="made" hidden></pre>
+  <h2>Data flow</h2>
+  <svg id="graph" role="img" aria-labelledby="flow"></svg>
+  <p id="flow" class="hint"></p>
+  <p class="hint">The preview never uses the network, and its calendar is made up.</p>
+  <div class="row">
+    <button type="button" id="download">Download ZIP</button>
+    <button type="button" id="install">Install on the device</button>
+  </div>
+</section>
 
-<fieldset>
-  <legend><label><input type="checkbox" id="has-widget"> Draws (widget)</label></legend>
+<section id="right" aria-label="Code">
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tab-widget" data-tab="widget">Widget</button>
+    <button type="button" role="tab" id="tab-source" data-tab="source">Source</button>
+  </div>
   <div id="part-widget">
-    <p class="hint">Draws when its screen is shown. It never uses the network.</p>
-    <label><span id="entry-widget">draw.lua</span><textarea id="lua-widget" rows="20" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
+    <textarea id="lua-widget" class="tall" aria-label="Widget code" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea>
     <details>
       <summary class="hint">Preview data (not part of the package)</summary>
       <label>Settings and sample data, as JSON: <code>{"settings": {}, "data": {"input name": {}}}</code>.
         An input of the kind your source provides gets what the source made, unless given here.
         <textarea id="samples-widget" rows="5" spellcheck="false" autocapitalize="none" autocorrect="off">{}</textarea></label>
     </details>
-    <div class="row">
-      <label>Size, cells of 40 x 24 pixels (columns x rows; empty: the smallest it allows)<br><input id="cols" type="number" min="1" max="20" style="width:4em"> x <input id="rows" type="number" min="1" max="20" style="width:4em"></label>
-    </div>
-    <p class="hint">The preview's calendar is made up. An installed widget can read your real one.</p>
   </div>
-</fieldset>
-
-</div>
-<aside id="out" aria-label="Preview">
-<div class="row">
-  <button type="button" id="preview" class="primary">Preview</button>
-  <label class="toggle"><input type="checkbox" id="live" checked> Redraw as I type</label>
-</div>
-<p id="status" role="status"></p>
-<div id="view" hidden><img id="image" alt="Preview of the widget"></div>
-<pre id="made" hidden></pre>
-<p class="hint" id="others" hidden></p>
-<div class="row">
-  <button type="button" id="download">Download ZIP</button>
-  <button type="button" id="install">Install on the device</button>
-</div>
-</aside>
+  <div id="none-widget" class="none" hidden>
+    <p>This package has no widget, so it draws nothing by itself.</p>
+    <p><button type="button" data-add="widget">Add a widget</button></p>
+  </div>
+  <div id="part-source">
+    <textarea id="lua-source" class="tall" aria-label="Source code" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea>
+    <details open>
+      <summary class="hint">Made-up answers for the preview (not part of the package)</summary>
+      <label>As JSON: <code>{"settings": {}, "secrets": {}, "data": {}, "http": {"https://...": "body"}}</code>
+        (an answer may also be <code>{"status": 404, "headers": {}, "body": ""}</code>)
+        <textarea id="samples-source" rows="6" spellcheck="false" autocapitalize="none" autocorrect="off">{}</textarea></label>
+      <p class="hint">Type made-up secrets, never real ones.</p>
+    </details>
+  </div>
+  <div id="none-source" class="none" hidden>
+    <p>This package has no source: its widget draws data from whatever source a scene links to it.</p>
+    <p><button type="button" data-add="source">Add a source</button></p>
+    <p><label>Or edit a copy of a source <select id="copy-source"></select></label>
+      <button type="button" id="open-source">Open</button></p>
+  </div>
+</section>
 </div>
 
 <script>
@@ -190,11 +232,21 @@ function readManifest() {
   try { const m = JSON.parse($("manifest").value); return isObject(m) ? m : null; } catch { return null; }
 }
 
+// Which half's code the right pane shows.
+let current = "widget";
+
 function showParts() {
   for (const half of HALVES) {
-    $(`has-${half}`).checked = entry[half] !== null;
-    $(`part-${half}`).hidden = entry[half] === null;
-    $(`entry-${half}`).textContent = entry[half] || ENTRY[half];
+    const here = entry[half] !== null, shown = half === current;
+    $(`has-${half}`).checked = here;
+    $(`part-${half}`).hidden = !here || !shown;
+    $(`none-${half}`).hidden = here || !shown;
+    $(`entry-${half}`).textContent = entry[half] || "none";
+    $(`file-${half}`).classList.toggle("current", shown);
+    const tab = $(`tab-${half}`);
+    tab.textContent = `${half === "widget" ? "Widget" : "Source"}: ${entry[half] || "none"}`;
+    tab.setAttribute("aria-selected", shown);
+    tab.classList.toggle("absent", !here);
   }
   const others = Object.keys(files).filter(n => n !== "manifest.json" && n !== entry.source && n !== entry.widget);
   $("others").hidden = !others.length;
@@ -242,9 +294,24 @@ function load(draft) {
     entry[half] = name;
     $(`lua-${half}`).value = (name && files[name]) || "";
   }
+  if (entry[current] === null) current = HALVES.find(h => entry[h] !== null) || "widget";
   showParts();
   collect();
 }
+
+function select(half) {
+  current = half;
+  showParts();
+  showFlow();
+}
+for (const button of document.querySelectorAll("[data-tab]")) button.addEventListener("click", () => select(button.dataset.tab));
+for (const button of document.querySelectorAll("[data-add]")) button.addEventListener("click", () => {
+  const half = button.dataset.add;
+  $(`has-${half}`).checked = true;
+  toggle(half);
+  select(half);
+  soon();
+});
 
 function toggle(half) {
   const manifest = readManifest();
@@ -319,13 +386,25 @@ function act(id, run) {
   });
 }
 
-act("list", async () => {
-  const found = await (await post("/code/open", {})).json();
-  $("from").length = 3;
-  for (const id of found.packages) $("from").add(new Option(`Installed package: ${id}`, `package:${id}`));
-  for (const name of found.widgets) $("from").add(new Option(`Copy of the widget: ${name}`, `widget:${name}`));
-  for (const name of found.sources) $("from").add(new Option(`Copy of the source: ${name}`, `source:${name}`));
-  say("Pick one under \"Start from\", then Open.");
+// Everything that can be opened, listed at once: no code is needed for it.
+async function fillLists() {
+  try {
+    const found = await (await post("/code/open", {})).json();
+    for (const id of found.packages) $("from").add(new Option(`Installed package: ${id}`, `package:${id}`));
+    for (const name of found.widgets) $("from").add(new Option(`Copy of the widget: ${name}`, `widget:${name}`));
+    for (const name of found.sources) {
+      $("from").add(new Option(`Copy of the source: ${name}`, `source:${name}`));
+      $("copy-source").add(new Option(name, name));
+    }
+  } catch (e) {
+    say(e.message, true);
+  }
+}
+$("open-source").addEventListener("click", () => {
+  const value = `source:${$("copy-source").value}`;
+  if (![...$("from").options].some(o => o.value === value)) return;
+  $("from").value = value;
+  $("open").click();
 });
 
 act("open", async () => {
@@ -343,28 +422,93 @@ act("open", async () => {
   keepDraft();
   $("view").hidden = true;
   $("made").hidden = true;
+  current = what === "source" || (what === "new" && name === "source") ? "source" : entry.widget !== null ? "widget" : "source";
+  showParts();
+  showFlow();
   say("Opened. Nothing is saved on the device until you install it.");
   soon();
 });
 
 const sorted = object => Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
 
-// The data flow, in words: what the source makes, and which widget input takes it.
+// The data flow: the hosts the source reaches, the source, what it makes, the widget's inputs
+// (from the source, or sample data), and the screen. A box opens that half's code.
 function showFlow() {
+  const svg = $("graph");
   let m;
-  try { m = JSON.parse($("manifest").value); } catch (e) { $("flow").textContent = ""; return; }
-  const made = m.source && m.source.provides;
-  const takes = (m.widget && m.widget.inputs) || [];
-  const parts = [];
-  if (m.source) parts.push(`source (${$("has-source").checked ? "fetches" : "off"}) makes ${made || "nothing"}`);
-  if (m.widget) {
-    if (!takes.length) parts.push("widget takes no input");
-    for (const i of takes) {
-      const how = i.accepts === made ? "from the source above" : "sample data of that kind, if there is some";
-      parts.push(`widget input "${i.name}" (${i.accepts}) reads ${how}`);
+  try { m = JSON.parse($("manifest").value); } catch { svg.replaceChildren(); $("flow").textContent = "manifest.json does not read."; return; }
+  if (!isObject(m)) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (name, attrs, text) => {
+    const e = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const src = isObject(m.source) ? m.source : null, wid = isObject(m.widget) ? m.widget : null;
+  const made = src && src.provides;
+  const inputs = (wid && Array.isArray(wid.inputs)) ? wid.inputs : [];
+  const hosts = (src && Array.isArray(src.hosts)) ? src.hosts : [];
+  // Columns: internet, source or sample data, widget, screen.
+  const samples = inputs.filter(i => !(src && i.accepts === made));
+  // Only the columns in use, so the boxes stay large in a narrow pane.
+  const BW = 112, BH = 46, GAP = 62, STEP = BW + GAP;
+  const cols = [src && "net", (src || samples.length) && "mid", wid && "widget", wid && "screen"].filter(Boolean);
+  const X = Object.fromEntries(["net", "mid", "widget", "screen"].map(c => [c, Math.max(0, cols.indexOf(c)) * STEP]));
+  const W = cols.length * STEP - GAP;
+  const rows = Math.max(1, samples.length + (src ? 1 : 0));
+  const H = 16 + rows * 62;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const defs = el("defs", {});
+  defs.innerHTML = '<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--muted);stroke:none"/></marker>';
+  const kids = [defs];
+  const cut = (text, n) => text.length > n ? text.slice(0, n - 1) + "…" : text;
+  const box = (x, y, title, small, cls, half) => {
+    const g = el("g", { class: cls || "" });
+    g.append(el("rect", { x, y, width: BW, height: BH, rx: 6 }), el("text", { x: x + 8, y: y + 19 }, title));
+    if (small) g.append(el("text", { x: x + 8, y: y + 36, class: "small" }, cut(small, 20)));
+    if (half) {
+      g.classList.add("part");
+      if (half === current) g.classList.add("current");
+      g.addEventListener("click", () => select(half));
+      g.append(el("title", {}, `Edit the ${half}'s code`));
     }
+    kids.push(g);
+    return { x, y };
+  };
+  const arrow = (a, b, label) => {
+    const [x1, y1, x2, y2] = [a.x + BW, a.y + BH / 2, b.x - 3, b.y + BH / 2];
+    const mid = (x1 + x2) / 2;
+    kids.push(el("path", { d: `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}` }));
+    if (label) kids.push(el("text", { x: mid, y: Math.min(y1, y2) + (y1 === y2 ? -4 : 12), class: "small", "text-anchor": "middle" }, cut(label, 14)));
+  };
+  const words = [];
+  const widgetAt = wid ? box(X.widget, H / 2 - BH / 2, "Widget", entry.widget || "draw.lua", "", "widget") : null;
+  let y = 8, sourceAt = null;
+  if (src) {
+    const net = box(X.net, y, hosts.length ? "Internet" : "Network", hosts.length ? hosts.join(", ") : "an address you enter", "sample");
+    sourceAt = box(X.mid, y, "Source", entry.source || "fetch.lua", "", "source");
+    arrow(net, sourceAt, `every ${src.every_minutes || "?"} min`);
+    words.push(`the source reaches ${hosts.join(", ") || "only an address you enter"} and makes ${made || "nothing"}`);
+    y += 62;
   }
-  $("flow").textContent = parts.length ? "Data flow: " + parts.join("  ->  ") : "";
+  if (wid) {
+    if (!inputs.length) words.push("the widget takes no input");
+    for (const i of inputs) {
+      if (src && i.accepts === made) {
+        arrow(sourceAt, widgetAt, i.name);
+        words.push(`input "${i.name}" reads the source`);
+      } else {
+        arrow(box(X.mid, y, "Sample data", i.accepts || "", "sample"), widgetAt, i.name);
+        words.push(`input "${i.name}" (${i.accepts}) gets sample data here, and a linked source in a scene`);
+        y += 62;
+      }
+    }
+    arrow(widgetAt, box(X.screen, H / 2 - BH / 2, "Screen", "e-paper", "sample"));
+  }
+  if (src && !wid) words.push("no widget: a scene links this source to any widget that takes its kind");
+  svg.replaceChildren(...kids);
+  $("flow").textContent = words.join("; ") + ".";
 }
 $("manifest").addEventListener("input", showFlow);
 for (const id of ["has-source", "has-widget"]) $(id).addEventListener("change", showFlow);
@@ -374,7 +518,7 @@ function fit() {
   if (!drawn) return;
   const [w, h] = drawn;
   // Small boxes are shown double size; wide ones shrink to the page.
-  const room = $("out").clientWidth - 2;
+  const room = $("mid").clientWidth - 2;
   const zoom = Math.min(w <= 400 ? 2 : 1, room / w);
   $("view").style.width = `${w * zoom}px`;
   $("view").style.height = `${h * zoom}px`;
@@ -457,6 +601,7 @@ if (kept && kept.files && kept.files["manifest.json"] !== undefined) {
   load(kept.files);
 } else load(fresh("widget"));
 soon();
+fillLists();
 // "?open=widget:NAME" (from the scene editor) picks that to start from and opens it.
 const asked = new URLSearchParams(location.search).get("open");
 if (asked && /^(widget|source|package):/.test(asked)) {
