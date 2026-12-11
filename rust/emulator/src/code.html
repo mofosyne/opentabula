@@ -54,7 +54,8 @@ header.top h1 { margin: 0 12px 4px 0; }
 #graph rect { fill: var(--bg); stroke: var(--line); }
 #graph g.part { cursor: pointer; }
 #graph g.part rect { stroke: var(--accent); }
-#graph g.part.current rect { stroke-width: 2.5; }
+#graph g.part.current rect { fill: var(--accent); stroke-width: 2; }
+#graph g.part.current text { fill: var(--bg); }
 #graph g.sample rect { stroke-dasharray: 4 3; }
 #graph text { fill: var(--fg); font: 12px system-ui, sans-serif; }
 #graph text.small { fill: var(--muted); font-size: 11px; }

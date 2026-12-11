@@ -91,6 +91,9 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 #flow .data rect { fill: var(--accent-soft); stroke: var(--accent); }
 #flow .private rect { stroke-width: 3.5; }
 #flow .unused rect { stroke-dasharray: 4 3; }
+/* The widget or source whose settings are shown, as on the grid. */
+#flow .selected rect { fill: var(--accent); stroke: var(--accent); stroke-width: 2; }
+#flow .selected text, #flow .selected text.sub { fill: var(--bg); }
 #flow text { fill: var(--fg); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
 #flow .sub { fill: var(--muted); font-size: 11.5px; }
 #flow .head { fill: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -388,9 +391,9 @@ function renderFlow() {
   }
   originKeys.forEach(k => { const o = m.origins.get(k); node(cols.o, at.o.get(k), o.label, o.sub, o.private ? "private" : "", o.label); });
   dataKeys.forEach(k => { const d = m.data.get(k); const n = k.startsWith("s:") ? sources.findIndex(s => "s:" + s.id === k) : -1;
-    node(cols.d, at.d.get(k), d.label, d.unused ? "no widget uses it" : d.sub, "data" + (d.private ? " private" : "") + (d.unused ? " unused" : ""), undefined, false, n < 0 ? null : () => selectSource(n)); });
+    node(cols.d, at.d.get(k), d.label, d.unused ? "no widget uses it" : d.sub, "data" + (d.private ? " private" : "") + (d.unused ? " unused" : "") + (n >= 0 && n === selectedSource ? " selected" : ""), undefined, false, n < 0 ? null : () => selectSource(n)); });
   m.widgets.forEach((w, i) =>
-    node(cols.w, y(i), w.label, w.missing.length ? `no data for ${w.missing.join(", ")}` : w.sub, "", w.label, w.missing.length > 0, () => select(i)));
+    node(cols.w, y(i), w.label, w.missing.length ? `no data for ${w.missing.join(", ")}` : w.sub, i === selected ? "selected" : "", w.label, w.missing.length > 0, () => select(i)));
   const list = document.getElementById("flow-list");
   list.replaceChildren(...m.widgets.map(w => {
     const li = document.createElement("li");
