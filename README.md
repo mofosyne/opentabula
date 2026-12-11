@@ -38,7 +38,7 @@ Reported by the owner from that page; not tried here, and we have not checked th
 integration works with an ESP32-S3 board. Installing it replaces OpenTabula on the device, and the
 OpenDisplay page offers to save settings first. To come back, use the
 [OpenTabula installer](https://mofosyne.github.io/opentabula/). A step-by-step guide, with
-Home Assistant: [docs/opendisplay.md](docs/opendisplay.md).
+Home Assistant: [docs/opendisplay-firmware.md](docs/opendisplay-firmware.md).
 
 ## Ready-made screens
 

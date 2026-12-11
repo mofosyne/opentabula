@@ -1,9 +1,11 @@
-# Using the TRMNL 7.5" kit as an OpenDisplay terminal
+# Installing OpenDisplay firmware on the TRMNL 7.5" kit
 
 This is **not OpenTabula**. It replaces OpenTabula on the board with
 [OpenDisplay](https://opendisplay.org/) firmware, so that Home Assistant (or another sender) pushes
 finished pictures over Bluetooth. Choose it if you want a display that something else draws on.
 Choose OpenTabula if you want the display to look after itself (Wi-Fi, Lua widgets, no hub).
+To keep OpenTabula and still feed it from Home Assistant, see
+[opentabula-terminal.md](opentabula-terminal.md) instead.
 
 **Status: not tried on this board.** The board and panel choices below come from the owner's reading
 of the OpenDisplay setup page. The steps for Home Assistant come from its documentation. Nobody has
