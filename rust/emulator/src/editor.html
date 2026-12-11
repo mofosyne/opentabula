@@ -199,6 +199,7 @@ let builtinData = [{ id: "weather", kind: "weather/1" }, { id: "cal", kind: "cal
 const minSize = name => (info[name] && info[name].min_size) || [BLOCK, BLOCK];
 let selected = -1;
 let selectedSource = -1;  // a source whose settings are shown instead of a widget's
+let selectedBuiltin = null;  // or data the device itself fills, such as "weather"
 let dirty = false;
 let previewTimer = null;
 let previewSeq = 0;
@@ -389,9 +390,12 @@ function renderFlow() {
   for (const [col, name] of [["o", "Comes from"], ["d", "Held by the device"], ["w", "Drawn by"]]) {
     svg.append(svgEl("text", { x: cols[col], y: 14, class: "head" }, name));
   }
-  originKeys.forEach(k => { const o = m.origins.get(k); node(cols.o, at.o.get(k), o.label, o.sub, o.private ? "private" : "", o.label); });
+  // A built-in data set, and where it comes from, open what the device says about it.
+  const builtinOf = k => k.startsWith("o:") || k.startsWith("b:") ? k.slice(2) : null;
+  originKeys.forEach(k => { const o = m.origins.get(k), b = builtinOf(k);
+    node(cols.o, at.o.get(k), o.label, o.sub, (o.private ? "private" : "") + (b && b === selectedBuiltin ? " selected" : ""), o.label, false, b ? () => selectBuiltin(b) : null); });
   dataKeys.forEach(k => { const d = m.data.get(k); const n = k.startsWith("s:") ? sources.findIndex(s => "s:" + s.id === k) : -1;
-    node(cols.d, at.d.get(k), d.label, d.unused ? "no widget uses it" : d.sub, "data" + (d.private ? " private" : "") + (d.unused ? " unused" : "") + (n >= 0 && n === selectedSource ? " selected" : ""), undefined, false, n < 0 ? null : () => selectSource(n)); });
+    node(cols.d, at.d.get(k), d.label, d.unused ? "no widget uses it" : d.sub, "data" + (d.private ? " private" : "") + (d.unused ? " unused" : "") + ((n >= 0 && n === selectedSource) || builtinOf(k) === selectedBuiltin ? " selected" : ""), undefined, false, n >= 0 ? () => selectSource(n) : builtinOf(k) ? () => selectBuiltin(builtinOf(k)) : null); });
   m.widgets.forEach((w, i) =>
     node(cols.w, y(i), w.label, w.missing.length ? `no data for ${w.missing.join(", ")}` : w.sub, i === selected ? "selected" : "", w.label, w.missing.length > 0, () => select(i)));
   const list = document.getElementById("flow-list");
@@ -488,16 +492,85 @@ function removeSource(id) {
 // Selecting a box shows its settings; the panel is rebuilt only when the
 // selection changes, so typing in a field is not interrupted by redraws.
 function select(i) {
-  if (i !== selected || selectedSource >= 0) { selected = i; selectedSource = -1; renderSources(); renderSettings(); }
+  if (i !== selected || selectedSource >= 0 || selectedBuiltin) { selected = i; selectedSource = -1; selectedBuiltin = null; renderSources(); renderSettings(); }
   draw();
 }
 
 function selectSource(i) {
   selected = -1;
+  selectedBuiltin = null;
   selectedSource = i;
   renderSources();
   renderSettings();
   draw();
+}
+
+function selectBuiltin(id) {
+  selected = -1;
+  selectedSource = -1;
+  selectedBuiltin = id;
+  renderSources();
+  renderSettings();
+  draw();
+}
+
+// What the device fills by itself, and where its settings are.
+const BUILTIN_ABOUT = {
+  weather: "The device fetches this forecast itself, from Open-Meteo, for the location in its settings. It also gives the device its time zone.",
+  cal: "Your calendar, fetched by the device from the address in its settings. It is private: only widgets read it, never a source that can use the network.",
+  room: "What the room sensor on the board reads.",
+  sensors: "The board's own readings: battery, chip temperature and the room sensor if there is one.",
+  page: "In server mode, the address of the page app.",
+};
+
+function renderBuiltinSettings(panel, id) {
+  const heading = document.createElement("h2");
+  heading.textContent = `${id}: built in`;
+  panel.append(heading, note(BUILTIN_ABOUT[id] || "Filled by the device itself."));
+  if (id === "weather" || id === "cal") {
+    const row = document.createElement("p");
+    const link = Object.assign(document.createElement("a"), { href: "/#tab=settings", target: "_blank" });
+    link.textContent = id === "weather" ? "Change the location in Settings" : "Change the calendar address in Settings";
+    row.append(link);
+    panel.append(row);
+  }
+  if (id === "weather" && sourceInfo["open-meteo"]) {
+    panel.append(note("To change how the forecast is fetched, use the Open-Meteo source instead: Lua you can read, copy and change, with its own location. Widgets that show the built-in forecast switch to it."));
+    const button = document.createElement("button");
+    button.textContent = "Use the Open-Meteo source";
+    button.addEventListener("click", useWeatherSource);
+    panel.append(button);
+  }
+}
+
+// Replaces the built-in forecast with the Open-Meteo source, at the device's place when the
+// city list knows it.
+async function useWeatherSource() {
+  let place = "", position = null;
+  try {
+    place = (await (await fetch("/status.json")).json()).place || "";
+    const countries = await (await fetch("/places.json")).json();
+    for (const [, cities] of countries) for (const [name, lat, lon] of cities) if (!position && name === place) position = [lat, lon];
+  } catch {}
+  let id = "forecast";
+  for (let n = 2; sources.some(s => s.id === id); n++) id = "forecast" + n;
+  const settings = {};
+  if (place) settings.place = place;
+  if (position) { settings.latitude = String(position[0]); settings.longitude = String(position[1]); }
+  sources.push({ id, script: sourceScript("open-meteo"), settings });
+  const kind = (sourceInfo["open-meteo"] || {}).provides;
+  for (const p of placed) {
+    // A widget with no links reads built-in data by its input names: those it keeps are written out.
+    const implicit = !Object.keys(p.inputs).length;
+    for (const input of (info[p.name] || {}).inputs || []) {
+      const target = p.inputs[input.name] ?? (implicit && builtinData.some(b => b.id === input.name) ? input.name : undefined);
+      if (target === "weather" && input.accepts === kind) p.inputs[input.name] = id;
+      else if (target !== undefined) p.inputs[input.name] = target;
+    }
+  }
+  selectSource(sources.length - 1);
+  changed();
+  showStatus(position ? `Added the source "${id}" for ${place}. Save to keep it.` : `Added the source "${id}": give it a latitude and longitude.`, !!position);
 }
 
 function setSetting(values, setting, value) {
@@ -604,9 +677,10 @@ function renderSourceSettings(panel, src) {
 function renderSettings() {
   const panel = document.getElementById("settings");
   panel.replaceChildren();
-  document.getElementById("settings-hint").hidden = !!(sources[selectedSource] || placed[selected]);
+  document.getElementById("settings-hint").hidden = !!(sources[selectedSource] || placed[selected] || selectedBuiltin);
   const src = sources[selectedSource];
   if (src) { panel.hidden = false; renderSourceSettings(panel, src); return; }
+  if (selectedBuiltin) { panel.hidden = false; renderBuiltinSettings(panel, selectedBuiltin); return; }
   const p = placed[selected];
   if (!p) { panel.hidden = true; return; }
   panel.hidden = false;
