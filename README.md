@@ -21,6 +21,13 @@ or account. **Keep it on USB power for now:** deep sleep on battery is brand new
 not yet proven, and battery life is unmeasured. A sleeping device does not answer on the network;
 its middle button opens the settings page.
 
+**With Home Assistant:** OpenTabula is a display that *polls*. Home Assistant has no built-in
+feature that serves a screen to a Wi-Fi e-paper display (its OpenDisplay integration is Bluetooth
+push, and its TRMNL integration is cloud monitoring only). So the device asks Home Assistant's normal
+REST API for a few entity states and draws them itself, with no add-on and no hub to run. That is the
+use case this project fills. How to set it up: [docs/home-assistant.md](docs/home-assistant.md). Not
+yet tried against a real Home Assistant.
+
 For battery displays that another system updates, we suggest [OpenDisplay](https://opendisplay.org/)
 on the Bluetooth-only hardware [it recommends](https://opendisplay.org/what-hardware-to-buy.html),
 which is not this firmware. It needs a sender within Bluetooth range, for example
