@@ -6,12 +6,13 @@
     "needs": ["location"],
     "scene": {
       "grid": [40, 24],
+      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
       "widgets": [
-        { "script": "../widgets/title.lua", "at": [0, 0], "size": [20, 3], "border": "bottom" },
-        { "script": "../widgets/now.lua", "at": [0, 3], "size": [12, 8], "border": "right" },
-        { "script": "../widgets/today.lua", "at": [12, 3], "size": [8, 8] },
-        { "script": "../widgets/days.lua", "at": [0, 11], "size": [20, 8], "border": "top" },
-        { "script": "../widgets/status.lua", "at": [0, 19], "size": [20, 1] }
+        { "script": "../widgets/title.lua", "at": [0, 0], "size": [20, 3], "inputs": { "weather": "forecast" }, "border": "bottom" },
+        { "script": "../widgets/now.lua", "at": [0, 3], "size": [12, 8], "inputs": { "weather": "forecast" }, "border": "right" },
+        { "script": "../widgets/today.lua", "at": [12, 3], "size": [8, 8], "inputs": { "weather": "forecast" } },
+        { "script": "../widgets/days.lua", "at": [0, 11], "size": [20, 8], "inputs": { "weather": "forecast" }, "border": "top" },
+        { "script": "../widgets/status.lua", "at": [0, 19], "size": [20, 1], "inputs": { "weather": "forecast" } }
       ]
     }
   },
@@ -21,12 +22,13 @@
     "about": "The date, your calendar and the weather together.",
     "needs": ["location", "calendar"],
     "scene": {
+      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
       "widgets": [
         { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
-        { "script": "../widgets/outlook.lua", "at": [2, 0], "size": [2, 1] },
+        { "script": "../widgets/outlook.lua", "at": [2, 0], "size": [2, 1], "inputs": { "weather": "forecast" } },
         { "script": "../widgets/agenda.lua", "at": [0, 1], "size": [2, 3] },
-        { "script": "../widgets/hourly.lua", "at": [2, 1], "size": [2, 2] },
-        { "script": "../widgets/days.lua", "at": [2, 3], "size": [2, 1] }
+        { "script": "../widgets/hourly.lua", "at": [2, 1], "size": [2, 2], "inputs": { "weather": "forecast" } },
+        { "script": "../widgets/days.lua", "at": [2, 3], "size": [2, 1], "inputs": { "weather": "forecast" } }
       ]
     }
   },
@@ -36,9 +38,10 @@
     "about": "Mostly your calendar, with the date and the coming days' weather.",
     "needs": ["location", "calendar"],
     "scene": {
+      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
       "widgets": [
         { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 2] },
-        { "script": "../widgets/days.lua", "at": [0, 2], "size": [2, 2] },
+        { "script": "../widgets/days.lua", "at": [0, 2], "size": [2, 2], "inputs": { "weather": "forecast" } },
         { "script": "../widgets/agenda.lua", "at": [2, 0], "size": [2, 4] }
       ]
     }
@@ -49,12 +52,15 @@
     "about": "Headlines from one RSS or Atom feed you choose, with the date and the weather.",
     "needs": ["location", "feed"],
     "scene": {
-      "sources": [{ "id": "news", "script": "../sources/feed.lua" }],
+      "sources": [
+        { "id": "news", "script": "../sources/feed.lua" },
+        { "id": "forecast", "script": "../sources/open-meteo.lua" }
+      ],
       "widgets": [
         { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
         { "script": "../widgets/headlines.lua", "at": [0, 1], "size": [2, 3], "inputs": { "news": "news" } },
         { "script": "../widgets/latest.lua", "at": [2, 0], "size": [2, 2], "inputs": { "news": "news" } },
-        { "script": "../widgets/days.lua", "at": [2, 2], "size": [2, 2] }
+        { "script": "../widgets/days.lua", "at": [2, 2], "size": [2, 2], "inputs": { "weather": "forecast" } }
       ]
     }
   }

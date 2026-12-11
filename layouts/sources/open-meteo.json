@@ -1,5 +1,6 @@
 {
   "provides": "weather/1",
+  "location": true,
   "every_minutes": 30,
   "tolerance_minutes": 10,
   "hosts": ["api.open-meteo.com"],

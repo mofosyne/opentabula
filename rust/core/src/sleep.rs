@@ -246,10 +246,6 @@ pub struct Carried {
     /// The picture on the panel, if one has reached it.
     pub picture: Option<u64>,
     pub drawn_stale: bool,
-    /// Seconds until the forecast is due.
-    pub forecast_in: i64,
-    pub forecast_age: Option<i64>,
-    pub forecast_failures: u32,
     /// Seconds until the calendar is due, and its failed fetches in a row.
     pub calendar_in: i64,
     pub calendar_failures: u32,
@@ -314,12 +310,8 @@ impl Carried {
         v.set("at", self.saved_at)
             .set("picture", self.picture.map(|h| h as i64))
             .set("drawn_stale", self.drawn_stale)
-            .set("forecast_in", self.forecast_in)
-            .set("forecast_age", self.forecast_age)
-            .set("forecast_failures", i64::from(self.forecast_failures))
             .set("calendar_in", self.calendar_in)
             .set("calendar_failures", i64::from(self.calendar_failures))
-            .set("uses_weather", self.uses.weather)
             .set("uses_calendar", self.uses.calendar)
             .set("uses_sensors", self.uses.sensors)
             .set("reading_age", self.reading_age)
@@ -382,13 +374,9 @@ impl Carried {
             saved_at: int(v, "at")?,
             picture: int(v, "picture").map(|h| h as u64),
             drawn_stale: matches!(v.get("drawn_stale"), Some(Value::Bool(true))),
-            forecast_in: int(v, "forecast_in")?,
-            forecast_age: int(v, "forecast_age"),
-            forecast_failures: count(v, "forecast_failures"),
             calendar_in: int(v, "calendar_in").unwrap_or(0),
             calendar_failures: count(v, "calendar_failures"),
             uses: Uses {
-                weather: !matches!(v.get("uses_weather"), Some(Value::Bool(false))),
                 calendar: !matches!(v.get("uses_calendar"), Some(Value::Bool(false))),
                 sensors: !matches!(v.get("uses_sensors"), Some(Value::Bool(false))),
             },
@@ -570,12 +558,9 @@ mod tests {
             saved_at: 1_800_000_000,
             picture: Some(u64::MAX - 3),
             drawn_stale: true,
-            forecast_in: 900,
-            forecast_age: Some(900),
-            forecast_failures: 2,
             calendar_in: 40_000,
             calendar_failures: 1,
-            uses: Uses { weather: false, calendar: true, sensors: true },
+            uses: Uses { calendar: true, sensors: true },
             reading_age: Some(12),
             readings: vec![Reading {
                 at: 5,
@@ -619,7 +604,7 @@ mod tests {
         let mut small = [0u8; 800];
         assert!(carried().pack(&mut small));
         let back = Carried::unpack(&small).unwrap();
-        assert_eq!((back.calendar, back.calendar_age, back.forecast_in), (None, None, 900));
+        assert_eq!((back.calendar, back.calendar_age, back.calendar_in), (None, None, 40_000));
         let mut tiny = [7u8; 64];
         assert!(!carried().pack(&mut tiny));
         assert_eq!(Carried::unpack(&tiny), None);

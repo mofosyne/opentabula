@@ -35,6 +35,13 @@ label.toggle { display: inline-flex; gap: 6px; align-items: center; color: var(-
 .thumb i { position: absolute; border: 1px solid #555; }
 #remove-scene { align-self: center; }
 main { display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 16px; padding: 16px; max-width: 1440px; align-items: start; }
+#code-view { margin-top: 18px; }
+#inspector a { color: var(--accent); }
+.location select { margin: 0 0 4px; }
+.location button { margin-top: 6px; }
+#code-text { margin: 6px 0 0; max-height: 50vh; overflow: auto; padding: 8px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font: 12px/1.45 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; counter-reset: line; }
+#code-text span { display: block; padding: 0 8px 0 3.4em; text-indent: -2.6em; white-space: pre-wrap; }
+#code-text span::before { counter-increment: line; content: counter(line); display: inline-block; width: 2.2em; margin-right: 0.4em; text-align: right; color: var(--muted); }
 #inspector { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
 /* Not wide enough for three: the settings go under the screen. */
 @media (max-width: 1080px) { main { grid-template-columns: 220px minmax(0, 1fr); } #inspector { grid-column: 2; position: static; max-height: none; } }
@@ -180,6 +187,11 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
     <h2>Settings</h2>
     <p class="hint" id="settings-hint">Click a box, or a widget or source in the graph, to see its settings.</p>
     <div id="settings" hidden></div>
+    <section id="code-view" hidden>
+      <h2>Code</h2>
+      <p class="hint" id="code-about"></p>
+      <pre id="code-text" tabindex="0" aria-label="Code, read only"></pre>
+    </section>
   </aside>
 </main>
 <script>
@@ -516,7 +528,6 @@ function selectBuiltin(id) {
 
 // What the device fills by itself, and where its settings are.
 const BUILTIN_ABOUT = {
-  weather: "The device fetches this forecast itself, from Open-Meteo, for the location in its settings. It also gives the device its time zone.",
   cal: "Your calendar, fetched by the device from the address in its settings. It is private: only widgets read it, never a source that can use the network.",
   room: "What the room sensor on the board reads.",
   sensors: "The board's own readings: battery, chip temperature and the room sensor if there is one.",
@@ -527,15 +538,15 @@ function renderBuiltinSettings(panel, id) {
   const heading = document.createElement("h2");
   heading.textContent = `${id}: built in`;
   panel.append(heading, note(BUILTIN_ABOUT[id] || "Filled by the device itself."));
-  if (id === "weather" || id === "cal") {
+  if (id === "cal") {
     const row = document.createElement("p");
     const link = Object.assign(document.createElement("a"), { href: "/#tab=settings", target: "_blank" });
-    link.textContent = id === "weather" ? "Change the location in Settings" : "Change the calendar address in Settings";
+    link.textContent = "Change the calendar address in Settings";
     row.append(link);
     panel.append(row);
   }
   if (id === "weather" && sourceInfo["open-meteo"]) {
-    panel.append(note("To change how the forecast is fetched, use the Open-Meteo source instead: Lua you can read, copy and change, with its own location. Widgets that show the built-in forecast switch to it."));
+    panel.append(note("The device no longer fills this itself: the Open-Meteo source does, in Lua you can read, copy and change. Widgets that read this switch to it."));
     const button = document.createElement("button");
     button.textContent = "Use the Open-Meteo source";
     button.addEventListener("click", useWeatherSource);
@@ -543,21 +554,73 @@ function renderBuiltinSettings(panel, id) {
   }
 }
 
-// Replaces the built-in forecast with the Open-Meteo source, at the device's place when the
-// city list knows it.
-async function useWeatherSource() {
-  let place = "", position = null;
-  try {
-    place = (await (await fetch("/status.json")).json()).place || "";
-    const countries = await (await fetch("/places.json")).json();
-    for (const [, cities] of countries) for (const [name, lat, lon] of cities) if (!position && name === place) position = [lat, lon];
-  } catch {}
+// The device's location, a setting every app that wants one shares: a city from the list, or
+// a place and position typed in. Saved on the device at once, with the code.
+function locationForm() {
+  const form = document.createElement("form");
+  form.className = "location";
+  const field = (label, name, attrs = {}) => {
+    const row = document.createElement("label");
+    row.className = "setting";
+    const input = Object.assign(document.createElement("input"), { name, ...attrs });
+    row.append(label, input);
+    form.append(row);
+    return input;
+  };
+  const country = document.createElement("select"), city = document.createElement("select");
+  country.setAttribute("aria-label", "Country");
+  city.setAttribute("aria-label", "City");
+  country.add(new Option("Pick a country…", ""));
+  const pick = document.createElement("div");
+  pick.className = "setting";
+  pick.append("City", country, city);
+  city.hidden = true;
+  form.append(note("The device's location, shared by everything that asks for one."), pick);
+  const place = field("Place name", "place", { maxLength: 40 });
+  const lat = field("Latitude", "latitude", { inputMode: "decimal", placeholder: "blank keeps it" });
+  const lon = field("Longitude", "longitude", { inputMode: "decimal", placeholder: "blank keeps it" });
+  const save = Object.assign(document.createElement("button"), { type: "submit", textContent: "Save location" });
+  const said = document.createElement("p");
+  said.className = "note";
+  said.setAttribute("role", "status");
+  form.append(save, said);
+  let places = [];
+  fetch("/status.json").then(r => r.json()).then(st => { place.placeholder = st.place || ""; }).catch(() => {});
+  fetch("/places.json").then(r => r.json()).then(list => {
+    places = list;
+    for (const [i, [name]] of list.entries()) country.add(new Option(name, i));
+  }).catch(() => { pick.hidden = true; });
+  country.addEventListener("change", () => {
+    const cities = (places[country.value] || [, []])[1];
+    city.replaceChildren(new Option("Pick a city…", ""), ...cities.map(([name], i) => new Option(name, i)));
+    city.hidden = !cities.length;
+  });
+  city.addEventListener("change", () => {
+    const found = ((places[country.value] || [, []])[1])[city.value];
+    if (!found) return;
+    [place.value, lat.value, lon.value] = [found[0], found[1], found[2]];
+  });
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    said.textContent = "Saving…";
+    try {
+      const res = await fetch("/settings/location", { method: "POST", headers: codeHeader(),
+        body: new URLSearchParams({ place: place.value, latitude: lat.value, longitude: lon.value }) });
+      said.textContent = (await res.text()).trim() || (res.ok ? "Saved." : "Not saved.");
+      if (res.ok) { place.placeholder = place.value || place.placeholder; place.value = lat.value = lon.value = ""; }
+    } catch (error) {
+      said.textContent = "No answer from the device.";
+    }
+  });
+  return form;
+}
+
+// Replaces the built-in forecast with the Open-Meteo source, which left blank fetches for the
+// device's location.
+function useWeatherSource() {
   let id = "forecast";
   for (let n = 2; sources.some(s => s.id === id); n++) id = "forecast" + n;
-  const settings = {};
-  if (place) settings.place = place;
-  if (position) { settings.latitude = String(position[0]); settings.longitude = String(position[1]); }
-  sources.push({ id, script: sourceScript("open-meteo"), settings });
+  sources.push({ id, script: sourceScript("open-meteo"), settings: {} });
   const kind = (sourceInfo["open-meteo"] || {}).provides;
   for (const p of placed) {
     // A widget with no links reads built-in data by its input names: those it keeps are written out.
@@ -570,7 +633,7 @@ async function useWeatherSource() {
   }
   selectSource(sources.length - 1);
   changed();
-  showStatus(position ? `Added the source "${id}" for ${place}. Save to keep it.` : `Added the source "${id}": give it a latitude and longitude.`, !!position);
+  showStatus(`Added the source "${id}", for the device's location. Save to keep it.`, true);
 }
 
 function setSetting(values, setting, value) {
@@ -672,9 +735,67 @@ function renderSourceSettings(panel, src) {
   }
   for (const setting of meta.settings) panel.append(settingRow(setting, src.settings));
   panel.append(resetButton(() => { src.settings = {}; renderSettings(); changed(); }));
+  if (meta.location) {
+    panel.append(note("Settings left blank (latitude, longitude, place) are the device's location, which this source is given. The device also takes its time zone from the forecast."));
+    panel.append(locationForm());
+  }
+}
+
+// The selected widget's or source's Lua, read only; the package editor edits a copy. The
+// built-in calendar is fetched by the firmware itself, in Rust.
+const FIRMWARE_CODE = "https://github.com/mofosyne/opentabula/blob/main/";
+const BUILTIN_CODE = {
+  cal: ["rust/core/src/ical.rs", "The firmware fetches and reads your calendar itself, in Rust: it keeps calendar data away from code that can use the network."],
+};
+let codeShown = "";
+async function showCode() {
+  const view = document.getElementById("code-view"), about = document.getElementById("code-about"), text = document.getElementById("code-text");
+  const src = sources[selectedSource], p = placed[selected];
+  const what = src ? ["source", sourceNameOf(src.script)] : p ? ["widget", p.name] : selectedBuiltin ? ["builtin", selectedBuiltin] : null;
+  const key = what ? what.join(":") : "";
+  if (key === codeShown) return;
+  codeShown = key;
+  view.hidden = !what;
+  if (!what) return;
+  const [kind, name] = what;
+  about.replaceChildren();
+  text.replaceChildren();
+  if (kind === "builtin") {
+    const known = BUILTIN_CODE[name];
+    text.hidden = true;
+    if (!known) { about.textContent = "Filled by the firmware itself."; return; }
+    const link = Object.assign(document.createElement("a"), { href: FIRMWARE_CODE + known[0], target: "_blank", textContent: known[0] });
+    about.append(known[1] + " Its code: ", link, " (on GitHub).");
+    return;
+  }
+  text.hidden = false;
+  const open = name.startsWith("pkg:") ? { package: name.slice(4) } : { [kind]: name };
+  try {
+    const res = await fetch("/code/open", { method: "POST", body: JSON.stringify(open), headers: codeHeader() });
+    if (!res.ok) throw new Error((await res.text()).trim());
+    const files = (await res.json()).files;
+    if (codeShown !== key) return;
+    let manifest = {};
+    try { manifest = JSON.parse(files["manifest.json"]); } catch {}
+    const part = manifest[kind] || {};
+    const entry = part.entry && files[part.entry] !== undefined ? part.entry : Object.keys(files).find(f => f.endsWith(".lua"));
+    const others = Object.keys(files).filter(f => f !== entry);
+    about.append(`${entry}${others.length ? `, with ${others.join(", ")}` : ""}. `);
+    const edit = Object.assign(document.createElement("a"), { href: "/code?open=" + encodeURIComponent(name.startsWith("pkg:") ? "package:" + name.slice(4) : `${kind}:${name}`), target: "_blank" });
+    edit.textContent = name.startsWith("pkg:") ? "Edit it" : "Edit a copy";
+    about.append(edit);
+    text.replaceChildren(...(files[entry] || "").replace(/\n$/, "").split("\n").map(line => {
+      const span = document.createElement("span");
+      span.textContent = line || " ";
+      return span;
+    }));
+  } catch (e) {
+    about.textContent = "Cannot show the code: " + e.message;
+  }
 }
 
 function renderSettings() {
+  showCode();
   const panel = document.getElementById("settings");
   panel.replaceChildren();
   document.getElementById("settings-hint").hidden = !!(sources[selectedSource] || placed[selected] || selectedBuiltin);

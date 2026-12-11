@@ -105,11 +105,12 @@ A widget can draw the world: `local world = require("world")`, then `world.draw(
 for the coastlines and `world.project(latitude, longitude, x, y, w, h)` for where a place falls
 in that box. The outline is coarse (Natural Earth 1:110m, whole degrees).
 
-The weather can come from a source too: `sources/open-meteo.lua` (kind `weather/1`, settings
-`latitude`, `longitude`, `place`) makes the same forecast the device's own `weather` slot holds,
-and the weather widgets take either through their `weather` input. `layouts/preview/forecast.json`
-draws the Weather scene from it, pixel for pixel the same as the built-in. The device still
-fetches the built-in one itself for its time zone, so use the source for a second place.
+The weather comes from a source: `sources/open-meteo.lua` (kind `weather/1`, settings
+`latitude`, `longitude`, `place`, which left blank are the device's own location) makes the
+forecast the weather widgets take through their `weather` input, and also keeps the time zone,
+which the device takes from it. On the device a scene that still reads the built-in `weather`
+gets this source added when it loads. The emulator still fills a `weather` slot from
+`tests/fixtures/open-meteo.json`, for the full-screen layout and the C++ comparison.
 Weather data: Open-Meteo, CC BY 4.0.
 
 A source's address is a `site` setting: the feed source (`sources/feed.lua`)

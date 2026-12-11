@@ -1,5 +1,6 @@
 {
+  "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
   "widgets": [
-    { "script": "../widgets/weather.lua", "at": [0, 0], "size": [4, 4] }
+    { "script": "../widgets/weather.lua", "at": [0, 0], "size": [4, 4], "inputs": { "weather": "forecast" } }
   ]
 }

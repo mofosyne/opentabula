@@ -34,7 +34,6 @@ pub mod sha256;
 pub mod sleep;
 pub mod slots;
 pub mod text;
-pub mod weather;
 pub mod webapi;
 pub mod xml;
 pub mod zip;

@@ -1,15 +1,17 @@
 use opentabula_core::canvas::FRAME_BYTES;
 use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
-use opentabula_core::weather::parse_open_meteo;
+use opentabula_core::json::from_json;
 use opentabula_script::fetch::{FetchEnv, FetchOutcome, HttpReply};
 use opentabula_script::{run, run_fetch, run_request, run_widget, run_with_libraries, Context, Limits};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
-const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
+// What layouts/sources/open-meteo.lua makes from tests/fixtures/open-meteo.json (the
+// emulator's tests keep it up to date), which the C++ renderer parses itself.
+const FORECAST: &str = include_str!("../../../tests/fixtures/data/forecast.json");
 
 fn slots() -> Value {
-    let mut weather = parse_open_meteo(FORECAST, "Melbourne").expect("fixture").slot;
+    let mut weather = from_json(FORECAST).expect("fixture");
     weather.set("updated", "09:00").set("updated_day", "Sat 28 Nov").set("stale", false);
     let mut slots = Value::map();
     slots.set("weather", weather);

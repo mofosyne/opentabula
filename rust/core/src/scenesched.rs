@@ -37,7 +37,10 @@ fn parse_rule(text: &str) -> Option<Rule> {
     }
     let (hour, minute) = time.split_once(':')?;
     let digits = |s: &str, most: u16| {
-        (s.len() <= 2 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<u16>().ok()).flatten().filter(|&n| n <= most)
+        (s.len() <= 2 && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<u16>().ok())
+            .flatten()
+            .filter(|&n| n <= most)
     };
     let scene = scene.parse::<u8>().ok().filter(|n| (1..=4).contains(n))?;
     Some(Rule { days: mask, minute: digits(hour, 23)? * 60 + digits(minute, 59)?, slot: scene - 1 })
@@ -123,7 +126,9 @@ mod tests {
         assert_eq!(s.next_in(at(9, 12, 0)), Some(7 * DAY));
         assert_eq!(Schedule::parse(" ; "), Some(Schedule::default()));
         assert_eq!(Schedule::default().last(at(7, 0, 0)), None);
-        for bad in ["8 07:00 1", "1 24:00 1", "1 07:60 1", "1 07:00 5", "1 07:00", "1 07:00 1 x", &"1 07:00 1;".repeat(9)] {
+        for bad in
+            ["8 07:00 1", "1 24:00 1", "1 07:60 1", "1 07:00 5", "1 07:00", "1 07:00 1 x", &"1 07:00 1;".repeat(9)]
+        {
             assert_eq!(Schedule::parse(bad), None, "{bad}");
         }
     }

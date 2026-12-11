@@ -91,7 +91,8 @@ pub fn run(options: &Options) -> Result<Summary, String> {
             let script = base.join(&spec.script);
             let source = std::fs::read_to_string(&script).map_err(|e| format!("{}: {e}", script.display()))?;
             let manifest = manifest_beside(&script)?.unwrap_or_default();
-            let settings = manifest.resolve(&spec.settings);
+            let (lat, lon, place) = opentabula_script::manifest::Manifest::SAMPLE_LOCATION;
+            let settings = manifest.with_location(manifest.resolve(&spec.settings), lat, lon, place);
             let mut hosts = manifest.hosts.clone();
             hosts.extend(manifest.site_hosts(&settings));
             let answer = |url: &str, headers: &[(String, String)]| -> Result<HttpReply, String> {
@@ -219,8 +220,11 @@ mod tests {
     #[test]
     fn it_refuses_scenes_it_cannot_run() {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let no_sources = super::super::parse_args(&[format!("{root}/layouts/scenes/example.json")]).unwrap();
+        let widgets_only = std::env::temp_dir().join(format!("ot-widgets-only-{}.json", std::process::id()));
+        std::fs::write(&widgets_only, r#"{"widgets":[{"script":"../widgets/clock.lua","at":[0,0],"size":[1,1]}]}"#).unwrap();
+        let no_sources = super::super::parse_args(&[widgets_only.to_string_lossy().into_owned()]).unwrap();
         assert!(run(&no_sources).unwrap_err().contains("no source that fetches"));
+        let _ = std::fs::remove_file(&widgets_only);
         // A page app is never scheduled.
         let pages_only = super::super::parse_args(&[format!("{root}/layouts/preview/room.json")]).unwrap();
         assert!(run(&pages_only).unwrap_err().contains("no source that fetches"));

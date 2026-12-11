@@ -23,7 +23,10 @@ one until this one matches it.
   `rust/core/src/qr.rs` (ESP-IDF 5.5 no longer ships its `qrcode` component).
 - Battery voltage and a rough percentage on the settings page, in
   `status.json` and for layouts.
-- The calendar: fetched after the forecast (which gives the time zone) into
+- The forecast is a Lua source like any other (`layouts/sources/open-meteo.lua`, at the
+  device's location unless it is given its own). The device takes its time zone from the
+  forecast's data (any saved scene's), and keeps the last one across sleep.
+- The calendar: fetched once a forecast has given the time zone, into
   the private `cal` slot, read in pieces up to 8 MB. The address is never
   logged or shown; with one set, the screen and slots need the access code.
   No layout draws the calendar yet (phase 3).

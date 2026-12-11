@@ -9,10 +9,8 @@ use opentabula_core::png::{encode_png, encode_region};
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::settings::*;
 use opentabula_core::slots::Value;
-use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
 use opentabula_core::webapi::{api_document, Endpoint, ROUTES};
 
-const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
 
 fn black_pixels(frame: &[u8]) -> u32 {
     frame.iter().map(|b| b.count_zeros()).sum()
@@ -114,51 +112,6 @@ fn json_and_png() {
     assert_eq!(&part[16..24], [0, 0, 0, 200, 0, 0, 0, 120]);
     assert_eq!(part.len(), png.len() - 480 * 101 + 120 * 26);
     assert_eq!(encode_region(&vec![0xFF; FRAME_BYTES], 0, 0, 800, 480), png);
-}
-
-#[test]
-fn weather() {
-    let escaped = r#"{"timezone":"A\/B","daily":{"time":["2026-01-01"]}}"#;
-    assert_eq!(parse_open_meteo(escaped, "x").unwrap().zone, "A/B");
-    let forecast = parse_open_meteo(FORECAST, "Here").unwrap();
-    assert_eq!((forecast.utc_offset, forecast.zone.as_str()), (39600, "Australia/Melbourne"));
-    let slot = forecast.slot;
-    let int = |v: &Value, key: &str| v.get(key).and_then(Value::as_int);
-    assert_eq!(slot.get("place").and_then(Value::as_str), Some("Here"));
-    let now = slot.get("now").unwrap();
-    assert_eq!((int(now, "temp"), int(now, "code")), (Some(16), Some(2)));
-    let days = slot.get("days").unwrap().items();
-    assert_eq!(days.len(), 5);
-    assert_eq!((int(&days[0], "max"), int(&days[0], "min"), int(&days[0], "rain")), (Some(23), Some(12), Some(55)));
-    assert!(["morning", "midday", "afternoon"].iter().all(|k| int(&days[0], k).is_some()));
-    for day in days {
-        let temps = day.get("temps").unwrap().items();
-        assert_eq!(temps.len(), 24);
-        assert!(temps.iter().all(|t| matches!(t, Value::Number(_))), "{temps:?}");
-    }
-    let tenth = |v: &Value| match v {
-        Value::Number(n) => (n * 10.0).round() == n * 10.0,
-        _ => false,
-    };
-    assert!(days[0].get("temps").unwrap().items().iter().all(tenth));
-    let morning = match days[0].get("temps").unwrap().items()[8] {
-        Value::Number(n) => n.round() as i64,
-        _ => 0,
-    };
-    assert_eq!(int(&days[0], "morning"), Some(morning));
-    // Placed by the hour in each time: a missing hour is nil, a repeated one keeps its first value.
-    let gappy = r#"{"hourly":{"time":["2026-04-05T01:00","2026-04-05T02:00","2026-04-05T02:00","2026-04-05T04:00"],
-        "temperature_2m":[1.04,2.0,9.0,4.0]},"daily":{"time":["2026-04-05"]}}"#;
-    let slot = parse_open_meteo(gappy, "x").unwrap().slot;
-    let temps = slot.get("days").unwrap().items()[0].get("temps").unwrap().items().to_vec();
-    assert_eq!(&temps[..5], &[Value::Nil, Value::Number(1.0), Value::Number(2.0), Value::Nil, Value::Number(4.0)]);
-    assert_eq!(days[4].get("rain"), Some(&Value::Nil));
-    assert!(parse_open_meteo("", "x").is_none());
-    assert!(parse_open_meteo(r#"{"error":true}"#, "x").is_none());
-    for cut in (0..FORECAST.len()).step_by(7).filter(|&i| FORECAST.is_char_boundary(i)) {
-        parse_open_meteo(&FORECAST[..cut], "x");
-    }
-    assert!(open_meteo_url(-37.8136, 144.9631, 5).contains("latitude=-37.81&longitude=144.96&"));
 }
 
 fn counting() -> impl FnMut() -> u32 {

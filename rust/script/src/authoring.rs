@@ -243,7 +243,8 @@ fn preview_source(
     entries(&data, "\"source.data\"")?;
     check_secrets(&part.manifest, &secrets)?;
     let replies = made_up_replies(&part_of("http"))?;
-    let resolved = part.manifest.resolve_with_secrets(&settings, &secrets);
+    let (lat, lon, place) = Manifest::SAMPLE_LOCATION;
+    let resolved = part.manifest.with_location(part.manifest.resolve_with_secrets(&settings, &secrets), lat, lon, place);
     let mut hosts = part.manifest.hosts.clone();
     hosts.extend(part.manifest.site_hosts(&resolved));
 
@@ -568,7 +569,7 @@ pub fn copy_source(name: &str, lua: &str, manifest: Option<&str>) -> Result<Valu
     }
     let mut source = Value::map();
     source.set("entry", "fetch.lua").set("requires", list(&requires)).set("modules", list(&ALL_MODULES));
-    for key in ["title", "provides", "private", "hosts", "every_minutes", "tolerance_minutes", "settings"] {
+    for key in ["title", "provides", "private", "location", "hosts", "every_minutes", "tolerance_minutes", "settings"] {
         if let Some(value) = given.get(key) {
             source.set(key, value.clone());
         }

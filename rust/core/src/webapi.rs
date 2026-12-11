@@ -70,7 +70,7 @@ pub const ROUTES: [Route; 37] = [
         post: false,
         path: "/status.json",
         content_type: "application/json",
-        doc: "Network, battery, last update and script result. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). `chip_celsius` is the chip's own temperature (not the room's), `room_celsius` and `room_humidity` the room sensor's if there is one; `sensor_every_s` and `calendar_every_s` are the chosen intervals, and `sensor_wakes` counts wakes for a reading alone. A sleeping device does not answer.",
+        doc: "Network, battery, last update and script result. `last_update` says how the last run of the sources went (`ok`, or which failed); each source's own is in `sources`. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). `chip_celsius` is the chip's own temperature (not the room's), `room_celsius` and `room_humidity` the room sensor's if there is one; `sensor_every_s` and `calendar_every_s` are the chosen intervals, and `sensor_wakes` counts wakes for a reading alone. A sleeping device does not answer.",
     },
     Route {
         endpoint: Endpoint::SlotData,
@@ -175,7 +175,7 @@ pub const ROUTES: [Route; 37] = [
         post: true,
         path: "/settings/location",
         content_type: "text/plain; charset=utf-8",
-        doc: "Fields `latitude` and `longitude` (both, or neither to keep them) and `place` (a label up to 40 bytes; blank keeps it). Saves and fetches a new forecast.",
+        doc: "Fields `latitude` and `longitude` (both, or neither to keep them) and `place` (a label up to 40 bytes; blank keeps it). Saves it, and sources given the device's location (the forecast) fetch again for it.",
     },
     Route {
         endpoint: Endpoint::Wifi,

@@ -206,7 +206,8 @@ fn fetch_scene(options: &Options) -> Result<bool, String> {
                         secrets.set(own, text.as_str());
                     }
                 }
-                manifest.resolve_with_secrets(&source.settings, &secrets)
+                let (lat, lon, place) = opentabula_script::manifest::Manifest::SAMPLE_LOCATION;
+                manifest.with_location(manifest.resolve_with_secrets(&source.settings, &secrets), lat, lon, place)
             }
             None => Value::map(),
         };

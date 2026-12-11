@@ -25,7 +25,9 @@
 //! never fetches says `"fetch": false` and is not scheduled. `"push": true` lets a system
 //! of yours send it data (`POST /data/ID` with the source's key). `"private": true` marks
 //! what the source keeps as private, like the calendar: while a widget shows it, the web
-//! screen and data need the device code.
+//! screen and data need the device code. `"location": true` gives the source the device's own
+//! location, a setting shared by the whole device: its settings `latitude`, `longitude` and
+//! `place`, where it has them, get the device's when left blank.
 //! A source (a widget's `fetch`) also says how often it wants to run, `"every_minutes":
 //! 60` (5 to 1440) and how far from that a fetch may move to share a Wi-Fi session
 //! with another, `"tolerance_minutes": 15` (0 up to every_minutes); the lists the hosts
@@ -126,6 +128,8 @@ pub struct Manifest {
     /// For a source: whether its data is private, treated like the calendar: while a widget
     /// shows it, the web screen and the data need the device code.
     pub private: bool,
+    /// For a source: whether blank `latitude`, `longitude` and `place` settings get the device's.
+    pub location: bool,
     /// For a source that serves pages: the name on the bar of its pages.
     pub title: Option<String>,
     /// For a widget: the data sets it draws.
@@ -146,6 +150,7 @@ impl Default for Manifest {
             pages: false,
             push: false,
             private: false,
+            location: false,
             title: None,
             inputs: Vec::new(),
         }
@@ -417,6 +422,7 @@ impl Manifest {
             ("pages", &mut manifest.pages),
             ("push", &mut manifest.push),
             ("private", &mut manifest.private),
+            ("location", &mut manifest.location),
         ] {
             match value.get(key) {
                 None => {}
@@ -514,6 +520,24 @@ impl Manifest {
     /// map of setting key to address, as the device keeps them for this source). An address
     /// that does not pass [`normalize_secret_site`] counts as not set. Only a source's own fetch
     /// run gets the result: never a scene, a widget or the web.
+    /// The location previews and the emulator give a source that asks for the device's.
+    pub const SAMPLE_LOCATION: (f64, f64, &'static str) = (-37.81, 144.96, "Melbourne");
+
+    /// `settings` (resolved) with the device's location in its blank `latitude`, `longitude`
+    /// and `place`, for a source that asks for it; the others as they are.
+    pub fn with_location(&self, mut settings: Value, latitude: f64, longitude: f64, place: &str) -> Value {
+        if !self.location {
+            return settings;
+        }
+        for (key, value) in [("latitude", format!("{latitude:.4}")), ("longitude", format!("{longitude:.4}")), ("place", place.to_string())] {
+            let blank = settings.get(key).and_then(Value::as_str).is_some_and(|s| s.trim().is_empty());
+            if blank && self.settings.iter().any(|s| s.key == key) {
+                settings.set(key, value);
+            }
+        }
+        settings
+    }
+
     pub fn resolve_with_secrets(&self, given: &Value, secrets: &Value) -> Value {
         let mut out = self.resolve(given);
         for setting in &self.settings {
@@ -754,6 +778,13 @@ mod tests {
         assert!(!Manifest::parse("{}").unwrap().private);
         assert!(Manifest::parse(r#"{"private":true,"provides":"a/1"}"#).unwrap().private);
         assert!(Manifest::parse(r#"{"private":"yes"}"#).is_err());
+        let m = Manifest::parse(r#"{"location":true,"settings":[{"key":"latitude","label":"L","type":"text","default":""},
+            {"key":"place","label":"P","type":"text","default":""}]}"#).unwrap();
+        let given = from_json(r#"{"place":"Home"}"#).unwrap();
+        let out = m.with_location(m.resolve(&given), -37.81, 144.96, "Melbourne");
+        assert_eq!((out.get("latitude").and_then(Value::as_str), out.get("place").and_then(Value::as_str)), (Some("-37.8100"), Some("Home")));
+        assert!(out.get("longitude").is_none());
+        assert!(Manifest::default().with_location(Value::map(), 1.0, 2.0, "x").get("latitude").is_none());
         let err =
             Manifest::parse(r#"{"private":true,"inputs":[{"name":"a","label":"A","accepts":"a/1"}]}"#).unwrap_err();
         assert!(err.contains("private"), "{err}");

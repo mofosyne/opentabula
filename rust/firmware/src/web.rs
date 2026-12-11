@@ -522,7 +522,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 .collect();
             let builtin: Vec<Value> = opentabula_script::scene::BUILTIN_SLOTS
                 .iter()
-                .filter(|(id, _)| *id != "room") // no room sensor yet
+                // No room sensor yet; the forecast comes from a source.
+                .filter(|(id, _)| *id != "room" && *id != "weather")
                 .map(|(id, kind)| {
                     let mut item = Value::map();
                     item.set("id", *id).set("kind", *kind);

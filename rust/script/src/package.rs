@@ -229,6 +229,7 @@ fn source_part(value: &Value, files: &[(String, Vec<u8>)]) -> Result<Part, Strin
             "settings",
             "title",
             "private",
+            "location",
         ],
         "source",
     )?;
@@ -400,6 +401,9 @@ impl Package {
             }
             if !m.private && before.flatten().is_some_and(|o| o.private) {
                 must.push("No longer keeps its data private".to_string());
+            }
+            if m.location {
+                must.push(format!("Is given the device's location{}", new(&|o| o.location)));
             }
             if m.private {
                 may.push("Keeps its data private: the web screen then needs the code".to_string());

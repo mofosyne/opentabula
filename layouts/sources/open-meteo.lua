@@ -4,7 +4,9 @@
 -- 00:00), updated ("HH:MM") and updated_day ("Sun 6 Dec"); error is set when the last
 -- fetch failed (the earlier forecast stays). Data: Open-Meteo, CC BY 4.0.
 -- Settings: latitude, longitude (decimal degrees; sent to two decimals, about 1 km),
--- place (the name shown), days (open-meteo.json).
+-- place (the name shown), days (open-meteo.json). Left blank, the first three are the
+-- device's own location. Also keeps utc_offset (seconds) and zone (such as
+-- "Australia/Melbourne"): the device takes its time zone from them.
 -- Try it without a network: opentabula-emu fetch layouts/sources/open-meteo.lua
 --   --set latitude=-37.81 --set longitude=144.96
 --   --http "https://api.open-meteo.com/v1/forecast=tests/fixtures/open-meteo.json"
@@ -19,6 +21,20 @@ end
 local function tenths(v)
   if type(v) ~= "number" then return nil end
   return math.floor(v * 10 + 0.5) / 10
+end
+
+local WEEKDAYS = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
+local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+
+-- "2026-11-28" to "Sat 28 Nov" (Sakamoto's method for the weekday).
+local function day_label(date)
+  local y, m, d = date:match("^(%d+)-(%d+)-(%d+)$")
+  y, m, d = tonumber(y), tonumber(m), tonumber(d)
+  if not y or not MONTHS[m] then return nil end
+  local t = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 }
+  if m < 3 then y = y - 1 end
+  local w = (y + y // 4 - y // 100 + y // 400 + t[m] + d) % 7
+  return WEEKDAYS[w + 1] .. " " .. d .. " " .. MONTHS[m]
 end
 
 function fetch(ctx)
@@ -84,9 +100,16 @@ function fetch(ctx)
   end
 
   data.set("place", ctx.settings.place)
+  if type(answer.utc_offset_seconds) == "number" then data.set("utc_offset", math.floor(answer.utc_offset_seconds)) end
+  if type(answer.timezone) == "string" and #answer.timezone <= 64 then data.set("zone", answer.timezone) end
   data.set("now", now)
   data.set("days", days)
-  data.set("updated", ctx.time("%H:%M"))
-  data.set("updated_day", (ctx.time("%a %e %b"):gsub("%s+", " ")))
+  -- Until the device has a time zone (this forecast gives it), the time the answer is for.
+  local updated, updated_day = ctx.time("%H:%M"), ctx.time("%a %e %b")
+  if not updated and type(current) == "table" and type(current.time) == "string" then
+    updated, updated_day = current.time:sub(12, 16), day_label(current.time:sub(1, 10))
+  end
+  data.set("updated", updated)
+  data.set("updated_day", updated_day and (updated_day:gsub("%s+", " ")))
   data.set("error", nil)
 end

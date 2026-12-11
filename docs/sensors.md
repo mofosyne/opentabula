@@ -69,14 +69,14 @@ Sources, which can use the network, cannot read slots. The web page shows the sa
 
 The firmware notes what the screen reads when it draws it.
 
-- **Forecast:** every 30 minutes while something shows weather. Otherwise once a day, about 03:30
-  local, because the forecast is where the device gets its time zone. That still sends the location to
-  Open-Meteo once a day.
+- **Forecast:** a source like the others (`open-meteo.lua`), every 30 minutes while the scene on
+  screen has it. The device takes its time zone from the forecast's data, so a device whose scenes have no
+  forecast keeps the last time zone it had (none, on a new device).
 - **Calendar:** fetched only while something shows it, every 30 minutes by default
   (`calendar every MINUTES`, 15 to 1440). With a long interval it is marked out of date after twice
   the interval.
 - If a widget fails to draw, everything is fetched, since it may not have got as far as reading.
-- A button refresh or the `fetch` command asks for the forecast and what is shown.
+- A button refresh or the `fetch` command asks the calendar and the scene's sources.
 
 ## Tried on the board
 

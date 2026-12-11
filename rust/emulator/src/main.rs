@@ -61,7 +61,6 @@ use opentabula_core::json::{from_json, to_json};
 use opentabula_core::pages::{draw_settings, SettingsInfo};
 use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
-use opentabula_core::weather::parse_open_meteo;
 use opentabula_core::webapi::api_document;
 use opentabula_script::manifest::Manifest;
 use opentabula_script::{api_markdown, run_widget, scene, Context, Limits, Outcome, ZoneName};
@@ -229,14 +228,51 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     Ok(options)
 }
 
+/// The forecast source the device runs, built in as on the device.
+const FORECAST_SOURCE: &str = include_str!("../../../layouts/sources/open-meteo.lua");
+const FORECAST_MANIFEST: &str = include_str!("../../../layouts/sources/open-meteo.json");
+
+/// The forecast as the device's forecast source makes it from `--weather FILE`, a saved
+/// Open-Meteo answer: the Lua source runs with every request answered by the file.
+fn forecast(options: &Options) -> Result<Option<Value>, String> {
+    let Some(path) = &options.weather else { return Ok(None) };
+    let body = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let manifest = Manifest::parse(FORECAST_MANIFEST)?;
+    let (lat, lon, _) = Manifest::SAMPLE_LOCATION;
+    let settings = manifest.with_location(manifest.resolve(&Value::map()), lat, lon, &options.place);
+    let answer = |_: &str, _: &[(String, String)]| {
+        Ok(opentabula_script::fetch::HttpReply { status: 200, body: body.clone(), headers: Vec::new() })
+    };
+    let env = opentabula_script::fetch::FetchEnv { hosts: &manifest.hosts, http: &answer };
+    let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
+    let context = Context { local_time: options.time, ..Default::default() };
+    let out = opentabula_script::run_fetch(
+        FORECAST_SOURCE,
+        "open-meteo.lua",
+        &Value::map(),
+        &settings,
+        &env,
+        context,
+        Limits::fetch(),
+        Some(&find),
+    );
+    let failed = !out.outcome.ok || out.data.get("error").is_some_and(|e| !matches!(e, Value::Nil));
+    if failed || out.data.get("now").is_none() {
+        let why = if out.outcome.ok { "not a forecast".to_string() } else { out.outcome.error };
+        return Err(format!("{}: {why}", path.display()));
+    }
+    Ok(Some(out.data))
+}
+
 /// The time zone as the device has it: that of the forecast place (offset and name), or UTC
 /// with no name when there is no forecast.
 fn time_zone(options: &Options) -> (i64, String) {
-    let forecast = options.weather.as_ref().and_then(|path| {
-        let text = std::fs::read_to_string(path).ok()?;
-        parse_open_meteo(&text, &options.place)
-    });
-    forecast.map(|f| (f.utc_offset, f.zone)).unwrap_or((0, String::new()))
+    let Ok(Some(forecast)) = forecast(options) else { return (0, String::new()) };
+    let offset = match forecast.get("utc_offset") {
+        Some(Value::Int(offset)) => *offset,
+        _ => 0,
+    };
+    (offset, forecast.get("zone").and_then(Value::as_str).unwrap_or("").to_string())
 }
 
 /// The slots as the device would have them.
@@ -244,11 +280,8 @@ fn slots(options: &Options) -> Result<Value, String> {
     let mut slots = Value::map();
     // As on the device, the calendar follows the forecast's time zone.
     let (mut utc_offset, mut zone) = (0, String::new());
-    if let Some(path) = &options.weather {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let forecast = parse_open_meteo(&text, &options.place).ok_or(format!("{}: not a forecast", path.display()))?;
-        (utc_offset, zone) = (forecast.utc_offset, forecast.zone);
-        let mut weather = forecast.slot;
+    if let Some(mut weather) = forecast(options)? {
+        (utc_offset, zone) = time_zone(options);
         weather.set("updated", "09:00").set("updated_day", "Sat 28 Nov").set("stale", options.stale);
         slots.set("weather", weather);
     }
@@ -354,7 +387,8 @@ fn widget_settings(path: &Path, options: &Options) -> Result<Value, String> {
     for (key, text) in &options.secret {
         secrets.set(key, text.as_str());
     }
-    Ok(manifest.resolve_with_secrets(&manifest.check(&given)?, &secrets))
+    let (lat, lon, place) = Manifest::SAMPLE_LOCATION;
+    Ok(manifest.with_location(manifest.resolve_with_secrets(&manifest.check(&given)?, &secrets), lat, lon, place))
 }
 
 fn context(options: &Options, width: i32, height: i32) -> Context {

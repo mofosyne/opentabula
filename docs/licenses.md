@@ -13,7 +13,7 @@ Source files do not yet carry per-file headers.
 MIT licence. See [firmware/lib/lua/README.md](../firmware/lib/lua/README.md).
 
 ## Weather code
-The Open-Meteo parser and the weather and clothing icons are adapted from
+The C++ firmware's Open-Meteo parser and the weather and clothing icons are adapted from
 [mofosyne/crosspoint-reader](https://github.com/mofosyne/crosspoint-reader)
 (MIT, Copyright (c) 2025 CrossPoint Reader organization).
 

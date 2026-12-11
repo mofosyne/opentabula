@@ -58,7 +58,6 @@ use opentabula_core::json::{from_json, to_json};
 use opentabula_core::scenesched::Schedule;
 use opentabula_core::slots::Value;
 use opentabula_core::text::wrap;
-use opentabula_core::weather::{open_meteo_url, parse_open_meteo};
 use opentabula_core::schedule::{self, Job, Plan};
 use opentabula_script::fetch::{FetchEnv, MAX_BODY};
 use opentabula_script::library::{Library, LOCAL_URL};
@@ -72,14 +71,12 @@ use opentabula_script::{run, run_fetch, Context, Limits, ZoneName};
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
 /// The name every device answers to; each also has its own, `opentabula-XXXX`.
 const SHARED_NAME: &str = "opentabula";
-const FORECAST_DAYS: u32 = 5;
 const UPDATE_EVERY: Duration = Duration::from_secs(30 * 60);
 const RETRY_EVERY: Duration = Duration::from_secs(2 * 60);
 /// A forecast due this soon is fetched when the radio is on for a source anyway.
 const FORECAST_TOLERANCE: i64 = 10 * 60;
 /// A button down longer than this is taken to be stuck, and no longer keeps the device awake.
 const STUCK_AFTER: Duration = Duration::from_secs(60);
-const STALE_AFTER: Duration = Duration::from_secs(2 * 60 * 60);
 const REFRESH_AT_MOST: Duration = Duration::from_secs(60);
 /// Then the access point closes, and updates resume.
 const AP_IDLE_MINUTES: u32 = 10;
@@ -128,7 +125,6 @@ pub struct Shared {
     pub rssi: i32,
     pub place: String,
     pub last_update: String,
-    pub stale: bool,
     pub calendar_stale: bool,
     pub script: String,
     pub page: &'static str,
@@ -240,9 +236,6 @@ impl Shared {
     /// The slots as the layout sees them, with their out-of-date flags.
     pub fn slots_for_drawing(&self) -> Value {
         let mut slots = self.slots.clone();
-        if let Some(weather) = slots.get_mut("weather") {
-            weather.set("stale", self.stale);
-        }
         if let Some(calendar) = slots.get_mut("cal") {
             calendar.set("stale", self.calendar_stale);
         }
@@ -323,7 +316,6 @@ impl Shared {
             .set("rssi", self.rssi as i64)
             .set("place", self.place.as_str())
             .set("last_update", self.last_update.as_str())
-            .set("stale", self.stale)
             .set("script", script)
             .set("calendar", self.last_calendar.as_str())
             .set("calendar_set", self.calendar_set)
@@ -448,7 +440,9 @@ fn scene_texts(config: &store::Config) -> Vec<String> {
 }
 
 fn sources_of(text: &str) -> Vec<SourceSpec> {
-    from_json(text).and_then(|v| scene::parse_sources(&v).ok()).unwrap_or_default()
+    let Some(value) = from_json(text) else { return Vec::new() };
+    let value = scene::use_forecast_source(&value, &builtin::manifest).unwrap_or(value);
+    scene::parse_sources(&value).unwrap_or_default()
 }
 
 /// `map` without `key`.
@@ -505,6 +499,9 @@ pub fn draw_scene(
 /// manifests, inputs linked to data of the kind they accept. Sources that
 /// serve pages or take pushes are not on this device yet.
 pub fn check_scene(scene_value: &Value) -> Result<(Vec<SourceSpec>, Vec<Placed>), String> {
+    // A scene that read the forecast the firmware used to fetch gets the Lua source instead.
+    let moved = scene::use_forecast_source(scene_value, &builtin::manifest);
+    let scene_value = moved.as_ref().unwrap_or(scene_value);
     let placed = scene::parse(scene_value)?;
     for p in &placed {
         if builtin::widget(&p.script).is_none() {
@@ -647,20 +644,15 @@ struct Device {
     net: Option<net::Net>,
     panel: Panel,
     frame: Vec<u8>,
-    fetched_at: Option<Instant>,
-    /// The slots hold data kept in flash, not fetched since the restart.
-    showing_kept: bool,
     battery: Option<battery::Battery>,
     /// Mains or battery, judged over several readings.
     power: servermode::PowerWatch,
     power_read_at: Instant,
-    /// The forecast place's time zone name, for the calendar.
+    /// The time zone's name, from the forecast source's data, for the calendar.
     zone: String,
     /// When the calendar in the slot was got, and how old it was then (it may have been
     /// carried across sleep).
     calendar_got: Option<(Instant, Duration)>,
-    /// When the kept data was loaded, and how old it was then, if known.
-    kept_age: Option<(Instant, Duration)>,
     drawn_stale: bool,
     drawn_once: bool,
     /// The picture on the panel (`rules::picture_hash`), if one has reached it.
@@ -680,8 +672,6 @@ struct Device {
     /// While a wake's fetches run: the screen is drawn once, after them.
     holding_draw: bool,
     draw_wanted: bool,
-    /// Failed forecasts since the last good one.
-    forecast_failures: u32,
     /// This start was not a wake from sleep.
     fresh_start: bool,
     pressed_at: Option<Instant>,
@@ -694,7 +684,6 @@ struct Device {
     panel_ok: bool,
     show_settings: bool,
     ap: Option<AccessPoint>,
-    next_update: Instant,
     next_calendar: Instant,
     calendar_failures: u32,
     /// The built-in data the screen read when last drawn: only that is fetched on schedule.
@@ -722,19 +711,6 @@ struct Device {
 }
 
 impl Device {
-    fn stale(&self) -> bool {
-        // Weather that is not shown cannot be out of date.
-        if !self.uses.weather {
-            return false;
-        }
-        match (self.fetched_at, self.kept_age) {
-            (Some(at), _) => at.elapsed() >= STALE_AFTER,
-            (None, Some((loaded, age))) => loaded.elapsed() + age >= STALE_AFTER,
-            // Kept data of unknown age counts as out of date.
-            (None, None) => self.showing_kept,
-        }
-    }
-
     fn calendar_stale(&self) -> bool {
         self.uses.calendar && self.calendar_got.is_some_and(|(at, age)| at.elapsed() + age >= self.calendar_stale_after())
     }
@@ -751,10 +727,13 @@ impl Device {
         !self.config.calendar.is_empty() && self.uses.calendar
     }
 
-    /// Makes the forecast and the calendar due at once.
+    /// Makes the calendar and the sources due at once.
     fn fetch_soon(&mut self) {
-        self.next_update = Instant::now();
         self.next_calendar = Instant::now();
+        for job in &mut self.jobs {
+            job.status = Default::default();
+        }
+        self.next_sources = (!self.jobs.is_empty()).then(Instant::now);
     }
 
     /// Fetches both now, whatever the screen shows: the owner asked, or what they are fetched
@@ -768,11 +747,6 @@ impl Device {
     /// fetched soon.
     fn note_uses(&mut self, uses: Uses) {
         let before = std::mem::replace(&mut self.uses, uses);
-        if uses.weather && !before.weather {
-            let age = self.fetched_at.map(|at| at.elapsed()).or_else(|| self.kept_age.map(|(at, age)| at.elapsed() + age));
-            let wait = age.map_or(0, |age| fetchplan::FORECAST_EVERY - age.as_secs() as i64);
-            self.next_update = self.instant_in(wait.max(0));
-        }
         if uses.calendar && !before.calendar {
             let age = self.calendar_got.map(|(at, age)| at.elapsed() + age);
             let wait = age.map_or(0, |age| self.calendar_every() - age.as_secs() as i64);
@@ -986,12 +960,10 @@ impl Device {
     // ------------------------------------------------------------ drawing
 
     fn draw_main(&mut self) {
-        let stale = self.stale();
         let calendar_stale = self.calendar_stale();
-        self.drawn_stale = stale || calendar_stale;
+        self.drawn_stale = calendar_stale;
         let (slots, data, context, placed) = {
             let mut s = self.shared();
-            s.stale = stale;
             s.calendar_stale = calendar_stale;
             (s.slots_for_drawing(), s.data.clone(), s.context(), s.scene.clone())
         };
@@ -1153,7 +1125,7 @@ impl Device {
             self.draw_wanted |= changed;
             return;
         }
-        let newly_stale = (self.stale() || self.calendar_stale()) && !self.drawn_stale;
+        let newly_stale = self.calendar_stale() && !self.drawn_stale;
         if !self.show_settings && (changed || !self.drawn_once || newly_stale) {
             self.show();
         }
@@ -1169,53 +1141,8 @@ impl Device {
         s.ssid = self.config.ssid.clone();
     }
 
-    fn fetch_weather(&mut self) -> Result<(), net::Error> {
-        let url = open_meteo_url(self.config.latitude, self.config.longitude, FORECAST_DAYS);
-        let body = net::https_get(&url, 32 * 1024)?;
-        let forecast = parse_open_meteo(&body, &self.config.place).ok_or("no forecast in the answer")?;
-        let (updated, updated_day) = updated_strings(net::unix_time() as i64 + forecast.utc_offset);
-        let mut weather = forecast.slot;
-        weather.set("updated", updated).set("updated_day", updated_day).set("stale", false);
-        let mut s = self.shared();
-        s.slots.set("weather", weather.clone());
-        s.utc_offset = Some(forecast.utc_offset);
-        s.zone = forecast.zone.clone();
-        drop(s);
-        self.fetched_at = Some(Instant::now());
-        self.showing_kept = false;
-        self.kept_age = None;
-        self.zone = forecast.zone.clone();
-        let mut kept = Value::map();
-        kept.set("slot", weather).set("utc_offset", forecast.utc_offset);
-        match keep::save("weather", &kept, net::unix_time() as i64) {
-            Ok(true) => info!("keep: forecast saved"),
-            Ok(false) => {}
-            Err(e) => info!("keep: {e}"),
-        }
-        Ok(())
-    }
-
-    /// After a failed update with nothing fetched since the restart: the
-    /// forecast kept in flash, marked out of date unless known to be recent.
-    fn use_kept_forecast(&mut self) {
-        if self.fetched_at.is_some() || self.showing_kept {
-            return;
-        }
-        let Some((kept, at)) = keep::load("weather") else { return };
-        let (Some(slot), Some(Value::Int(offset))) = (kept.get("slot"), kept.get("utc_offset")) else { return };
-        let now = net::unix_time() as i64;
-        let age = (at > 0 && now > CLOCK_SET_AFTER && now >= at).then(|| Duration::from_secs((now - at) as u64));
-        info!("keep: showing the kept forecast, {}", age.map_or("age unknown".into(), |a| format!("{} min old", a.as_secs() / 60)));
-        let mut s = self.shared();
-        s.slots.set("weather", slot.clone());
-        s.utc_offset = Some(*offset);
-        drop(s);
-        self.kept_age = age.map(|a| (Instant::now(), a));
-        self.showing_kept = true;
-    }
-
-    /// Fetches the forecast and the calendar if they are due; redraws the main page if that
-    /// changed anything.
+    /// Fetches the calendar if it is due; redraws the main page if that changed anything.
+    /// Everything else, the forecast included, is fetched by the scene's sources.
     fn update(&mut self) {
         self.update_due(false, false);
     }
@@ -1227,16 +1154,13 @@ impl Device {
         let wanted = if all { !self.config.calendar.is_empty() } else { self.calendar_wanted() };
         let now = Instant::now();
         let due_in = |at: Instant| at.saturating_duration_since(now).as_secs() as i64;
-        let (forecast_in, calendar_in) = (due_in(self.next_update), due_in(self.next_calendar));
-        let calendar = wanted && rules::runs_now(calendar_in, FORECAST_TOLERANCE, radio_on || forecast_in <= rules::DUE_SLACK);
-        let forecast = rules::runs_now(forecast_in, FORECAST_TOLERANCE, radio_on || calendar);
-        if !forecast && !calendar {
+        let calendar = wanted && rules::runs_now(due_in(self.next_calendar), FORECAST_TOLERANCE, radio_on);
+        if !calendar {
             return;
         }
         if self.ap.is_some() {
             // Joining a network would end the access point.
             info!("update: waiting, the access point is on");
-            self.next_update = Instant::now() + RETRY_EVERY;
             self.next_calendar = Instant::now() + RETRY_EVERY;
             return;
         }
@@ -1262,29 +1186,7 @@ impl Device {
         let connection_error = result.as_ref().err().map(|e| e.to_string());
         let on_battery = self.conditions().on_battery_terms();
         let mut changed = false;
-        if forecast {
-            let result = result.and_then(|()| self.fetch_weather());
-            let ok = result.is_ok();
-            if !ok {
-                self.use_kept_forecast();
-            }
-            let text = match result {
-                Ok(()) => "ok".to_string(),
-                Err(e) => e.to_string(),
-            };
-            info!("update: {text}");
-            self.shared().last_update = text;
-            self.forecast_failures = if ok { 0 } else { self.forecast_failures.saturating_add(1) };
-            let wait = if ok {
-                fetchplan::forecast_wait(self.uses, self.local_now())
-            } else {
-                rules::forecast_retry(UPDATE_EVERY.as_secs() as i64, self.forecast_failures, on_battery)
-            };
-            info!("update: next forecast in {} min", wait / 60);
-            self.next_update = Instant::now() + Duration::from_secs(wait as u64);
-            changed |= ok && self.uses.weather;
-        }
-        if calendar {
+        {
             let ok = self.update_calendar(connection_error);
             self.calendar_failures = if ok { 0 } else { self.calendar_failures.saturating_add(1) };
             let every = self.calendar_every();
@@ -1312,8 +1214,8 @@ impl Device {
             if let Some(error) = connection_error {
                 return Err(error);
             }
-            // The forecast gives the time zone.
-            let utc_offset = self.shared().utc_offset.ok_or("waiting for the forecast, which gives the time zone")?;
+            // The forecast source gives the time zone.
+            let utc_offset = self.shared().utc_offset.ok_or("waiting for a forecast source, which gives the time zone")?;
             let now_utc = net::unix_time() as i64;
             let window = CalendarWindow { now_utc, utc_offset, zone: self.zone.clone(), days: 8 };
             let mut reader = CalendarReader::new(window);
@@ -1431,13 +1333,8 @@ impl Device {
     /// Drops what was fetched; the next update redraws even if it fails.
     fn forget_data(&mut self) {
         self.shared().slots = Value::map();
-        self.fetched_at = None;
         self.calendar_got = None;
-        self.forecast_failures = 0;
         self.calendar_failures = 0;
-        self.showing_kept = false;
-        self.kept_age = None;
-        keep::remove("weather"); // it was for the old settings
         self.drawn_once = false;
     }
 
@@ -1464,7 +1361,16 @@ impl Device {
         }
         self.save();
         println!("location: saved");
-        self.forget_data();
+        // Sources given the device's location fetch again, for the new one.
+        let located: Vec<String> = self
+            .saved_sources(None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|spec| Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()).is_ok_and(|m| m.location))
+            .map(|spec| spec.id)
+            .collect();
+        self.forget_sources(&located);
+        self.plan_sources();
         self.fetch_all();
         if self.show_settings {
             self.show();
@@ -2375,6 +2281,7 @@ impl Device {
         drop(kept_data);
         self.next_sources = (!jobs.is_empty()).then(Instant::now);
         self.jobs = jobs;
+        self.take_time_zone();
     }
 
     /// Runs the sources that are due (and those about to be), keeps what they
@@ -2424,6 +2331,7 @@ impl Device {
             .filter_map(|spec| Some((spec.id.clone(), secrets::connected(&saved, &self.binding_of(spec)?))))
             .collect();
         let no_secrets = Value::map();
+        let (latitude, longitude, place) = (self.config.latitude, self.config.longitude, self.config.place.clone());
         let now = self.clock();
         let mut store = FetchStore(self.shared.clone());
         let (reports, next) = schedule::run_wake_with(&mut self.jobs, now, &mut store, MAX_BATCH, radio_on, |id, current, _| {
@@ -2431,6 +2339,7 @@ impl Device {
             let lua = builtin::source(&spec.script).ok_or("no such source")?;
             let manifest = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default())?;
             let settings = manifest.resolve_with_secrets(&spec.settings, handed.iter().find(|(i, _)| i == id).map_or(&no_secrets, |(_, v)| v));
+            let settings = manifest.with_location(settings, latitude, longitude, &place);
             // What a source may contact: its manifest's hosts, and the addresses
             // of its `site` settings that the owner approved.
             let mut hosts = manifest.hosts.clone();
@@ -2470,7 +2379,42 @@ impl Device {
             }
         }
         self.next_sources = next.map(|at| self.instant_in(at - now));
+        self.take_time_zone();
+        let failed: Vec<String> = reports
+            .iter()
+            .filter(|r| !matches!(r.outcome, schedule::Outcome::Fetched { .. }))
+            .map(|r| r.id.clone())
+            .collect();
+        self.shared().last_update =
+            if failed.is_empty() { "ok".to_string() } else { format!("failed: {}", failed.join(", ")) };
         self.show_main_if_due(changed);
+    }
+
+    /// The time zone, from what a forecast source (data of kind weather/1) last kept: the
+    /// shown scene's, or any saved scene's. Without one the device keeps what it had.
+    fn take_time_zone(&mut self) {
+        let mut specs = self.shared().sources.clone();
+        specs.extend(self.saved_sources(None).unwrap_or_default());
+        let weather = specs.iter().filter(|spec| {
+            Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default())
+                .is_ok_and(|m| m.provides.as_deref() == Some("weather/1"))
+        });
+        let found = weather
+            .filter_map(|spec| keep::load(&schedule::store_key(&spec.id)))
+            .filter_map(|(set, at)| match set.get("utc_offset") {
+                Some(Value::Int(offset)) => Some((at, *offset, set.get("zone").and_then(Value::as_str).unwrap_or("").to_string())),
+                _ => None,
+            })
+            .max_by_key(|(at, _, _)| *at);
+        let Some((_, offset, zone)) = found else { return };
+        let mut s = self.shared();
+        if s.utc_offset != Some(offset) || s.zone != zone {
+            info!("time zone: {zone} ({offset} s)");
+        }
+        s.utc_offset = Some(offset);
+        s.zone = zone.clone();
+        drop(s);
+        self.zone = zone;
     }
 
     // ------------------------------------------------------------ sleep
@@ -2506,14 +2450,12 @@ impl Device {
         self.picture = carried.picture;
         self.drawn_once = carried.picture.is_some();
         self.drawn_stale = carried.drawn_stale;
-        self.forecast_failures = carried.forecast_failures;
         self.test_left = carried.test_left;
         self.test_seconds = carried.test_seconds;
         self.test_millivolts = carried.test_millivolts;
         self.charge = carried.charge;
         self.refreshed = carried.refreshed_age.map(|a| (Instant::now(), age(a)));
         self.shared().charge = carried.charge.charge;
-        self.next_update = self.instant_in(carried.forecast_in - slept);
         self.next_calendar = self.instant_in(carried.calendar_in - slept);
         self.calendar_failures = carried.calendar_failures;
         self.uses = carried.uses;
@@ -2521,21 +2463,12 @@ impl Device {
         self.shared().readings = carried.readings.clone();
         self.wifi_seen = carried.wifi_age.map(|a| (Instant::now(), age(a)));
         self.zone = carried.zone.clone();
-        let kept = keep::load("weather");
         {
             let shared = self.shared.clone();
             let mut s = shared.lock().unwrap();
             s.zone = carried.zone.clone();
             s.last_update = carried.last_update.clone();
             s.last_calendar = carried.last_calendar.clone();
-            if let Some((kept, _)) = &kept {
-                if let (Some(slot), Some(Value::Int(offset))) = (kept.get("slot"), kept.get("utc_offset")) {
-                    s.slots.set("weather", slot.clone());
-                    s.utc_offset = Some(*offset);
-                    self.showing_kept = true;
-                    self.kept_age = carried.forecast_age.map(|a| (Instant::now(), age(a)));
-                }
-            }
             if let (Some(calendar), false) = (&carried.calendar, self.config.calendar.is_empty()) {
                 s.slots.set("cal", calendar.clone());
                 self.calendar_got = carried.calendar_age.map(|a| (Instant::now(), age(a)));
@@ -2567,11 +2500,6 @@ impl Device {
         let now = Instant::now();
         let clock = self.clock();
         let secs = |d: Duration| d.as_secs() as i64;
-        let forecast_age = match (self.fetched_at, self.kept_age) {
-            (Some(at), _) => Some(secs(at.elapsed())),
-            (None, Some((at, age))) => Some(secs(at.elapsed() + age)),
-            (None, None) => None,
-        };
         let s = self.shared();
         let calendar = self.calendar_got.and_then(|_| s.slots.get("cal").cloned());
         let mut counts = s.sleep_counts;
@@ -2581,9 +2509,6 @@ impl Device {
             saved_at: sleep::clock(),
             picture: self.picture,
             drawn_stale: self.drawn_stale,
-            forecast_in: secs(self.next_update.saturating_duration_since(now)),
-            forecast_age,
-            forecast_failures: self.forecast_failures,
             zone: self.zone.clone(),
             last_update: s.last_update.clone(),
             calendar,
@@ -2621,9 +2546,8 @@ impl Device {
             self.next_calendar = now;
         }
         let calendar_due = self.calendar_wanted() && due_in(self.next_calendar) <= rules::DUE_SLACK;
-        let forecast_due = rules::runs_now(due_in(self.next_update), FORECAST_TOLERANCE, sources_due);
         let held = self.network_held();
-        let fetch = held.is_none() && (calendar_due || forecast_due);
+        let fetch = held.is_none() && calendar_due;
         self.holding_draw = true;
         if let Some(why) = held {
             info!("wake: no Wi-Fi, {why}");
@@ -2655,7 +2579,7 @@ impl Device {
         // Wi-Fi waits out the quiet hours; the screen does not.
         let quiet = Quiet::parse(&self.config.quiet).zip(self.local_now());
         let network = |due_in: i64| quiet.map_or(due_in, |(q, local)| q.defer(due_in, local));
-        let mut due = vec![network(until(self.next_update))];
+        let mut due = Vec::new();
         if self.calendar_wanted() {
             due.push(network(until(self.next_calendar)));
         }
@@ -2667,16 +2591,10 @@ impl Device {
             due.extend(next);
         }
         // Data going out of date changes the screen.
-        let forecast_age = self
-            .fetched_at
-            .map(|at| at.elapsed())
-            .or_else(|| self.kept_age.map(|(at, age)| at.elapsed() + age))
-            .filter(|_| self.uses.weather);
         let calendar_age = self.calendar_got.map(|(at, age)| at.elapsed() + age).filter(|_| self.uses.calendar);
-        for (age, limit) in [(forecast_age, STALE_AFTER), (calendar_age, self.calendar_stale_after())] {
-            if let Some(age) = age.filter(|age| *age < limit) {
-                due.push(((limit - age).as_secs() as i64 + 1).max(rules::MIN_SLEEP));
-            }
+        let limit = self.calendar_stale_after();
+        if let Some(age) = calendar_age.filter(|age| *age < limit) {
+            due.push(((limit - age).as_secs() as i64 + 1).max(rules::MIN_SLEEP));
         }
         due
     }
@@ -3579,7 +3497,6 @@ fn main() {
         rssi: 0,
         place: config.place.clone(),
         last_update: "not yet".into(),
-        stale: false,
         calendar_stale: false,
         script: "not run".into(),
         page: "weather",
@@ -3655,9 +3572,6 @@ fn main() {
         net,
         panel,
         frame: vec![0xFF; FRAME_BYTES],
-        fetched_at: None,
-        showing_kept: false,
-        kept_age: None,
         battery,
         power: Default::default(),
         power_read_at: Instant::now(),
@@ -3675,7 +3589,6 @@ fn main() {
         test_millivolts: None,
         holding_draw: false,
         draw_wanted: false,
-        forecast_failures: 0,
         fresh_start: carried.is_none(),
         pressed_at: matches!(cause, sleep::Cause::Buttons(_)).then(Instant::now),
         used_at: Instant::now(),
@@ -3684,7 +3597,6 @@ fn main() {
         panel_ok: false,
         show_settings: false,
         ap: None,
-        next_update: Instant::now(),
         next_calendar: Instant::now(),
         calendar_failures: 0,
         uses: Uses::default(),
@@ -3714,6 +3626,7 @@ fn main() {
     if bound != saved {
         device.save_secret_store(bound);
     }
+    keep::remove("weather"); // the forecast that firmware before the Lua source kept
     device.plan_sources();
     if let Some(carried) = &carried {
         device.recall(carried);
@@ -3834,7 +3747,7 @@ fn main() {
             device.show();
         }
         let now = Instant::now();
-        let fetch_due = now >= device.next_update || (device.calendar_wanted() && now >= device.next_calendar);
+        let fetch_due = device.calendar_wanted() && now >= device.next_calendar;
         if fetch_due && device.network_held().is_none() {
             device.update();
         } else {

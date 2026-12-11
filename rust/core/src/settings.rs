@@ -212,7 +212,9 @@ pub enum Change {
     ServerMode(bool),
     /// Ask the project's website what firmware it publishes; with `install`, also download it.
     /// Starting it is asked on the device.
-    FirmwareFromSite { install: bool },
+    FirmwareFromSite {
+        install: bool,
+    },
     /// New firmware, written to the unused slot and checked. The host makes this itself after
     /// an upload; [`accept_change`] never does. Starting it is asked on the device.
     Firmware(FirmwareOffer),
@@ -496,8 +498,10 @@ pub fn accept_change(
             Ok((Change::Secret { source, key, address: Some(address.to_string()) }, reply(202, "Saved.")))
         }
         Endpoint::Schedule => {
-            let schedule = crate::scenesched::Schedule::parse(&form.schedule)
-                .ok_or(reply(400, "Each rule is days (1 Monday to 7 Sunday), a time and a scene 1 to 4; 8 rules at most."))?;
+            let schedule = crate::scenesched::Schedule::parse(&form.schedule).ok_or(reply(
+                400,
+                "Each rule is days (1 Monday to 7 Sunday), a time and a scene 1 to 4; 8 rules at most.",
+            ))?;
             let message = if schedule.is_empty() { "Schedule removed." } else { "Schedule saved." };
             Ok((Change::Schedule(schedule.text()), reply(202, message)))
         }

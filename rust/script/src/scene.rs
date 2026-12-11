@@ -392,6 +392,80 @@ pub fn merge_sources(scenes: &[Vec<SourceSpec>]) -> Result<Vec<SourceSpec>, Stri
     Ok(all)
 }
 
+/// The Lua source that fetches the forecast, and the id a scene gives it when it adds one.
+pub const FORECAST_SCRIPT: &str = "../sources/open-meteo.lua";
+pub const FORECAST_ID: &str = "forecast";
+
+/// A scene from before the forecast was fetched in Lua, with each widget input that read the
+/// device's "weather" (by a link, or by its name in a widget with no links) linked to a
+/// forecast source instead: the scene's own, or one added at the device's location. `None`
+/// when nothing reads the built-in forecast.
+pub fn use_forecast_source(scene: &Value, manifests: Manifests) -> Option<Value> {
+    let Value::Map(_) = scene else { return None };
+    let widgets = scene.get("widgets")?.items();
+    // Each widget's inputs as they would be read: (name, target, accepts).
+    let wanted: Vec<Vec<(String, Option<String>, String)>> = widgets
+        .iter()
+        .map(|w| {
+            let script = w.get("script").and_then(Value::as_str).unwrap_or("");
+            let inputs = manifests(script).and_then(|text| Manifest::parse(&text).ok()).map(|m| m.inputs).unwrap_or_default();
+            let links = w.get("inputs");
+            let implicit = !matches!(links, Some(Value::Map(entries)) if !entries.is_empty());
+            inputs
+                .into_iter()
+                .map(|input| {
+                    let linked = links.and_then(|l| l.get(&input.name)).and_then(Value::as_str).map(String::from);
+                    let by_name = BUILTIN_SLOTS.iter().any(|(n, _)| *n == input.name);
+                    let target = linked.or_else(|| (implicit && by_name).then(|| input.name.clone()));
+                    (input.name, target, input.accepts)
+                })
+                .collect()
+        })
+        .collect();
+    let reads_builtin = |(_, target, accepts): &(String, Option<String>, String)| {
+        target.as_deref() == Some("weather") && accepts == "weather/1"
+    };
+    if !wanted.iter().flatten().any(reads_builtin) {
+        return None;
+    }
+    let mut out = scene.clone();
+    let mut sources: Vec<Value> = scene.get("sources").map(|s| s.items().to_vec()).unwrap_or_default();
+    let id = match sources.iter().find(|s| s.get("script").and_then(Value::as_str) == Some(FORECAST_SCRIPT)) {
+        Some(found) => found.get("id").and_then(Value::as_str).unwrap_or(FORECAST_ID).to_string(),
+        None => {
+            let taken = |id: &str| sources.iter().any(|s| s.get("id").and_then(Value::as_str) == Some(id));
+            let id = (1..).map(|n| if n == 1 { FORECAST_ID.to_string() } else { format!("{FORECAST_ID}{n}") }).find(|id| !taken(id)).unwrap();
+            let mut source = Value::map();
+            source.set("id", id.as_str()).set("script", FORECAST_SCRIPT).set("settings", Value::map());
+            sources.push(source);
+            id
+        }
+    };
+    let new_widgets: Vec<Value> = widgets
+        .iter()
+        .zip(&wanted)
+        .map(|(w, inputs)| {
+            if !inputs.iter().any(reads_builtin) {
+                return w.clone();
+            }
+            // Every link written out, so the widget no longer depends on reading by name.
+            let mut links = Value::map();
+            for item @ (name, target, _) in inputs {
+                match target {
+                    _ if reads_builtin(item) => links.set(name, id.as_str()),
+                    Some(t) => links.set(name, t.as_str()),
+                    None => continue,
+                };
+            }
+            let mut w = w.clone();
+            w.set("inputs", links);
+            w
+        })
+        .collect();
+    out.set("sources", Value::List(sources)).set("widgets", Value::List(new_widgets));
+    Some(out)
+}
+
 /// The hosts the sources' `site` settings would contact that are not in
 /// `approved` and not among the manifest's own `hosts` (those are part of the
 /// source itself), as (source id, host), each host once. Sources whose manifest
@@ -476,6 +550,7 @@ pub fn source_info(name: &str, source: &str, manifest: Option<&str>) -> Value {
         .set("settings", parsed.describe())
         .set("hosts", hosts)
         .set("private", parsed.private)
+        .set("location", parsed.location)
         .set("push", parsed.push);
     item
 }
@@ -1435,5 +1510,33 @@ mod tests {
         let both = merge_sources(&[vec![spec("a", "x")], vec![spec("a", "x"), spec("b", "y")]]).unwrap();
         assert_eq!(both.len(), 2);
         assert!(merge_sources(&[vec![spec("a", "x")], vec![spec("a", "y")]]).is_err());
+    }
+
+    #[test]
+    fn a_scene_reading_the_built_in_forecast_gets_the_forecast_source() {
+        let manifests = |script: &str| match script {
+            "../widgets/now.lua" => Some(r#"{"inputs":[{"name":"weather","label":"W","accepts":"weather/1"}]}"#.to_string()),
+            "../widgets/both.lua" => Some(
+                r#"{"inputs":[{"name":"weather","label":"W","accepts":"weather/1"},{"name":"cal","label":"C","accepts":"calendar/1"}]}"#
+                    .to_string(),
+            ),
+            _ => None,
+        };
+        let old = from_json(
+            r#"{"widgets":[{"script":"../widgets/now.lua","at":[0,0],"size":[1,1]},
+                {"script":"../widgets/both.lua","at":[1,0],"size":[1,1]},
+                {"script":"../widgets/clock.lua","at":[2,0],"size":[1,1]}]}"#,
+        )
+        .unwrap();
+        let new = use_forecast_source(&old, &manifests).unwrap();
+        let sources = new.get("sources").unwrap().items();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].get("script").and_then(Value::as_str), Some(FORECAST_SCRIPT));
+        let widgets = new.get("widgets").unwrap().items();
+        let link = |i: usize, name: &str| widgets[i].get("inputs").and_then(|l| l.get(name)).and_then(Value::as_str);
+        assert_eq!((link(0, "weather"), link(1, "weather"), link(1, "cal")), (Some("forecast"), Some("forecast"), Some("cal")));
+        assert!(widgets[2].get("inputs").is_none());
+        // Once moved, nothing is left to move.
+        assert!(use_forecast_source(&new, &manifests).is_none());
     }
 }
