@@ -10,7 +10,7 @@
   :root { --bg: #1a1a19; --panel: #242423; --fg: #ecece8; --muted: #a2a29b; --line: #42423e; --accent: #7db0ea; --bad: #f97066; }
 }
 * { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 900px; padding: 12px 16px 32px; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+body { margin: 0 auto; max-width: 1500px; padding: 12px 16px 32px; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
 h1 { font-size: 18px; margin: 0 0 8px; }
 a { color: var(--accent); }
 .hint { color: var(--muted); font-size: 13px; }
@@ -28,6 +28,12 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; pa
 legend { padding: 0 4px; }
 legend label { display: flex; gap: 6px; align-items: center; font-size: 15px; color: var(--fg); font-weight: bold; }
 #made { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 20em; overflow: auto; }
+/* Code on the left, what it draws on the right, kept in view while scrolling. */
+#work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 0.8fr); gap: 20px; align-items: start; }
+#out { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
+#out .row { margin-top: 0; }
+@media (max-width: 1000px) { #work { grid-template-columns: minmax(0, 1fr); } #out { position: static; max-height: none; } }
+label.toggle { display: flex; gap: 6px; align-items: center; color: var(--fg); }
 .sections { display: flex; flex-wrap: wrap; gap: 2px; }
 .sections a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
 .sections a:hover { background: rgba(136, 136, 136, 0.15); }
@@ -44,7 +50,7 @@ legend label { display: flex; gap: 6px; align-items: center; font-size: 15px; co
   Once installed, place it with the <a href="/editor">scene editor</a>.</p>
 <p class="hint">This page uses plain HTTP: others on your network could read or change what you send, the code or password
   included. A source can send data away: check the addresses on the panel before you allow it.
-  Your text is also kept in this browser until you replace it.</p>
+  Your text is also kept in this browser until you replace it. Installing needs the code shown on the device.</p>
 
 <div class="row">
   <label>Code on the device, or the admin password
@@ -58,6 +64,8 @@ legend label { display: flex; gap: 6px; align-items: center; font-size: 15px; co
   <button type="button" id="open">Open</button>
 </div>
 
+<div id="work">
+<div id="edit">
 <p id="flow" class="hint"></p>
 <label>manifest.json<textarea id="manifest" rows="14" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
 
@@ -95,15 +103,22 @@ legend label { display: flex; gap: 6px; align-items: center; font-size: 15px; co
   </div>
 </fieldset>
 
-<p class="hint" id="others" hidden></p>
+</div>
+<aside id="out" aria-label="Preview">
 <div class="row">
   <button type="button" id="preview" class="primary">Preview</button>
-  <button type="button" id="download">Download ZIP</button>
-  <button type="button" id="install">Install on the device</button>
+  <label class="toggle"><input type="checkbox" id="live" checked> Redraw as I type</label>
 </div>
 <p id="status" role="status"></p>
 <div id="view" hidden><img id="image" alt="Preview of the widget"></div>
 <pre id="made" hidden></pre>
+<p class="hint" id="others" hidden></p>
+<div class="row">
+  <button type="button" id="download">Download ZIP</button>
+  <button type="button" id="install">Install on the device</button>
+</div>
+</aside>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -329,6 +344,7 @@ act("open", async () => {
   $("view").hidden = true;
   $("made").hidden = true;
   say("Opened. Nothing is saved on the device until you install it.");
+  soon();
 });
 
 const sorted = object => Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
@@ -358,7 +374,7 @@ function fit() {
   if (!drawn) return;
   const [w, h] = drawn;
   // Small boxes are shown double size; wide ones shrink to the page.
-  const room = document.body.clientWidth - 32;
+  const room = $("out").clientWidth - 2;
   const zoom = Math.min(w <= 400 ? 2 : 1, room / w);
   $("view").style.width = `${w * zoom}px`;
   $("view").style.height = `${h * zoom}px`;
@@ -366,24 +382,7 @@ function fit() {
 }
 window.addEventListener("resize", fit);
 
-act("preview", async () => {
-  $("view").hidden = true;
-  $("made").hidden = true;
-  const out = await (await post("/code/preview", request(true))).json();
-  if (out.image) {
-    $("image").src = out.image;
-    $("view").hidden = false;
-    drawn = out.box;
-    fit();
-  }
-  if (out.source) {
-    let data = out.source.data;
-    try { data = pretty(JSON.parse(data)); } catch {}
-    $("made").textContent = `Requests: ${out.source.requests.join("\n  ") || "none"}\nData set after the run:\n${data}`;
-    $("made").hidden = false;
-  }
-  say(`${out.status}\n${out.id} ${out.version}. Installing it allows: ${out.permissions.join("; ")}.`, !out.ok);
-});
+act("preview", () => redraw());
 
 act("download", async () => {
   const body = request(false);
@@ -418,6 +417,37 @@ for (const box of document.querySelectorAll("textarea")) {
 }
 for (const half of HALVES) $(`has-${half}`).addEventListener("change", () => toggle(half));
 
+// Redraws a moment after typing stops; one request at a time, then once more if there was
+// typing meanwhile. The device is small.
+let liveTimer, drawing = false, again = false;
+async function redraw() {
+  if (drawing) { again = true; return; }
+  drawing = true;
+  try {
+    const out = await (await post("/code/preview", request(true))).json();
+    $("view").hidden = !out.image;
+    if (out.image) { $("image").src = out.image; drawn = out.box; fit(); }
+    $("made").hidden = !out.source;
+    if (out.source) {
+      let data = out.source.data;
+      try { data = pretty(JSON.parse(data)); } catch {}
+      $("made").textContent = `Requests: ${out.source.requests.join("\n  ") || "none"}\nData set after the run:\n${data}`;
+    }
+    say(`${out.status}\n${out.id} ${out.version}. Installing it allows: ${out.permissions.join("; ")}.`, !out.ok);
+  } catch (e) {
+    say(e.message, true);
+  }
+  drawing = false;
+  if (again) { again = false; redraw(); }
+}
+function soon() {
+  if (!$("live").checked) return;
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(redraw, 700);
+}
+for (const box of document.querySelectorAll("textarea, #cols, #rows")) box.addEventListener("input", soon);
+for (const half of HALVES) $(`has-${half}`).addEventListener("change", soon);
+
 let kept = null;
 try { kept = JSON.parse(localStorage.getItem(DRAFT)); } catch {}
 if (kept && kept.files && kept.files["manifest.json"] !== undefined) {
@@ -426,12 +456,12 @@ if (kept && kept.files && kept.files["manifest.json"] !== undefined) {
   $("samples-source").value = kept.answers || "{}";
   load(kept.files);
 } else load(fresh("widget"));
+soon();
 // "?open=widget:NAME" (from the scene editor) picks that to start from and opens it.
 const asked = new URLSearchParams(location.search).get("open");
 if (asked && /^(widget|source|package):/.test(asked)) {
   $("from").add(new Option(asked.replace(":", ": "), asked, true, true));
   history.replaceState(null, "", location.pathname + location.hash);
-  // Opening may need the code first: then the button does it.
   setTimeout(() => $("open").click(), 0);
 }
 if (location.hash) {

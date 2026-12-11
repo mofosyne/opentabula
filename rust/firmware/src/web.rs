@@ -325,18 +325,22 @@ fn devices(shared: &Shared) -> Value {
     Value::from(list)
 }
 
-/// The package editor's requests: always for someone with the code or password, calendar
-/// set or not, since they run Lua sent over the network.
+/// The package editor's requests. Opening, previewing and building need no code: they keep
+/// nothing, a preview never reaches the network, and the calendar it sees is made up. The
+/// Lua runs with the same time and memory limits as a scene's. Installing needs the code or
+/// password, and then the top button.
 fn authoring_request(
     shared: &Mutex<Shared>,
     route: &Route,
     mut request: Request<&mut EspHttpConnection>,
     code: &str,
 ) -> Result<(), Error> {
-    // The code first: nothing is read or run for someone who may not.
-    let checked = check_code(&mut shared.lock().unwrap().access, code);
-    if let Err(refusal) = checked {
-        return refuse(request, refusal);
+    // For an install, the code first: nothing is read for someone who may not.
+    if route.endpoint == Endpoint::CodeInstall {
+        let checked = check_code(&mut shared.lock().unwrap().access, code);
+        if let Err(refusal) = checked {
+            return refuse(request, refusal);
+        }
     }
     let Some(body) = read_up_to(&mut request, authoring::MAX_BODY)? else {
         return refuse(request, Reply { status: 413, message: "Request too large." });
