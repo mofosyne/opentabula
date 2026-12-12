@@ -1,0 +1,10 @@
+{
+  "min_size": [1, 1],
+  "inputs": [
+    { "name": "cal", "label": "Calendar", "accepts": "calendar/1" }
+  ],
+  "settings": [
+    { "key": "span", "label": "Shows", "type": "choice", "options": ["month", "2 weeks", "6 months", "year"], "default": "month" },
+    { "key": "week_starts", "label": "Week starts on", "type": "choice", "options": ["Monday", "Sunday"], "default": "Monday" }
+  ]
+}

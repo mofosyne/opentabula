@@ -99,6 +99,9 @@
       <label>Calendar address <input name="url" type="password" autocomplete="off" maxlength="1000"></label>
       <button>Save calendar</button>
       <button type="button" id="calendar-remove">Remove the calendar</button>
+      <label id="calendar-keep-row" hidden><input type="checkbox" id="calendar-keep"> Keep the events in flash, so the
+        calendar still shows after a restart or a power cut without the network. Anyone holding the device and a USB
+        cable could then read them. Off by default; turning it off erases them.</label>
       <p class="result" role="status"></p>
     </fieldset>
   </form>
@@ -365,6 +368,21 @@
       result.textContent = "No answer from the device. Try again.";
     }
   });
+  document.getElementById("calendar-keep").addEventListener("change", async event => {
+    const box = event.target;
+    const result = document.getElementById("calendar-form").querySelector(".result");
+    try {
+      const reply = await fetch("/settings/calendar", {
+        method: "POST", headers: { "X-Code": code() }, body: new URLSearchParams({ keep: box.checked ? "1" : "0" }),
+        signal: AbortSignal.timeout(15000),
+      });
+      result.textContent = await reply.text();
+      if (!reply.ok) box.checked = !box.checked;
+    } catch (error) {
+      result.textContent = "No answer from the device. Try again.";
+      box.checked = !box.checked;
+    }
+  });
   const secretResult = document.getElementById("secret-result");
   async function sendSecret(fields) {
     secretResult.textContent = "Sending...";
@@ -538,6 +556,8 @@
       document.getElementById("name-form").hidden = !("name_state" in status);
       // Only firmware with the calendar form reports calendar_set.
       document.getElementById("calendar-form").hidden = !("calendar_set" in status);
+      document.getElementById("calendar-keep-row").hidden = !("calendar_keep" in status);
+      if ("calendar_keep" in status) document.getElementById("calendar-keep").checked = status.calendar_keep;
       showSchedule(status.schedule ?? "");
       document.querySelector("[name=place]").placeholder = status.place;
       document.getElementById("status").replaceChildren(...ROWS.map(([label, value]) => {

@@ -31,6 +31,8 @@ int ot_draw_text(void *ctx, int x, int y, const char *s, size_t len, const char 
 int ot_text_width(void *ctx, const char *s, size_t len, const char *font);
 /* The slot's value in the encoding read by push_value; 0 if found. */
 int ot_slot(void *ctx, const char *name, const unsigned char **data, size_t *len);
+/* The script read the time of day (hours or minutes), not just the date. */
+void ot_read_clock(void *ctx);
 /* A library's Lua source for require(name); 0 if found. Valid until the next call. */
 int ot_library(void *ctx, const char *name, const char **source, size_t *len);
 /* For the time and text modules; each returns 0 on success and never raises. */
@@ -402,6 +404,13 @@ static int push_time(lua_State *L, time_t t, const char *format) {
 
 static int ctx_time(lua_State *L) {
     const char *format = luaL_optstring(L, 1, "%H:%M");
+    for (const char *p = format; *p; p++) {
+        if (*p == '%' && p[1] && strchr("HIMpS", p[1])) {
+            ot_read_clock(ctx_of(L));
+            break;
+        }
+        if (*p == '%' && p[1]) p++;
+    }
     time_t t = (time_t)run_of(L)->context->local_time;
     if (t == 0) {
         lua_pushnil(L);

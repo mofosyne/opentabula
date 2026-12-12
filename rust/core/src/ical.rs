@@ -1,5 +1,7 @@
 //! Reads an iCalendar (RFC 5545) file piece by piece, so its size does not
-//! matter, and keeps the events of the coming days for the "cal" slot.
+//! matter, and keeps the events of the coming days for the "cal" slot, with which
+//! days are busy for a year ahead and short titles for the weeks around today (for
+//! month and year views).
 //!
 //! Repeats: DAILY, WEEKLY, MONTHLY and YEARLY with INTERVAL, COUNT, UNTIL, BYDAY,
 //! BYMONTHDAY, BYMONTH, WKST and a single BYSETPOS, plus EXDATE and occurrences
@@ -32,6 +34,16 @@ const MAX_DEPTH: usize = 8;
 const MAX_TITLE: usize = 120;
 const MAX_ID: usize = 200;
 const MAX_FOUND: usize = 400;
+/// Days before today kept for the views: the first of this month's grid is at most this far back.
+pub const BACK: i64 = 37;
+/// Days after today whose events are counted (`busy`).
+pub const BUSY_DAYS: i64 = 366;
+/// Days after today with titles (`days`): enough for this month's grid and two weeks on.
+pub const TITLE_DAYS: i64 = 42;
+/// Titles kept per day and in all, and their length in bytes.
+const TITLES_PER_DAY: usize = 3;
+const MAX_TITLES: usize = 96;
+const TITLE_BYTES: usize = 24;
 
 // ---------------------------------------------------------------- dates
 
@@ -44,6 +56,16 @@ fn day_of(seconds: i64) -> i64 {
 fn date_text(day: i64) -> String {
     let c = civil_from_days(day);
     format!("{:04}-{:02}-{:02}", c.year, c.month, c.day)
+}
+
+/// A title cut to `TITLE_BYTES`, on a character boundary.
+fn short_title(title: &[u8]) -> String {
+    let text = String::from_utf8_lossy(title);
+    let mut end = text.len().min(TITLE_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].trim_end().to_string()
 }
 
 fn time_text(seconds: i64) -> String {
@@ -479,6 +501,8 @@ pub struct CalendarReader {
     observance_started: bool,
     skipped: i64,
     incomplete: bool,
+    /// Events on each day from `today - BACK`, set in `finish`.
+    busy: Vec<u8>,
 }
 
 impl CalendarReader {
@@ -506,6 +530,7 @@ impl CalendarReader {
             observance_started: false,
             skipped: 0,
             incomplete: false,
+            busy: Vec::new(),
         }
     }
 
@@ -533,7 +558,12 @@ impl CalendarReader {
     }
 
     fn near(&self, day: i64) -> bool {
-        day >= self.today - LOOK_BACK && day <= self.today + self.window.days + SLACK
+        day >= self.today - BACK - LOOK_BACK && day <= self.today + self.horizon() + SLACK
+    }
+
+    /// Days after today that matter: the listed ones or the counted ones.
+    fn horizon(&self) -> i64 {
+        self.window.days.max(BUSY_DAYS)
     }
 
     fn zone_named(&self, name: &[u8]) -> Option<&Zone> {
@@ -794,12 +824,12 @@ impl CalendarReader {
             (None, Some(duration)) if duration > 0 => (duration / DAY + 1).min(100_000),
             _ => 0,
         };
-        if start.day > self.today + self.window.days + SLACK {
+        if start.day > self.today + self.horizon() + SLACK {
             return;
         }
         let repeats = !event.rule.is_empty() && event.replaces.is_none();
         if !repeats {
-            if start.day + span < self.today - SLACK {
+            if start.day + span < self.today - BACK - SLACK {
                 return;
             }
         } else {
@@ -810,7 +840,7 @@ impl CalendarReader {
             if span > LOOK_BACK {
                 event.unsupported = true;
             }
-            if rule.until.is_some_and(|until| until.day + span.min(LOOK_BACK) < self.today - SLACK) {
+            if rule.until.is_some_and(|until| until.day + span.min(LOOK_BACK) < self.today - BACK - SLACK) {
                 return;
             }
         }
@@ -820,7 +850,26 @@ impl CalendarReader {
         }
         if self.events.len() < MAX_KEPT {
             self.events.push(event);
-        } else {
+            return;
+        }
+        // Full: a single event nearer today takes the place of the farthest one ahead.
+        let day = start.day;
+        let farthest = self
+            .events
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.rule.is_empty() && e.start.as_ref().is_some_and(|s| s.day > day))
+            .max_by_key(|(_, e)| e.start.as_ref().map_or(0, |s| s.day))
+            .map(|(i, e)| (i, e.start.as_ref().map_or(0, |s| s.day)));
+        let dropped = match farthest {
+            Some((i, far)) if !repeats => {
+                self.events[i] = event;
+                far
+            }
+            _ => day,
+        };
+        // Only a loss in the listed days is shown as incomplete; further on, a day is just less busy.
+        if dropped <= self.today + self.window.days + SLACK {
             self.incomplete = true;
         }
     }
@@ -829,9 +878,20 @@ impl CalendarReader {
 
     fn add(&mut self, found: &mut Vec<Found>, start: i64, length: i64, all_day: bool, title: &[u8]) {
         let end = start + length;
-        let from = if all_day { self.today * DAY } else { self.now };
+        let first = self.today - BACK;
+        // Counted on each day it covers, from `first` to a year ahead.
+        let last_day = if end > start { day_of(end - 1) } else { day_of(start) };
+        let from_day = day_of(start).max(first);
+        let to_day = last_day.min(self.today + BUSY_DAYS);
+        for day in from_day..=to_day {
+            if let Some(count) = self.busy.get_mut((day - first) as usize) {
+                *count = count.saturating_add(1);
+            }
+        }
+        // Kept with its title near today: for the agenda and the month views.
         let over = if length > 0 { end } else { start + 1 };
-        if over <= from || start >= (self.today + self.window.days) * DAY {
+        let titles_end = (self.today + self.window.days.max(TITLE_DAYS)) * DAY;
+        if over <= first * DAY || start >= titles_end {
             return;
         }
         if found.len() < MAX_FOUND {
@@ -891,10 +951,11 @@ impl CalendarReader {
             until = Some(local);
         }
         let until_date = rule.until.as_ref().filter(|u| u.date).map(|u| u.day);
-        let last = self.today + self.window.days + SLACK;
+        let last = self.today + self.horizon() + SLACK;
         let span = (length / DAY + 1).min(LOOK_BACK);
+        let earliest = self.today - BACK - SLACK - span;
         // Counting has to start at the beginning; otherwise only the window matters.
-        let from = if rule.count > 0 { first.day } else { first.day.max(self.today - SLACK - span) };
+        let from = if rule.count > 0 { first.day } else { first.day.max(earliest) };
         if last - from > MAX_WALK {
             self.skipped += 1;
             return;
@@ -913,7 +974,7 @@ impl CalendarReader {
             if until_date.is_some_and(|until| day > until) {
                 break;
             }
-            if day < self.today - SLACK - span {
+            if day < earliest {
                 continue;
             }
             let occurrence = When { day, ..first.clone() };
@@ -936,6 +997,12 @@ impl CalendarReader {
     /// * `more`: events beyond `MAX_LISTED`
     /// * `skipped`: events or series that could not be read
     /// * `incomplete`: true when there were too many to keep
+    /// * `first`: "YYYY-MM-DD", `BACK` days before today: day 0 of `busy` and `days`
+    /// * `busy`: one digit a day from `first` to `BUSY_DAYS` after today, the events
+    ///   on it (9 for nine or more)
+    /// * `days`: titles from `first` to `TITLE_DAYS` after today, at most three a day:
+    ///   `d` (days from `first`), `s` (the title, cut short) and `t` ("HH:MM", if it
+    ///   starts that day at a time)
     pub fn finish(mut self) -> Option<Value> {
         self.read_line();
         if !self.began || !self.ended || self.trailing {
@@ -945,6 +1012,7 @@ impl CalendarReader {
         self.now = self.local_from_utc(self.window.now_utc);
         self.today = day_of(self.now);
 
+        self.busy = vec![0; (BACK + BUSY_DAYS + 1) as usize];
         let mut found = Vec::new();
         let events = mem::take(&mut self.events);
         for event in &events {
@@ -962,8 +1030,45 @@ impl CalendarReader {
             ))
         });
 
+        // The month views: up to three titles a day, from `today - BACK`, in time order. An
+        // event over several days has its title on each.
+        let first = today - BACK;
+        let titles_end = today + self.window.days.max(TITLE_DAYS);
+        let mut on_days: Vec<(i64, &Found)> = Vec::new();
+        for f in &found {
+            let last = if f.end > f.start { day_of(f.end - 1) } else { day_of(f.start) };
+            for day in day_of(f.start).max(first)..=last.min(titles_end - 1) {
+                on_days.push((day, f));
+            }
+        }
+        // All-day ones first, then by the time on that day (one that began earlier counts as midnight).
+        let at = |day: i64, f: &Found| if f.all_day { -1 } else { (f.start - day * DAY).max(0) };
+        on_days.sort_by(|(da, a), (db, b)| (*da, at(*da, a), &a.title).cmp(&(*db, at(*db, b), &b.title)));
+        let mut days = Vec::new();
+        let mut per_day = (i64::MIN, 0);
+        for (day, f) in on_days {
+            per_day = if per_day.0 == day { (day, per_day.1 + 1) } else { (day, 1) };
+            if per_day.1 > TITLES_PER_DAY || days.len() >= MAX_TITLES {
+                continue;
+            }
+            let mut item = Value::map();
+            item.set("d", day - first).set("s", short_title(&f.title));
+            if !f.all_day && day_of(f.start) == day {
+                item.set("t", time_text(f.start));
+            }
+            days.push(item);
+        }
+        let busy: String = self.busy.iter().map(|&n| char::from(b'0' + n.min(9))).collect();
+
+        // The agenda: from now, in the listed days.
+        let from_now = |f: &&Found| {
+            let from = if f.all_day { today * DAY } else { self.now };
+            let over = if f.end > f.start { f.end } else { f.start + 1 };
+            over > from && f.start < (today + self.window.days) * DAY
+        };
+        let coming: Vec<&Found> = found.iter().filter(from_now).collect();
         let mut list = Vec::new();
-        for f in found.iter().take(MAX_LISTED) {
+        for f in coming.iter().take(MAX_LISTED) {
             let date = shown_on(f);
             let last = if f.end > f.start { day_of(f.end - 1) } else { day_of(f.start) };
             let mut item = Value::map();
@@ -983,11 +1088,14 @@ impl CalendarReader {
             }
             list.push(item);
         }
-        let more = found.len() - list.len();
+        let more = coming.len() - list.len();
         let mut slot = Value::map();
         slot.set("today", date_text(today))
             .set("tomorrow", date_text(today + 1))
             .set("events", list)
+            .set("first", date_text(first))
+            .set("busy", busy)
+            .set("days", days)
             .set("more", more as i64)
             .set("skipped", self.skipped)
             .set("incomplete", self.incomplete);

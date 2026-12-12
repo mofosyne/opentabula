@@ -1,8 +1,8 @@
 //! Saved settings, in namespace "ot" with the C++ firmware's keys and formats,
 //! so both firmwares share them. Nothing is ever erased.
 
-use opentabula_script::scene::SCENE_SLOTS;
 use core::ffi::CStr;
+use opentabula_script::scene::SCENE_SLOTS;
 use std::ffi::CString;
 
 use esp_idf_svc::sys;
@@ -45,6 +45,8 @@ pub struct Config {
     pub room: bool,
     /// Minutes between calendar fetches, as `opentabula_core::fetchplan` reads them.
     pub calendar_every: String,
+    /// Keep the calendar's events in flash (off by default: flash can be read by anyone with the board).
+    pub calendar_keep: bool,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -114,6 +116,7 @@ pub fn load() -> Config {
         sensors: get(c"sn").unwrap_or_default(),
         room: get(c"rm").as_deref() == Some("1"),
         calendar_every: get(c"ce").unwrap_or_default(),
+        calendar_keep: get(c"ck").as_deref() == Some("1"),
     }
 }
 
@@ -126,7 +129,7 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     };
     let number = |key: &CStr, value: f64| -> Result<(), sys::EspError> {
         let bytes = value.to_le_bytes();
-        sys::esp!(unsafe { sys::nvs_set_blob(handle.0, key.as_ptr(), bytes.as_ptr() as *const _, bytes.len()) })
+        sys::esp!(unsafe { sys::nvs_set_blob(handle.0, key.as_ptr(), bytes.as_ptr() as *const _, bytes.len(),) })
     };
     text(c"ssid", &config.ssid)?;
     text(c"pass", &config.password)?;
@@ -150,5 +153,6 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"sn", &config.sensors)?;
     text(c"rm", if config.room { "1" } else { "" })?;
     text(c"ce", &config.calendar_every)?;
+    text(c"ck", if config.calendar_keep { "1" } else { "" })?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

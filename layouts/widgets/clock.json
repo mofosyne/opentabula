@@ -1,6 +1,7 @@
 {
   "min_size": [1, 1],
   "settings": [
+    { "key": "time", "label": "Show the time", "type": "bool", "default": false },
     { "key": "big_date", "label": "Large day number when roomy", "type": "bool", "default": true }
   ]
 }

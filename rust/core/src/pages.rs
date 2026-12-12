@@ -124,6 +124,18 @@ pub fn mark_low_battery(canvas: &mut Canvas) {
     canvas.fill_rect(779, 4, 3, 4, Black);
 }
 
+/// Height of the status line, at the bottom of the screen.
+pub const STATUS_LINE: i32 = 26;
+
+/// The firmware's status line: one line of text across the bottom of any scene, drawn over it,
+/// only when there is something to say (a low battery, a clock slowed to save it).
+pub fn draw_status_line(canvas: &mut Canvas, text: &str) {
+    let top = HEIGHT - STATUS_LINE;
+    canvas.fill_rect(0, top, WIDTH, STATUS_LINE, White);
+    canvas.fill_rect(0, top, WIDTH, 1, Black);
+    canvas.text(font::sans18(), WIDTH / 2, top + 3, text, Black, Align::Center, WIDTH - 2 * MARGIN);
+}
+
 /// The screen of a device that has stopped for want of charge.
 pub fn draw_battery_empty(canvas: &mut Canvas, volts: Option<f32>) {
     canvas.clear(White);

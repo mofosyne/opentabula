@@ -265,6 +265,13 @@ pub struct Carried {
     pub last_update: String,
     /// Seconds since the panel was last refreshed.
     pub refreshed_age: Option<i64>,
+    /// Seconds since its last full refresh, and partial refreshes since then.
+    pub full_age: Option<i64>,
+    pub partials: u32,
+    /// The local time and battery (millivolts) the picture on the panel was drawn with, so it
+    /// can be drawn again as the old picture of a partial refresh.
+    pub drawn_time: i64,
+    pub drawn_millivolts: Option<i64>,
     pub charge: ChargeWatch,
     /// A console test: the battery voltage to pretend, in millivolts.
     pub test_millivolts: Option<i64>,
@@ -314,6 +321,11 @@ impl Carried {
             .set("calendar_failures", i64::from(self.calendar_failures))
             .set("uses_calendar", self.uses.calendar)
             .set("uses_sensors", self.uses.sensors)
+            .set("uses_clock", self.uses.clock)
+            .set("full_age", self.full_age)
+            .set("partials", i64::from(self.partials))
+            .set("drawn_time", self.drawn_time)
+            .set("drawn_millivolts", self.drawn_millivolts)
             .set("reading_age", self.reading_age)
             .set("readings", hex(&sensorlog::encode(&self.readings)))
             .set("other_due", self.other_due)
@@ -379,6 +391,7 @@ impl Carried {
             uses: Uses {
                 calendar: !matches!(v.get("uses_calendar"), Some(Value::Bool(false))),
                 sensors: !matches!(v.get("uses_sensors"), Some(Value::Bool(false))),
+                clock: matches!(v.get("uses_clock"), Some(Value::Bool(true))),
             },
             reading_age: int(v, "reading_age"),
             readings: sensorlog::decode(&unhex(&text("readings"))),
@@ -388,6 +401,10 @@ impl Carried {
             zone: text("zone"),
             last_update: text("last_update"),
             refreshed_age: int(v, "refreshed_age"),
+            full_age: int(v, "full_age"),
+            partials: count(v, "partials"),
+            drawn_time: int(v, "drawn_time").unwrap_or(0),
+            drawn_millivolts: int(v, "drawn_millivolts"),
             charge: ChargeWatch {
                 charge: [Charge::Low, Charge::Empty]
                     .into_iter()
@@ -560,7 +577,7 @@ mod tests {
             drawn_stale: true,
             calendar_in: 40_000,
             calendar_failures: 1,
-            uses: Uses { calendar: true, sensors: true },
+            uses: Uses { calendar: true, sensors: true, clock: true },
             reading_age: Some(12),
             readings: vec![Reading {
                 at: 5,
@@ -577,6 +594,10 @@ mod tests {
             zone: "Australia/Melbourne".into(),
             last_update: "ok".into(),
             refreshed_age: Some(4000),
+            full_age: Some(1200),
+            partials: 4,
+            drawn_time: 1_799_990_000,
+            drawn_millivolts: Some(3950),
             charge: ChargeWatch { charge: Charge::Empty, empty_readings: 3, counted_at: 77 },
             test_millivolts: Some(3300),
             calendar: Some(calendar),

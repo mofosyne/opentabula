@@ -166,6 +166,8 @@ pub struct Form {
     pub relink: String,
     /// The scene schedule's rules; empty removes them.
     pub schedule: String,
+    /// Keep the calendar in flash: "1" or "0".
+    pub keep: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -188,6 +190,8 @@ pub enum Change {
     },
     /// The https address, or `None` to remove it.
     Calendar(Option<String>),
+    /// Keep the calendar in flash, so it outlasts a reset or power cut, or stop and forget it.
+    CalendarKeep(bool),
     /// A source's secret setting (its `secret_site` address): set, or removed with `None`. The
     /// address is checked against the manifest when it is applied.
     Secret {
@@ -428,6 +432,14 @@ pub fn accept_change(
         Endpoint::Calendar => {
             if !form.remove.is_empty() {
                 return Ok((Change::Calendar(None), reply(202, "Calendar removed.")));
+            }
+            match form.keep.as_str() {
+                "1" => return Ok((Change::CalendarKeep(true), reply(202, "The calendar is now kept in flash."))),
+                "0" => {
+                    return Ok((Change::CalendarKeep(false), reply(202, "The calendar is no longer kept in flash.")))
+                }
+                "" => {}
+                _ => return Err(reply(400, "keep is 1 or 0.")),
             }
             if !own_link {
                 return Err(reply(

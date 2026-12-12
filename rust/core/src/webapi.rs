@@ -189,7 +189,7 @@ pub const ROUTES: [Route; 37] = [
         post: true,
         path: "/settings/calendar",
         content_type: "text/plain; charset=utf-8",
-        doc: "Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere. The address is never returned.",
+        doc: "Field `url` (an iCalendar `https://` or `webcal://` address), accepted only over the device's own access point; or `remove=1`, accepted from anywhere; or `keep=1` (or `0`), accepted from anywhere: keep the calendar's events in flash so they outlast a reset or power cut (off by default; anyone with the board and a USB cable could read them), or stop and erase them. Read back as `calendar_keep` in `status.json`. The address is never returned.",
     },
     Route {
         endpoint: Endpoint::Secret,
@@ -224,7 +224,7 @@ pub const ROUTES: [Route; 37] = [
         post: true,
         path: "/preview",
         content_type: "application/json",
-        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status}`. With `\"sample\": true` in it (the editor's ready-made screens), a source that has fetched nothing draws made-up data of its kind, and the calendar is a made-up one. Needs the code only while a calendar is set. Changes nothing.",
+        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status, clock}`; `clock` is true when it shows the time of day, so the device redraws it every 3 minutes (best plugged in). With `\"sample\": true` in it (the editor's ready-made screens), a source that has fetched nothing draws made-up data of its kind, and the calendar is a made-up one. Needs the code only while a calendar is set. Changes nothing.",
     },
     Route {
         endpoint: Endpoint::Scene,

@@ -9,6 +9,7 @@
  {"widget": "today", "sizes": [[1, 1], [2, 1], [2, 2]], "needs": ["a weather location"]},
  {"widget": "status", "sizes": [[2, 1], [4, 1]], "needs": ["a weather location"]},
  {"widget": "agenda", "sizes": [[1, 2], [2, 2], [2, 4]], "needs": ["a calendar address"]},
+ {"widget": "month", "sizes": [[1, 2], [2, 2], [4, 4]], "needs": ["a calendar address, for busy days and titles"]},
  {"widget": "headlines", "sizes": [[2, 2], [2, 4]], "needs": ["a feed address"], "input": "news", "source": {"id": "news", "script": "../sources/feed.lua", "settings": {"url": "https://news.example.com/feed.xml"}}},
  {"widget": "latest", "sizes": [[2, 1], [2, 2]], "needs": ["a feed address"], "input": "news", "source": {"id": "news", "script": "../sources/feed.lua", "settings": {"url": "https://news.example.com/feed.xml"}}},
  {"widget": "readings", "sizes": [[2, 1], [2, 2]], "needs": ["a Home Assistant address and token"], "input": "readings", "source": {"id": "home", "script": "../sources/homeassistant.lua", "settings": {"url": "https://ha.example.com", "entity1": "sensor.living_room_temperature", "entity2": "binary_sensor.front_door", "entity3": "sensor.house_power"}}},

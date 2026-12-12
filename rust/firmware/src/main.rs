@@ -38,27 +38,31 @@ use esp_idf_svc::http::server::EspHttpServer;
 use log::info;
 
 use opentabula_core::canvas::{Align, Black, Canvas, White, FRAME_BYTES};
+use opentabula_core::clock;
+use opentabula_core::encoding::unbase64;
 use opentabula_core::fetchplan::{self, Uses};
 use opentabula_core::firmware::{self, Trial};
 use opentabula_core::font::find_font;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
+use opentabula_core::json::{from_json, to_json};
 use opentabula_core::pages::{
-    draw_access_point, draw_battery_empty, draw_settings, mark_low_battery, AccessPointInfo, SettingsInfo,
+    draw_access_point, draw_battery_empty, draw_settings, draw_status_line, mark_low_battery, AccessPointInfo,
+    SettingsInfo,
 };
 use opentabula_core::power::{self, Charge, ChargeWatch, Quiet};
-use opentabula_core::redraw;
 use opentabula_core::press::{Press, PressEvent};
+use opentabula_core::redraw;
 use opentabula_core::room::Climate;
+use opentabula_core::scenesched::Schedule;
+use opentabula_core::schedule::{self, Job, Plan};
 use opentabula_core::sensorlog::{self, Reading, Why};
 use opentabula_core::servermode;
+use opentabula_core::settings::{
+    normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange,
+};
 use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy};
-use opentabula_core::settings::{normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange};
-use opentabula_core::encoding::unbase64;
-use opentabula_core::json::{from_json, to_json};
-use opentabula_core::scenesched::Schedule;
 use opentabula_core::slots::Value;
 use opentabula_core::text::wrap;
-use opentabula_core::schedule::{self, Job, Plan};
 use opentabula_script::fetch::{FetchEnv, MAX_BODY};
 use opentabula_script::library::{Library, LOCAL_URL};
 use opentabula_script::manifest::Manifest;
@@ -82,6 +86,9 @@ const REFRESH_AT_MOST: Duration = Duration::from_secs(60);
 const AP_IDLE_MINUTES: u32 = 10;
 /// 50 bits.
 const AP_PASSWORD_LENGTH: usize = 10;
+/// The calendar's key in flash, when the owner keeps it there: not a valid source id, so no
+/// source can be handed it as its data set.
+const KEPT_CALENDAR: &str = "!cal";
 const CLOCK_SET_AFTER: i64 = 1_700_000_000;
 /// A firmware image is a few megabytes: a slow line gets longer than other fetches.
 const FIRMWARE_DOWNLOAD_AT_MOST: Duration = Duration::from_secs(5 * 60);
@@ -136,6 +143,10 @@ pub struct Shared {
     pub access_point: bool,
     pub ap_used_at: Instant,
     pub calendar_set: bool,
+    /// The calendar's events are kept in flash too.
+    pub calendar_keep: bool,
+    /// The panel's last refresh: "full" or "partial", and how long BUSY was held.
+    pub last_refresh: String,
     pub last_calendar: String,
     /// Outcome of the last change of network from the web.
     pub wifi_change: Option<String>,
@@ -235,12 +246,16 @@ impl Shared {
 
     /// The slots as the layout sees them, with their out-of-date flags.
     pub fn slots_for_drawing(&self) -> Value {
+        self.slots_for_drawing_at(self.context().local_time)
+    }
+
+    /// The slots as they read at local time `local` (0 if the clock is not set).
+    pub fn slots_for_drawing_at(&self, local: i64) -> Value {
         let mut slots = self.slots.clone();
         if let Some(calendar) = slots.get_mut("cal") {
             calendar.set("stale", self.calendar_stale);
         }
         // Ended events leave, and days move on, without fetching again.
-        let local = self.context().local_time;
         if let (Some(calendar), true) = (slots.get_mut("cal"), local != 0) {
             *calendar = redraw::calendar_at(calendar, local);
         }
@@ -319,6 +334,8 @@ impl Shared {
             .set("script", script)
             .set("calendar", self.last_calendar.as_str())
             .set("calendar_set", self.calendar_set)
+            .set("calendar_keep", self.calendar_keep)
+            .set("last_refresh", self.last_refresh.as_str())
             .set("sources", self.source_status.clone())
             .set("package", self.package_note.as_str())
             .set("server_mode", self.server_mode)
@@ -364,7 +381,14 @@ fn wall_clock() -> i64 {
     }
 }
 
-fn reading(why: Why, volts: Option<f32>, chip: Option<i16>, room: Option<Climate>, awake_ms: i64, wifi_off: Option<u16>) -> Reading {
+fn reading(
+    why: Why,
+    volts: Option<f32>,
+    chip: Option<i16>,
+    room: Option<Climate>,
+    awake_ms: i64,
+    wifi_off: Option<u16>,
+) -> Reading {
     Reading {
         at: wall_clock() as u32,
         millivolts: volts.map_or(0, |v| (v * 1000.0).round() as u16),
@@ -394,8 +418,16 @@ fn flush_readings(readings: &mut Vec<Reading>) {
 /// A timer wake that is only for a sensor reading does that and nothing else: no Wi-Fi,
 /// layout or panel. Returns if this wake is for more, or something about the power has
 /// changed that the screen or the owner should know of.
-fn sensor_wake(carried: &Carried, config: &store::Config, battery: &mut Option<battery::Battery>, sensors: &mut sensors::Sensors, buttons: u64) {
-    let Some(every) = sensorlog::every(&config.sensors) else { return };
+fn sensor_wake(
+    carried: &Carried,
+    config: &store::Config,
+    battery: &mut Option<battery::Battery>,
+    sensors: &mut sensors::Sensors,
+    buttons: u64,
+) {
+    let Some(every) = sensorlog::every(&config.sensors) else {
+        return;
+    };
     let slept = carried.slept(sleep::clock());
     // A screen that shows readings is drawn again with each new one.
     if carried.uses.sensors || !rules::reading_only(slept, carried.other_due) {
@@ -424,7 +456,9 @@ fn sensor_wake(carried: &Carried, config: &store::Config, battery: &mut Option<b
     next.counts.sensor_wakes += 1;
     next.counts.last_awake_ms = sleep::awake_ms();
     let left = carried.other_due - carried.slept(sleep::clock());
-    let Some(seconds) = rules::sleep_for(&[left, every]) else { return };
+    let Some(seconds) = rules::sleep_for(&[left, every]) else {
+        return;
+    };
     println!("sensors: read, asleep again for {seconds} s");
     if let Err(e) = sleep::enter(&next, seconds, buttons) {
         println!("sleep: cannot sleep: {e}");
@@ -440,7 +474,9 @@ fn scene_texts(config: &store::Config) -> Vec<String> {
 }
 
 fn sources_of(text: &str) -> Vec<SourceSpec> {
-    let Some(value) = from_json(text) else { return Vec::new() };
+    let Some(value) = from_json(text) else {
+        return Vec::new();
+    };
     let value = scene::use_forecast_source(&value, &builtin::manifest).unwrap_or(value);
     scene::parse_sources(&value).unwrap_or_default()
 }
@@ -455,7 +491,13 @@ fn without(map: &Value, key: &str) -> Value {
 
 /// Draws the layout script's picture of `slots`; on an error, a screen saying
 /// so. Returns the summary for the status page.
-pub fn render_main(frame: &mut [u8], slots: &Value, data: &Value, context: Context, placed: &[Placed]) -> (String, Uses) {
+pub fn render_main(
+    frame: &mut [u8],
+    slots: &Value,
+    data: &Value,
+    context: Context,
+    placed: &[Placed],
+) -> (String, Uses) {
     if !placed.is_empty() {
         // A widget that fails shows its error in its own box; the rest draw.
         let outcome = draw_scene(placed, frame, slots, data, context);
@@ -491,7 +533,17 @@ pub fn draw_scene(
     context: Context,
 ) -> opentabula_script::Outcome {
     let library = |script: &str, name: &str| builtin::library(script, name);
-    scene::draw(placed, frame, slots, data, context, Limits::default(), &builtin::widget, &builtin::manifest, Some(&library))
+    scene::draw(
+        placed,
+        frame,
+        slots,
+        data,
+        context,
+        Limits::default(),
+        &builtin::widget,
+        &builtin::manifest,
+        Some(&library),
+    )
 }
 
 /// Checks a scene: inside the grid, no overlap, built-in widgets and sources
@@ -586,6 +638,16 @@ fn civil(days: i64) -> (i64, u32, u32, u32) {
 }
 
 /// "09:30" and "Sat 28 Nov" for a local time.
+/// The context with the battery at `millivolts` (None: not known), so that a picture drawn
+/// with it can be drawn again exactly.
+fn with_battery(mut context: Context, millivolts: Option<i64>) -> Context {
+    (context.battery_volts, context.battery_percent) = match millivolts {
+        Some(mv) => (mv as f32 / 1000.0, battery::percent(mv as f32 / 1000.0)),
+        None => (0.0, -1),
+    };
+    context
+}
+
 fn updated_strings(local: i64) -> (String, String) {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -661,6 +723,11 @@ struct Device {
     web_copy: bool,
     /// When the panel was last refreshed, and how long ago that was then.
     refreshed: Option<(Instant, Duration)>,
+    /// The same for its last full refresh, and the partial ones since.
+    full_at: Option<(Instant, Duration)>,
+    partials: u32,
+    /// The local time and battery (millivolts) the main screen was last drawn with.
+    drawn_with: Option<(i64, Option<i64>)>,
     /// When time alone next changes the screen.
     redraw_at: Option<Instant>,
     /// This start was a wake on the timer.
@@ -712,7 +779,8 @@ struct Device {
 
 impl Device {
     fn calendar_stale(&self) -> bool {
-        self.uses.calendar && self.calendar_got.is_some_and(|(at, age)| at.elapsed() + age >= self.calendar_stale_after())
+        self.uses.calendar
+            && self.calendar_got.is_some_and(|(at, age)| at.elapsed() + age >= self.calendar_stale_after())
     }
 
     fn calendar_every(&self) -> i64 {
@@ -928,8 +996,7 @@ impl Device {
     /// hash is kept, and an older key stops working.
     fn make_key(&mut self, id: &str) {
         let takes_pushes = self.shared().sources.iter().any(|spec| {
-            spec.id == id
-                && Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()).is_ok_and(|m| m.push)
+            spec.id == id && Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()).is_ok_and(|m| m.push)
         });
         if !takes_pushes {
             println!("key: no source called {id} in the scene takes pushes");
@@ -962,21 +1029,77 @@ impl Device {
     fn draw_main(&mut self) {
         let calendar_stale = self.calendar_stale();
         self.drawn_stale = calendar_stale;
+        let context = self.shared().context();
+        let millivolts = (context.battery_percent >= 0).then(|| (context.battery_volts * 1000.0).round() as i64);
         let (slots, data, context, placed) = {
             let mut s = self.shared();
             s.calendar_stale = calendar_stale;
-            (s.slots_for_drawing(), s.data.clone(), s.context(), s.scene.clone())
+            (
+                s.slots_for_drawing_at(context.local_time),
+                s.data.clone(),
+                with_battery(context, millivolts),
+                s.scene.clone(),
+            )
         };
+        self.drawn_with = Some((context.local_time, millivolts));
         let (summary, uses) = render_main(&mut self.frame, &slots, &data, context, &placed);
         self.note_uses(uses);
-        if self.charge.charge == Charge::Low {
-            mark_low_battery(&mut Canvas::new(&mut self.frame));
-        }
+        let mut frame = std::mem::take(&mut self.frame);
+        self.mark_main(&mut frame);
+        self.frame = frame;
         info!("script: {summary}");
         let mut s = self.shared();
         s.script = summary;
         s.page = "weather";
         s.secrets = Secrets::None;
+    }
+
+    /// What the firmware adds over a scene: the low-battery mark, and the status line when
+    /// there is something to say.
+    fn mark_main(&self, frame: &mut [u8]) {
+        let mut canvas = Canvas::new(frame);
+        let mut notes = Vec::new();
+        if self.charge.charge == Charge::Low {
+            mark_low_battery(&mut canvas);
+            notes.push("Battery low: please charge".to_string());
+        }
+        if self.uses.clock {
+            notes.extend(clock::slowed_note(self.clock_every()));
+        }
+        if !notes.is_empty() {
+            draw_status_line(&mut canvas, &notes.join(" · "));
+        }
+    }
+
+    /// Seconds between redraws of a screen that shows the time, by power.
+    fn clock_every(&self) -> i64 {
+        let percent = self.shared().battery.map(battery::percent);
+        clock::every(self.conditions().on_battery_terms(), percent)
+    }
+
+    /// The picture on the panel, to change from with a partial refresh: the web copy while
+    /// awake, otherwise the main screen drawn again as it was. Only if it is that picture.
+    fn previous_picture(&self, drawn_with: Option<(i64, Option<i64>)>) -> Option<Vec<u8>> {
+        let want = self.picture?;
+        {
+            let s = self.shared();
+            if rules::picture_hash(&s.shown) == want {
+                return Some(s.shown.clone());
+            }
+        }
+        let (time, millivolts) = drawn_with.filter(|(t, _)| *t != 0)?;
+        let (slots, data, context, placed) = {
+            let s = self.shared();
+            let mut context = s.context();
+            context.local_time = time;
+            (s.slots_for_drawing_at(time), s.data.clone(), with_battery(context, millivolts), s.scene.clone())
+        };
+        let mut frame = vec![0xFFu8; FRAME_BYTES];
+        render_main(&mut frame, &slots, &data, context, &placed);
+        self.mark_main(&mut frame);
+        let same = rules::picture_hash(&frame) == want;
+        info!("panel: old picture drawn again, {}", if same { "the same" } else { "not the same" });
+        same.then_some(frame)
     }
 
     fn draw_settings_page(&mut self) {
@@ -1032,6 +1155,8 @@ impl Device {
 
     /// Draws the current page and refreshes the panel if the picture changed.
     fn show(&mut self) {
+        // How the picture on the panel was drawn, before drawing the new one changes it.
+        let drawn_before = self.drawn_with;
         self.read_battery();
         if self.approval.is_some() {
             self.draw_approval_page();
@@ -1060,14 +1185,34 @@ impl Device {
             self.plan_redraw();
             return;
         }
+        let since_full = self.full_at.map(|(at, age)| (at.elapsed() + age).as_secs() as i64);
+        let partial = (!daily && clock::may_partial(since_full, self.partials))
+            .then(|| self.previous_picture(drawn_before))
+            .flatten()
+            .and_then(|old| {
+                let window = clock::changed_window(&old, &self.frame)?;
+                clock::worth_partial(window).then_some((old, window))
+            });
         self.picture = None;
         let started = Instant::now();
-        match self.panel.show(&self.frame) {
+        let result = match &partial {
+            Some((old, window)) => self.panel.show_partial(old, &self.frame, *window),
+            None => self.panel.show(&self.frame),
+        };
+        match result {
             Ok(Some(ms)) => {
                 self.panel_ok = true;
                 self.picture = Some(picture);
                 self.refreshed = Some((Instant::now(), Duration::ZERO));
-                info!("panel: refreshed, busy {ms} ms, {} ms in all", started.elapsed().as_millis())
+                if partial.is_some() {
+                    self.partials += 1;
+                } else {
+                    self.full_at = self.refreshed;
+                    self.partials = 0;
+                }
+                let kind = if partial.is_some() { "partial" } else { "full" };
+                info!("panel: {kind} refresh, busy {ms} ms, {} ms in all", started.elapsed().as_millis());
+                self.shared().last_refresh = format!("{kind}, busy {ms} ms, {} since full", self.partials);
             }
             Ok(None) => info!("panel: no completion signal"),
             Err(e) => info!("panel: {e}"),
@@ -1097,6 +1242,9 @@ impl Device {
         let mut due = Vec::new();
         if let Some(local) = self.local_now() {
             due.push(redraw::next_change(local, self.shared().slots.get("cal")));
+            if self.uses.clock {
+                due.push(clock::next_tick(local, self.clock_every()));
+            }
         }
         if let Some((at, age)) = self.refreshed {
             due.push(redraw::REFRESH_AT_LEAST - (at.elapsed() + age).as_secs() as i64);
@@ -1215,7 +1363,8 @@ impl Device {
                 return Err(error);
             }
             // The forecast source gives the time zone.
-            let utc_offset = self.shared().utc_offset.ok_or("waiting for a forecast source, which gives the time zone")?;
+            let utc_offset =
+                self.shared().utc_offset.ok_or("waiting for a forecast source, which gives the time zone")?;
             let now_utc = net::unix_time() as i64;
             let window = CalendarWindow { now_utc, utc_offset, zone: self.zone.clone(), days: 8 };
             let mut reader = CalendarReader::new(window);
@@ -1237,6 +1386,11 @@ impl Device {
         };
         info!("calendar: {text}");
         let mut s = self.shared();
+        if let Ok(calendar) = &result {
+            drop(s);
+            self.keep_calendar(calendar);
+            s = self.shared();
+        }
         match result {
             Ok(calendar) => s.slots.set("cal", calendar),
             Err(error) if !fetched_before => {
@@ -1294,7 +1448,9 @@ impl Device {
     }
 
     fn raise_access_point(&mut self) -> bool {
-        let (Some(net), Some(ap)) = (self.net.as_mut(), self.ap.as_ref()) else { return false };
+        let (Some(net), Some(ap)) = (self.net.as_mut(), self.ap.as_ref()) else {
+            return false;
+        };
         if let Err(e) = net.start_access_point(&ap.ssid, &ap.password) {
             info!("access point: cannot start: {e}");
             return false;
@@ -1366,7 +1522,9 @@ impl Device {
             .saved_sources(None)
             .unwrap_or_default()
             .into_iter()
-            .filter(|spec| Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()).is_ok_and(|m| m.location))
+            .filter(|spec| {
+                Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()).is_ok_and(|m| m.location)
+            })
             .map(|spec| spec.id)
             .collect();
         self.forget_sources(&located);
@@ -1476,8 +1634,12 @@ impl Device {
             (s.sources.clone(), s.source_secrets.clone())
         };
         for spec in &specs {
-            let Some(binding) = self.binding_of(spec) else { continue };
-            let Ok(manifest) = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()) else { continue };
+            let Some(binding) = self.binding_of(spec) else {
+                continue;
+            };
+            let Ok(manifest) = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()) else {
+                continue;
+            };
             for key in secrets::disconnected(&store, &binding) {
                 if manifest.secret_keys().contains(&key.as_str()) {
                     println!(
@@ -1494,7 +1656,9 @@ impl Device {
     /// scene's sources, as "ID KEY": for an update, the ones it still has; for a
     /// package added again, the ones entered for this same package before.
     fn secrets_for_package(&self, package: &Package, url: &str, update: bool) -> Vec<String> {
-        let Some(part) = package.source.as_ref() else { return Vec::new() };
+        let Some(part) = package.source.as_ref() else {
+            return Vec::new();
+        };
         let script = scene::package_script_name(&package.id, scene::PackagePart::Source);
         let (specs, store) = {
             let s = self.shared();
@@ -1523,8 +1687,11 @@ impl Device {
         let specs = self.shared().sources.clone();
         let mut store = self.shared().source_secrets.clone();
         for (id, from) in before {
-            let Some(to) = specs.iter().find(|s| s.id == id).and_then(|s| self.binding_of(s)) else { continue };
-            let keys: Vec<&str> = kept.iter().filter_map(|k| k.strip_prefix(&format!("{id} ")).map(|_| &k[id.len() + 1..])).collect();
+            let Some(to) = specs.iter().find(|s| s.id == id).and_then(|s| self.binding_of(s)) else {
+                continue;
+            };
+            let keys: Vec<&str> =
+                kept.iter().filter_map(|k| k.strip_prefix(&format!("{id} ")).map(|_| &k[id.len() + 1..])).collect();
             store = secrets::carry(&store, &from, &to, &keys);
         }
         self.save_secret_store(store);
@@ -1613,9 +1780,15 @@ impl Device {
     /// Switches to the scene of a rule that has come due. A rule that falls in the quiet
     /// hours waits for their end; without the time, everything waits.
     fn follow_schedule(&mut self) {
-        let Some(schedule) = Schedule::parse(&self.config.schedule).filter(|s| !s.is_empty()) else { return };
-        let Some(local) = self.local_now() else { return };
-        let Some((at, slot)) = schedule.last(local) else { return };
+        let Some(schedule) = Schedule::parse(&self.config.schedule).filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let Some(local) = self.local_now() else {
+            return;
+        };
+        let Some((at, slot)) = schedule.last(local) else {
+            return;
+        };
         if at <= self.config.schedule_done || Quiet::parse(&self.config.quiet).is_some_and(|q| q.holds(local)) {
             return;
         }
@@ -1648,7 +1821,14 @@ impl Device {
         }
     }
 
-    fn commit_scene(&mut self, text: String, sources: Vec<SourceSpec>, placed: Vec<Placed>, allow: Vec<String>, slot: usize) {
+    fn commit_scene(
+        &mut self,
+        text: String,
+        sources: Vec<SourceSpec>,
+        placed: Vec<Placed>,
+        allow: Vec<String>,
+        slot: usize,
+    ) {
         // What was kept for a source that is gone, new, or now another script or
         // another server's: its data and its secrets go.
         let after = match self.saved_sources(Some((slot, &sources))) {
@@ -1671,7 +1851,11 @@ impl Device {
         self.save();
         println!(
             "scene: {}",
-            if placed.is_empty() { "full-screen layout".into() } else { format!("{} widgets, {} sources", placed.len(), sources.len()) }
+            if placed.is_empty() {
+                "full-screen layout".into()
+            } else {
+                format!("{} widgets, {} sources", placed.len(), sources.len())
+            }
         );
         {
             let mut s = self.shared();
@@ -1687,12 +1871,16 @@ impl Device {
     }
 
     fn approve(&mut self) {
-        let Some(approval) = self.approval.take() else { return };
+        let Some(approval) = self.approval.take() else {
+            return;
+        };
         match approval.question {
             Question::Hosts { scene, hosts, slot } => {
                 // An empty text is the default scene.
-                let json = if scene.is_empty() { builtin::scene("weather").unwrap_or("").to_string() } else { scene.clone() };
-                let Ok((sources, placed)) = from_json(&json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v))
+                let json =
+                    if scene.is_empty() { builtin::scene("weather").unwrap_or("").to_string() } else { scene.clone() };
+                let Ok((sources, placed)) =
+                    from_json(&json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v))
                 else {
                     return;
                 };
@@ -1724,10 +1912,14 @@ impl Device {
 
     /// Drops the question without allowing it; `why` is for the status.
     fn cancel_approval(&mut self, why: &str) {
-        let Some(approval) = self.approval.take() else { return };
+        let Some(approval) = self.approval.take() else {
+            return;
+        };
         match approval.question {
             Question::Hosts { .. } => println!("scene: not allowed ({why}), unchanged"),
-            Question::Relink { source, key, .. } => println!("secret: {source} {key} not reconnected ({why})"),
+            Question::Relink { source, key, .. } => {
+                println!("secret: {source} {key} not reconnected ({why})")
+            }
             Question::Firmware(_) => {
                 println!("update: not installed ({why})");
                 let mut s = self.shared();
@@ -1874,7 +2066,9 @@ impl Device {
     }
 
     fn draw_approval_page(&mut self) {
-        let Some(approval) = &self.approval else { return };
+        let Some(approval) = &self.approval else {
+            return;
+        };
         let mut canvas = Canvas::new(&mut self.frame);
         canvas.clear(White);
         let font = |name: &str| find_font(name).unwrap();
@@ -1901,11 +2095,27 @@ impl Device {
                     shown += 1;
                 }
                 if hosts.len() > shown {
-                    canvas.text(font("sans18"), 32, y - 12, &format!("and {} more", hosts.len() - shown), Black, Align::Left, 736);
+                    canvas.text(
+                        font("sans18"),
+                        32,
+                        y - 12,
+                        &format!("and {} more", hosts.len() - shown),
+                        Black,
+                        Align::Left,
+                        736,
+                    );
                 }
                 if plain {
                     canvas.text(font("bold24"), 32, 336, "http:// is not encrypted.", Black, Align::Left, 736);
-                    canvas.text(font("sans18"), 32, 366, "Others on your network can read what is sent, tokens too.", Black, Align::Left, 736);
+                    canvas.text(
+                        font("sans18"),
+                        32,
+                        366,
+                        "Others on your network can read what is sent, tokens too.",
+                        Black,
+                        Align::Left,
+                        736,
+                    );
                 }
             }
             Question::Relink { source, key, from, to } => {
@@ -1967,13 +2177,29 @@ impl Device {
                 let title = if *update { "Update this package?" } else { "Add this package?" };
                 canvas.text(font("bold32"), 32, 24, title, Black, Align::Left, 736);
                 canvas.fill_rect(32, 70, 736, 2, Black);
-                canvas.text(font("bold24"), 32, 82, &format!("{} {}", package.name, package.version), Black, Align::Left, 736);
+                canvas.text(
+                    font("bold24"),
+                    32,
+                    82,
+                    &format!("{} {}", package.name, package.version),
+                    Black,
+                    Align::Left,
+                    736,
+                );
                 let written = *host == net::host_of(LOCAL_URL);
                 let from = if written { "written in this device's editor".to_string() } else { format!("from {host}") };
                 canvas.text(font("sans18"), 32, 116, &from, Black, Align::Left, 736);
                 // The start of the hash: compare it with where you got the package.
                 let digest = package.hash.strip_prefix("sha256:").unwrap_or(&package.hash);
-                canvas.text(font("sans18"), 32, 140, &format!("sha256 {}...", &digest[..digest.len().min(16)]), Black, Align::Left, 736);
+                canvas.text(
+                    font("sans18"),
+                    32,
+                    140,
+                    &format!("sha256 {}...", &digest[..digest.len().min(16)]),
+                    Black,
+                    Align::Left,
+                    736,
+                );
                 canvas.text(font("bold24"), 32, 174, "Approving it allows:", Black, Align::Left, 736);
                 let mut y = 208;
                 for line in allows {
@@ -1983,7 +2209,15 @@ impl Device {
             }
         }
         canvas.fill_rect(32, 400, 736, 1, Black);
-        canvas.text(font("sans18"), 32, 416, "Hold the top button to allow it. Any other button says no.", Black, Align::Left, 736);
+        canvas.text(
+            font("sans18"),
+            32,
+            416,
+            "Hold the top button to allow it. Any other button says no.",
+            Black,
+            Align::Left,
+            736,
+        );
         let mut s = self.shared();
         s.page = "settings";
         s.secrets = Secrets::None;
@@ -2013,7 +2247,10 @@ impl Device {
             }
             let mut item = Value::map();
             item.set("id", record.id.as_str())
-                .set("kind", if record.kind == opentabula_script::package::PackageKind::Library { "library" } else { "widget" })
+                .set(
+                    "kind",
+                    if record.kind == opentabula_script::package::PackageKind::Library { "library" } else { "widget" },
+                )
                 .set("version", record.version.as_str())
                 .set("host", net::host_of(&record.url))
                 .set("hash", record.hash.as_str())
@@ -2213,7 +2450,11 @@ impl Device {
         let using = self.sources_of_package(&package.id);
         let before: Vec<(String, String)> = {
             let specs = self.shared().sources.clone();
-            specs.iter().filter(|s| using.contains(&s.id)).filter_map(|s| Some((s.id.clone(), self.binding_of(s)?))).collect()
+            specs
+                .iter()
+                .filter(|s| using.contains(&s.id))
+                .filter_map(|s| Some((s.id.clone(), self.binding_of(s)?)))
+                .collect()
         };
         if let Err(e) = library.approve(&package.id, &package.hash, true) {
             return self.package_note(format!("not approved: {e}"));
@@ -2259,7 +2500,9 @@ impl Device {
         let kept_data = keep::lock_data();
         let mut data = Value::map();
         for spec in &sources {
-            let Ok(manifest) = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()) else { continue };
+            let Ok(manifest) = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default()) else {
+                continue;
+            };
             let key = schedule::store_key(&spec.id);
             let kept = keep::load(&key);
             if let Some((set, _)) = &kept {
@@ -2334,28 +2577,33 @@ impl Device {
         let (latitude, longitude, place) = (self.config.latitude, self.config.longitude, self.config.place.clone());
         let now = self.clock();
         let mut store = FetchStore(self.shared.clone());
-        let (reports, next) = schedule::run_wake_with(&mut self.jobs, now, &mut store, MAX_BATCH, radio_on, |id, current, _| {
-            let spec = specs.iter().find(|s| s.id == id).ok_or("unknown source")?;
-            let lua = builtin::source(&spec.script).ok_or("no such source")?;
-            let manifest = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default())?;
-            let settings = manifest.resolve_with_secrets(&spec.settings, handed.iter().find(|(i, _)| i == id).map_or(&no_secrets, |(_, v)| v));
-            let settings = manifest.with_location(settings, latitude, longitude, &place);
-            // What a source may contact: its manifest's hosts, and the addresses
-            // of its `site` settings that the owner approved.
-            let mut hosts = manifest.hosts.clone();
-            hosts.extend(manifest.site_hosts(&settings).into_iter().filter(|h| approved.contains(h)));
-            let http = |url: &str, headers: &[(String, String)]| net::http_get(url, headers, &hosts, MAX_BODY, false);
-            let env = FetchEnv { hosts: &hosts, http: &http };
-            let library = |name: &str| builtin::library(&spec.script, name);
-            let ctx = Context { width: 0, height: 0, ..context };
-            let out = run_fetch(&lua, &spec.script, current, &settings, &env, ctx, Limits::fetch(), Some(&library));
-            info!("source {id}: {} requests, {} ms", out.requests, out.outcome.milliseconds);
-            if out.outcome.ok {
-                Ok(out.data)
-            } else {
-                Err(out.outcome.error)
-            }
-        });
+        let (reports, next) =
+            schedule::run_wake_with(&mut self.jobs, now, &mut store, MAX_BATCH, radio_on, |id, current, _| {
+                let spec = specs.iter().find(|s| s.id == id).ok_or("unknown source")?;
+                let lua = builtin::source(&spec.script).ok_or("no such source")?;
+                let manifest = Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default())?;
+                let settings = manifest.resolve_with_secrets(
+                    &spec.settings,
+                    handed.iter().find(|(i, _)| i == id).map_or(&no_secrets, |(_, v)| v),
+                );
+                let settings = manifest.with_location(settings, latitude, longitude, &place);
+                // What a source may contact: its manifest's hosts, and the addresses
+                // of its `site` settings that the owner approved.
+                let mut hosts = manifest.hosts.clone();
+                hosts.extend(manifest.site_hosts(&settings).into_iter().filter(|h| approved.contains(h)));
+                let http =
+                    |url: &str, headers: &[(String, String)]| net::http_get(url, headers, &hosts, MAX_BODY, false);
+                let env = FetchEnv { hosts: &hosts, http: &http };
+                let library = |name: &str| builtin::library(&spec.script, name);
+                let ctx = Context { width: 0, height: 0, ..context };
+                let out = run_fetch(&lua, &spec.script, current, &settings, &env, ctx, Limits::fetch(), Some(&library));
+                info!("source {id}: {} requests, {} ms", out.requests, out.outcome.milliseconds);
+                if out.outcome.ok {
+                    Ok(out.data)
+                } else {
+                    Err(out.outcome.error)
+                }
+            });
         let mut changed = false;
         for report in &reports {
             use schedule::Outcome::*;
@@ -2402,11 +2650,15 @@ impl Device {
         let found = weather
             .filter_map(|spec| keep::load(&schedule::store_key(&spec.id)))
             .filter_map(|(set, at)| match set.get("utc_offset") {
-                Some(Value::Int(offset)) => Some((at, *offset, set.get("zone").and_then(Value::as_str).unwrap_or("").to_string())),
+                Some(Value::Int(offset)) => {
+                    Some((at, *offset, set.get("zone").and_then(Value::as_str).unwrap_or("").to_string()))
+                }
                 _ => None,
             })
             .max_by_key(|(at, _, _)| *at);
-        let Some((_, offset, zone)) = found else { return };
+        let Some((_, offset, zone)) = found else {
+            return;
+        };
         let mut s = self.shared();
         if s.utc_offset != Some(offset) || s.zone != zone {
             info!("time zone: {zone} ({offset} s)");
@@ -2455,6 +2707,9 @@ impl Device {
         self.test_millivolts = carried.test_millivolts;
         self.charge = carried.charge;
         self.refreshed = carried.refreshed_age.map(|a| (Instant::now(), age(a)));
+        self.full_at = carried.full_age.map(|a| (Instant::now(), age(a)));
+        self.partials = carried.partials;
+        self.drawn_with = (carried.drawn_time != 0).then_some((carried.drawn_time, carried.drawn_millivolts));
         self.shared().charge = carried.charge.charge;
         self.next_calendar = self.instant_in(carried.calendar_in - slept);
         self.calendar_failures = carried.calendar_failures;
@@ -2515,6 +2770,10 @@ impl Device {
             calendar_age: self.calendar_got.map(|(at, age)| secs(at.elapsed() + age)),
             last_calendar: s.last_calendar.clone(),
             refreshed_age: self.refreshed.map(|(at, age)| secs(at.elapsed() + age)),
+            full_age: self.full_at.map(|(at, age)| secs(at.elapsed() + age)),
+            partials: self.partials,
+            drawn_time: self.drawn_with.map_or(0, |(t, _)| t),
+            drawn_millivolts: self.drawn_with.and_then(|(_, mv)| mv),
             charge: self.charge,
             test_millivolts: self.test_millivolts,
             sources: self.jobs.iter().map(|j| (j.id.clone(), rules::to_ages(j.status, clock))).collect(),
@@ -2601,7 +2860,9 @@ impl Device {
 
     /// Sleeps, unless something is due too soon. Returns only if it did not sleep.
     fn go_to_sleep(&mut self, power: &mut PinDriver<'_, Output>, down: [bool; 3]) {
-        let Some(mut other) = rules::sleep_for(&self.deadlines()) else { return };
+        let Some(mut other) = rules::sleep_for(&self.deadlines()) else {
+            return;
+        };
         // The log's next reading may come before anything else; an empty battery is only
         // looked at as often as it already is.
         let reading = self.reading_due().filter(|_| self.charge.charge != Charge::Empty);
@@ -2647,7 +2908,9 @@ impl Device {
                 (Some(cycles), Some(seconds)) => {
                     self.test_left = cycles;
                     self.test_seconds = seconds;
-                    println!("sleep: the next {cycles} sleeps ignore USB and mains power (the USB port goes while asleep)");
+                    println!(
+                        "sleep: the next {cycles} sleeps ignore USB and mains power (the USB port goes while asleep)"
+                    );
                 }
                 _ => println!("usage: sleep test CYCLES [SECONDS, at least 10] | sleep test off"),
             }
@@ -2809,11 +3072,59 @@ impl Device {
         self.save();
         self.shared().last_calendar = if removed { "not set" } else { "not yet" }.into();
         println!("{}", if removed { "calendar: removed" } else { "calendar: saved" });
+        keep::remove(KEPT_CALENDAR);
         self.forget_data(); // so nothing from an earlier calendar stays on the panel
         self.fetch_all();
         if self.show_settings {
             self.show();
         }
+    }
+
+    /// Keeps the calendar's events in flash from now on, or stops and erases them.
+    fn set_calendar_keep(&mut self, on: bool) {
+        self.config.calendar_keep = on;
+        self.save();
+        self.shared().calendar_keep = on;
+        if on {
+            let calendar = self.calendar_got.and_then(|_| self.shared().slots.get("cal").cloned());
+            if let Some(calendar) = calendar {
+                self.keep_calendar(&calendar);
+            }
+        } else {
+            keep::remove(KEPT_CALENDAR);
+        }
+        println!("calendar: {}", if on { "kept in flash" } else { "not kept in flash (erased)" });
+    }
+
+    /// Writes the calendar to flash, if the owner chose that. Without the time of the fetch,
+    /// so an unchanged calendar is not written again.
+    fn keep_calendar(&self, calendar: &Value) {
+        if !self.config.calendar_keep || calendar.get("events").is_none() {
+            return;
+        }
+        let bare = without(&without(calendar, "updated"), "stale");
+        if let Err(e) = keep::save(KEPT_CALENDAR, &bare, net::unix_time() as i64) {
+            info!("calendar: not kept ({e})");
+        }
+    }
+
+    /// After a reset or power cut: the calendar from flash, if it was kept there and nothing
+    /// newer came across sleep. Its age counts from when it was fetched.
+    fn recall_kept_calendar(&mut self) {
+        if !self.config.calendar_keep || self.config.calendar.is_empty() || self.calendar_got.is_some() {
+            return;
+        }
+        let Some((mut calendar, at)) = keep::load(KEPT_CALENDAR) else {
+            return;
+        };
+        let now = net::unix_time() as i64;
+        let age = if at > 0 && now > CLOCK_SET_AFTER { (now - at).max(0) } else { 0 };
+        let offset = self.shared().utc_offset.unwrap_or(0);
+        let (updated, _) = updated_strings(at + offset);
+        calendar.set("updated", updated).set("stale", false);
+        self.shared().slots.set("cal", calendar);
+        self.calendar_got = Some((Instant::now(), Duration::from_secs(age as u64)));
+        info!("calendar: from flash, {} min old", age / 60);
     }
 
     /// Keeps a source's `secret_site` address, or removes it. The address is checked against the
@@ -2825,9 +3136,8 @@ impl Device {
         }
         let spec = self.shared().sources.iter().find(|s| s.id == source).cloned();
         let spec_now = spec.clone();
-        let manifest = spec
-            .and_then(|spec| builtin::manifest(&spec.script))
-            .and_then(|text| Manifest::parse(&text).ok());
+        let manifest =
+            spec.and_then(|spec| builtin::manifest(&spec.script)).and_then(|text| Manifest::parse(&text).ok());
         let Some(manifest) = manifest.filter(|m| m.secret_keys().contains(&key)) else {
             println!("secret: {source} has no secret setting {key}");
             return;
@@ -2859,8 +3169,12 @@ impl Device {
                 self.shared().approved_hosts = self.config.hosts.clone();
             }
         }
-        let (Some(url), Some(spec)) = (url.as_deref(), spec_now) else { return };
-        let Some(binding) = self.binding_of(&spec) else { return };
+        let (Some(url), Some(spec)) = (url.as_deref(), spec_now) else {
+            return;
+        };
+        let Some(binding) = self.binding_of(&spec) else {
+            return;
+        };
         let store = self.shared().source_secrets.clone();
         match secrets::set(&store, &binding, key, url) {
             Ok(store) => {
@@ -2885,7 +3199,9 @@ impl Device {
         let store = self.shared().source_secrets.clone();
         let spec = self.shared().sources.iter().find(|s| s.id == source).cloned();
         let now = spec.as_ref().and_then(|s| self.binding_of(s));
-        let (Some(spec), Some(now)) = (spec, now) else { return println!("secret: no source called {source}") };
+        let (Some(spec), Some(now)) = (spec, now) else {
+            return println!("secret: no source called {source}");
+        };
         let Some(from) = secrets::reusable(&store, &now, key) else {
             return println!("secret: nothing saved for {source} {key} to reuse");
         };
@@ -2906,7 +3222,9 @@ impl Device {
         let mut settings = Vec::new();
         for spec in &specs {
             let manifest = builtin::manifest(&spec.script).and_then(|text| Manifest::parse(&text).ok());
-            let (Some(manifest), Some(binding)) = (manifest, self.binding_of(spec)) else { continue };
+            let (Some(manifest), Some(binding)) = (manifest, self.binding_of(spec)) else {
+                continue;
+            };
             let has = secrets::connected(&store, &binding);
             for key in manifest.secret_keys() {
                 let set = has.get(key).is_some();
@@ -2928,7 +3246,9 @@ impl Device {
             if specs.iter().any(|s| s.id == id && self.binding_of(s).as_deref() == Some(binding.as_str())) {
                 continue;
             }
-            let Value::Map(values) = secrets::connected(&store, &binding) else { continue };
+            let Value::Map(values) = secrets::connected(&store, &binding) else {
+                continue;
+            };
             for (key, _) in &values {
                 let mut item = Value::map();
                 item.set("id", id.as_str()).set("key", key.as_str()).set("entered_for", secrets::describe(&binding));
@@ -2960,7 +3280,10 @@ impl Device {
             return;
         };
         // A secret address approves its host, as entering it did.
-        let value = self.binding_of(&spec).map(|b| secrets::connected(&moved, &b)).and_then(|v| v.get(key).and_then(Value::as_str).map(str::to_string));
+        let value = self
+            .binding_of(&spec)
+            .map(|b| secrets::connected(&moved, &b))
+            .and_then(|v| v.get(key).and_then(Value::as_str).map(str::to_string));
         if let Some(value) = value.filter(|_| !manifest.secret_is_text(key)) {
             self.approve_secret_host(&value);
         }
@@ -3006,12 +3329,16 @@ impl Device {
         }
         for (binding, values) in entries {
             let mut parts = binding.split('\n');
-            let (id, script, hosts) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            let (id, script, hosts) =
+                (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
             let on = specs.iter().any(|s| self.binding_of(s).as_deref() == Some(binding.as_str()));
             let Value::Map(values) = values else { continue };
             for (key, _) in values {
                 let at = if hosts.is_empty() { String::new() } else { format!(" at {hosts}") };
-                println!("secret {id} {key}: {} (entered for {script}{at})", if on { "connected" } else { "saved, not connected" });
+                println!(
+                    "secret {id} {key}: {} (entered for {script}{at})",
+                    if on { "connected" } else { "saved, not connected" }
+                );
             }
         }
     }
@@ -3066,12 +3393,13 @@ impl Device {
         let Some(change) = change else { return };
         self.used_at = Instant::now();
         FreeRtos::delay_ms(500); // let the reply leave before the network goes away
-        // Only a question this very change asks may be answered by the request, never one that
-        // was already waiting for the top button.
+                                 // Only a question this very change asks may be answered by the request, never one that
+                                 // was already waiting for the top button.
         let waiting_before = self.approval.as_ref().map(|a| a.since);
         match change {
             Change::Location { position, place } => self.set_location(position, &place),
             Change::Calendar(url) => self.set_calendar(url),
+            Change::CalendarKeep(on) => self.set_calendar_keep(on),
             Change::Secret { source, key, address } => self.set_secret(&source, &key, address),
             Change::Relink { source, key } => self.ask_relink(&source, &key),
             Change::Password(password) => self.set_admin_password(password),
@@ -3159,12 +3487,14 @@ impl Device {
             "calendar" => {
                 if rest == "every" || rest.starts_with("every ") {
                     self.calendar_every_command(rest[5..].trim());
+                } else if rest == "keep on" || rest == "keep off" {
+                    self.set_calendar_keep(rest == "keep on");
                 } else if rest == "off" {
                     self.set_calendar(None);
                 } else if let Some(url) = normalize_calendar_url(rest) {
                     self.set_calendar(Some(url));
                 } else {
-                    println!("usage: calendar https://... (or webcal://...), or: calendar off");
+                    println!("usage: calendar https://... (or webcal://...), calendar off, calendar every MINUTES, calendar keep on|off");
                 }
             }
             "name" => {
@@ -3434,10 +3764,17 @@ fn main() {
     // The panel's power rail.
     let mut power = PinDriver::output(pins.gpio43).expect("power pin");
     power.set_high().ok();
-    let spi = SpiDriver::new(peripherals.spi2, pins.gpio7, pins.gpio9, None::<AnyIOPin>, &DriverConfig::new().dma(Dma::Auto(4096)))
-        .expect("spi");
+    let spi = SpiDriver::new(
+        peripherals.spi2,
+        pins.gpio7,
+        pins.gpio9,
+        None::<AnyIOPin>,
+        &DriverConfig::new().dma(Dma::Auto(4096)),
+    )
+    .expect("spi");
     let panel = panel::Panel {
-        spi: SpiDeviceDriver::new(spi, None::<AnyIOPin>, &SpiConfig::new().baudrate(4.MHz().into())).expect("spi device"),
+        spi: SpiDeviceDriver::new(spi, None::<AnyIOPin>, &SpiConfig::new().baudrate(4.MHz().into()))
+            .expect("spi device"),
         cs: PinDriver::output(pins.gpio44).expect("cs"),
         dc: PinDriver::output(pins.gpio10).expect("dc"),
         reset: PinDriver::output(pins.gpio38).expect("reset"),
@@ -3510,8 +3847,9 @@ fn main() {
         access_point: false,
         ap_used_at: Instant::now(),
         calendar_set: !config.calendar.is_empty(),
-        last_calendar: if config.calendar.is_empty() { "not set" } else { "not yet" }
-            .into(),
+        calendar_keep: config.calendar_keep,
+        last_refresh: String::new(),
+        last_calendar: if config.calendar.is_empty() { "not set" } else { "not yet" }.into(),
         wifi_change: None,
         utc_offset: None,
         zone: String::new(),
@@ -3522,7 +3860,10 @@ fn main() {
         // A saved scene was checked when it was saved. Newer firmware may be
         // stricter (a larger smallest size): keep it and draw what it can,
         // rather than drop every widget. Saving it again checks it in full.
-        scene: saved_scene.as_ref().and_then(|v| scene::parse(v).map_err(|e| info!("scene: {e}")).ok()).unwrap_or_default(),
+        scene: saved_scene
+            .as_ref()
+            .and_then(|v| scene::parse(v).map_err(|e| info!("scene: {e}")).ok())
+            .unwrap_or_default(),
         sources: saved_scene.as_ref().and_then(|v| scene::parse_sources(v).ok()).unwrap_or_default(),
         data: Value::map(),
         source_status: Value::map(),
@@ -3546,7 +3887,10 @@ fn main() {
         } else {
             String::new()
         },
-        source_secrets: keep::load_secrets().and_then(|text| from_json(&text)).filter(|v| matches!(v, Value::Map(_))).unwrap_or_else(Value::map),
+        source_secrets: keep::load_secrets()
+            .and_then(|text| from_json(&text))
+            .filter(|v| matches!(v, Value::Map(_)))
+            .unwrap_or_else(Value::map),
         redraw: false,
         write_budget: Default::default(),
         sleep_policy: Policy::parse(&config.sleep).unwrap_or_default().name(),
@@ -3582,6 +3926,9 @@ fn main() {
         picture: None,
         web_copy: false,
         refreshed: None,
+        full_at: None,
+        partials: 0,
+        drawn_with: None,
         redraw_at: None,
         timer_woke: cause == sleep::Cause::Timer,
         charge: Default::default(),
@@ -3632,6 +3979,7 @@ fn main() {
         device.recall(carried);
     }
     drop(carried);
+    device.recall_kept_calendar();
     // Before Wi-Fi starts: a battery under load reads lower, and the chip warms.
     device.take_reading(match cause {
         sleep::Cause::Start => Why::Start,
@@ -3737,7 +4085,8 @@ fn main() {
             _ => {}
         }
 
-        let ap_idle = device.ap.is_some() && shared.lock().unwrap().ap_used_at.elapsed().as_secs() >= AP_IDLE_MINUTES as u64 * 60;
+        let ap_idle =
+            device.ap.is_some() && shared.lock().unwrap().ap_used_at.elapsed().as_secs() >= AP_IDLE_MINUTES as u64 * 60;
         if ap_idle {
             info!("access point: closed after {AP_IDLE_MINUTES} minutes unused");
             device.close_settings();
@@ -3748,7 +4097,8 @@ fn main() {
         if !device.show_settings && device.approval.is_none() {
             device.follow_schedule();
         }
-        if device.redraw_at.is_some_and(|at| Instant::now() >= at) && !device.show_settings && device.approval.is_none() {
+        if device.redraw_at.is_some_and(|at| Instant::now() >= at) && !device.show_settings && device.approval.is_none()
+        {
             device.redraw_at = None;
             device.show();
         }

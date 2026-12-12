@@ -1,7 +1,9 @@
 -- Date widget: the day and date, sized to its box. Draw API: docs/api.md
 -- A box of 360 x 240 pixels or more also shows the day of the month large:
 -- beside the weekday in a box 560 wide or more, above it in a narrower one.
--- Setting: big_date (clock.json) turns the large number off.
+-- Setting: big_date (clock.json) turns the large number off. Setting time shows the time
+-- above the date instead; the device then redraws it every few minutes, with a partial
+-- refresh, and less often on a low battery.
 -- Works in any box from 1 x 1 cells (200 x 120) up.
 
 local text_ = require("text/1")
@@ -10,6 +12,21 @@ function render(ctx)
   local day = ctx.time("%A")
   if not day then
     text(WIDTH // 2, HEIGHT // 2 - 12, "No clock yet", { font = "sans24", align = "center", max_w = WIDTH - 8 })
+    return
+  end
+
+  if ctx.settings.time then
+    local now = ctx.time("%H:%M")
+    local date = ctx.time("%A %d %B")
+    local big = (WIDTH >= text_width(now, "digits128") + 16 and HEIGHT >= 190) and "digits128"
+      or (HEIGHT >= 110 and "bold48") or "bold32"
+    local small = (HEIGHT >= 190 and WIDTH >= 360) and "sans24" or "sans18"
+    if text_width(date, small) > WIDTH - 16 then date = ctx.time("%a %d %b") end
+    local gap = big == "digits128" and 0 or 4
+    local block = text_.height(big) + gap + text_.height(small)
+    local top = math.max(0, (HEIGHT - block) // 2)
+    text(WIDTH // 2, top, now, { font = big, align = "center", max_w = WIDTH - 8 })
+    text(WIDTH // 2, top + text_.height(big) + gap, date, { font = small, align = "center", max_w = WIDTH - 16 })
     return
   end
 

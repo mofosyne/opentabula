@@ -43,6 +43,7 @@ label.toggle { display: inline-flex; gap: 6px; align-items: center; color: var(-
 #picker-list .card { display: grid; align-content: start; }
 #picker-list .card b { font-size: 14px; }
 #picker-list .card .about, #picker-list .card .needs { color: var(--muted); font-size: 12px; }
+#picker-list .card .power { font-size: 12px; font-weight: bold; }
 main { display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 16px; padding: 16px; max-width: 1440px; align-items: start; }
 #code-view { margin-top: 18px; }
 #inspector a { color: var(--accent); }
@@ -898,6 +899,10 @@ function schedulePreview() {
   previewTimer = setTimeout(refreshPreview, 120);
 }
 
+// A scene that shows the time is redrawn every 3 minutes: fine on USB, it drains a battery.
+const POWER_NOTE = "Best plugged in: redrawn every 3 minutes (less often on a low battery).";
+const powerNote = () => Object.assign(document.createElement("span"), { className: "power", textContent: POWER_NOTE });
+
 async function refreshPreview() {
   const seq = ++previewSeq;
   try {
@@ -906,7 +911,7 @@ async function refreshPreview() {
     if (!res.ok) { showStatus(await res.text(), false); return; }
     const out = await res.json();
     preview.src = out.image;
-    showStatus(out.ok ? `Drawn: ${out.status}` : out.status, out.ok);
+    showStatus(out.ok ? `Drawn: ${out.status}` + (out.clock ? `. ${POWER_NOTE}` : "") : out.status, out.ok);
   } catch (e) {
     showStatus("The emulator is not answering: " + e.message, false);
   }
@@ -1190,6 +1195,8 @@ async function drawThumbnails() {
 
 // Pictures of the ready-made screens, drawn by the device with the data it has (a source
 // that has not run yet shows that it has no data).
+// Which ready-made screens show the time: the device redraws those every 3 minutes.
+const screenClocks = [];
 const screenThumbs = [];
 
 function openPicker(free) {
@@ -1228,12 +1235,15 @@ async function drawScreenThumbs(cards) {
       try {
         const res = await fetch("/preview", { method: "POST", body: JSON.stringify({ ...screen.scene, sample: true }), headers: codeHeader() });
         if (!res.ok) return;
-        screenThumbs[i] = (await res.json()).image;
+        const out = await res.json();
+        screenThumbs[i] = out.image;
+        screenClocks[i] = out.clock;
       } catch (e) {
         return;
       }
     }
     cards[i].querySelector(".thumb").replaceWith(sceneThumb(screen.scene, screenThumbs[i]));
+    if (screenClocks[i] && !cards[i].querySelector(".power")) cards[i].append(powerNote());
   }
 }
 document.getElementById("picker-close").addEventListener("click", () => document.getElementById("picker").close());

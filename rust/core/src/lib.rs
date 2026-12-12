@@ -7,6 +7,7 @@
 pub mod address;
 pub mod approval;
 pub mod canvas;
+pub mod clock;
 pub mod dates;
 pub mod encoding;
 pub mod fetchplan;

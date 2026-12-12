@@ -62,11 +62,36 @@ device on battery that wakes by itself does not use Wi-Fi: the sources (the fore
 among them) wait for the end. The screen is still redrawn for the date and the calendar, and a button still fetches. Set on
 the console only.
 
+## Clock screens
+
+A scene whose widgets read the hour or minute (`ctx.time("%H:%M")`, the clock widget's "Show
+the time") is a clock. The device wakes for it with Wi-Fi off and redraws it:
+
+| Power | Redrawn |
+|---|---|
+| USB, or battery at 50 % or more | every 3 minutes |
+| battery 25 to 49 % | every 15 minutes |
+| battery under 25 %, or not known | hourly |
+
+- The redraws land on whole multiples (14:00, 14:03; 14:00, 14:15), five seconds after.
+- Each is a partial refresh (about a second) when it can be; a full one at least hourly and
+  after 30 partial ones. See docs/CONTEXT.md, "Partial refresh". Waveshare advises at least
+  180 s between refreshes, so 3 minutes is the shortest.
+- When the clock is slowed, the status line at the bottom of the screen says so.
+- **The battery levels are first guesses.** How long a battery lasts with a 3-minute clock has
+  not been measured.
+
+## The status line
+
+One line of text across the bottom of the screen, drawn by the firmware over any scene, only
+when there is something to say: a low battery, or a clock slowed to save it. Nothing is drawn
+otherwise, so a scene keeps its whole screen.
+
 ## Low and empty battery
 
 | Charge | Entered | What happens |
 |---|---|---|
-| low | 3.55 V or less | a small battery mark in the top right corner |
+| low | 3.55 V or less | a small battery mark in the top right corner, and "Battery low: please charge" on the status line |
 | empty | 3.40 V or less, twice, at least 60 s apart | a "Please charge" screen; no scheduled Wi-Fi or refresh by button; it looks again every hour |
 
 - Each state is left only 0.08 V above where it was entered. A computer on USB, or 4.10 V or more,
@@ -80,8 +105,12 @@ the console only.
 - In flash, as before: settings and the sources' data sets, the forecast's among them (which
   also gives the time zone).
 - In RTC memory (6 KB), which a reset or power cut empties: the schedule, a hash of the picture on
-  the panel, the time zone, wake counts, and the calendar. **The calendar is never written to
-  flash.** If it does not fit, it is left out and fetched again on the next wake.
+  the panel, the time zone, wake counts, and the calendar. If it does not fit, it is left out and
+  fetched again on the next wake.
+- **The calendar is written to flash only if the owner turns that on** (settings page, or
+  `calendar keep on` on the console; off by default). Then it outlasts a reset or power cut and shows
+  without the network, but anyone with the board and a USB cable could read it. Turning it off, or
+  changing or removing the calendar, erases it.
 - The clock runs through sleep and is set again from the network whenever the device is online.
 
 ## Looking at it

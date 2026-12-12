@@ -10,21 +10,21 @@ use esp_idf_svc::http::Method;
 use esp_idf_svc::io::Write;
 
 use opentabula_core::canvas::{Canvas, FRAME_BYTES};
-use opentabula_core::json::to_json;
-use opentabula_core::pages::{hide_access_point_secrets, hide_settings_secrets};
-use opentabula_core::png::encode_png;
-use opentabula_core::slots::Value;
 use opentabula_core::encoding::base64;
 use opentabula_core::firmware;
 use opentabula_core::json::from_json;
+use opentabula_core::json::to_json;
+use opentabula_core::pages::{hide_access_point_secrets, hide_settings_secrets};
+use opentabula_core::png::encode_png;
 use opentabula_core::settings::{
     accept_change, allow_reading, approved_reply, check_code, Change, Form, PackageChange, Reply,
 };
+use opentabula_core::slots::Value;
 use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 use opentabula_script::authoring;
 
-use opentabula_core::sensorlog;
 use crate::{apps, render_main, update, Secrets, Shared};
+use opentabula_core::sensorlog;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -47,7 +47,8 @@ const APPROVE_HEADER: &str = "X-Approve";
 const BODY_LIMIT: usize = 4096;
 
 fn reply(request: Request<&mut EspHttpConnection>, status: u16, content_type: &str, body: &[u8]) -> Result<(), Error> {
-    let headers = [("Content-Type", content_type), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")];
+    let headers =
+        [("Content-Type", content_type), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")];
     request.into_response(status, None, &headers)?.write_all(body)?;
     Ok(())
 }
@@ -103,6 +104,7 @@ fn parse_form(body: &str) -> Form {
             "key" => form.key = value,
             "relink" => form.relink = value,
             "schedule" => form.schedule = value,
+            "keep" => form.keep = value,
             "remove" => form.remove = value,
             "name" => form.name = value,
             "action" => form.action = value,
@@ -174,7 +176,10 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, a
         if let Err(refusal) = check_code(&mut s.access, code) {
             return refusal;
         }
-        return Reply { status: 409, message: "An update is already under way, or waiting for an answer on the device." };
+        return Reply {
+            status: 409,
+            message: "An update is already under way, or waiting for an answer on the device.",
+        };
     }
     let own_link = s.access_point;
     let answer = accept_change(endpoint, &mut s.access, code, form, own_link);
@@ -259,10 +264,7 @@ fn receive_firmware(
     outcome
 }
 
-fn write_upload(
-    shared: &Mutex<Shared>,
-    request: &mut Request<&mut EspHttpConnection>,
-) -> Result<(u16, String), Error> {
+fn write_upload(shared: &Mutex<Shared>, request: &mut Request<&mut EspHttpConnection>) -> Result<(u16, String), Error> {
     if update::on_trial() {
         return Ok((409, "The firmware just installed is still on trial. Try again in a minute or two.".into()));
     }
@@ -361,16 +363,14 @@ fn authoring_request(
                     installed.iter().filter(|p| authoring::writable(p).is_ok()).map(|p| p.id.as_str()),
                 )),
                 authoring::Open::Widget(name) => {
-                    let (_, lua) = crate::builtin::widget_names()
-                        .find(|(n, _)| *n == name)
-                        .ok_or("there is no such widget")?;
+                    let (_, lua) =
+                        crate::builtin::widget_names().find(|(n, _)| *n == name).ok_or("there is no such widget")?;
                     let manifest = crate::builtin::manifest(&format!("../widgets/{name}.lua"));
                     authoring::copy_widget(&name, lua, manifest.as_deref())
                 }
                 authoring::Open::Source(name) => {
-                    let (_, lua) = crate::builtin::source_names()
-                        .find(|(n, _)| *n == name)
-                        .ok_or("there is no such source")?;
+                    let (_, lua) =
+                        crate::builtin::source_names().find(|(n, _)| *n == name).ok_or("there is no such source")?;
                     let manifest = crate::builtin::manifest(&format!("../sources/{name}.lua"));
                     authoring::copy_source(&name, lua, manifest.as_deref())
                 }
@@ -473,13 +473,17 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let mut s = shared.lock().unwrap();
             if s.pending.is_some() {
                 drop(s);
-                return refuse(request, Reply { status: 409, message: "The device is busy with another change. Try again." });
+                return refuse(
+                    request,
+                    Reply { status: 409, message: "The device is busy with another change. Try again." },
+                );
             }
             s.pending = Some(Change::Package(PackageChange::Write(bytes)));
             s.pending_approved = false;
             s.ap_used_at = Instant::now();
             drop(s);
-            let message = "Sent. Look at the device: it says what the package may do; hold the top button to install it.\n";
+            let message =
+                "Sent. Look at the device: it says what the package may do; hold the top button to install it.\n";
             reply(request, 202, route.content_type, message.as_bytes())
         }
         Endpoint::Widgets => {
@@ -504,7 +508,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let sources: Vec<Value> = crate::builtin::source_names()
                 .filter_map(|(name, source)| {
                     let manifest = crate::builtin::manifest(&format!("../sources/{name}.lua"));
-                    let parsed = opentabula_script::manifest::Manifest::parse(manifest.as_deref().unwrap_or("")).ok()?;
+                    let parsed =
+                        opentabula_script::manifest::Manifest::parse(manifest.as_deref().unwrap_or("")).ok()?;
                     (parsed.fetch || parsed.pages || parsed.push)
                         .then(|| opentabula_script::scene::source_info(name, source, manifest.as_deref()))
                 })
@@ -605,11 +610,12 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 opentabula_script::authoring::add_sample_sources(&sources, &mut data, &crate::builtin::manifest);
             }
             let mut frame = vec![0xFF; FRAME_BYTES];
-            let status = render_main(&mut frame, &slots, &data, context, &placed).0;
+            let (status, uses) = render_main(&mut frame, &slots, &data, context, &placed);
             let mut out = Value::map();
             out.set("image", format!("data:image/png;base64,{}", base64(&encode_png(&frame))))
                 .set("ok", status.starts_with("ok"))
-                .set("status", status);
+                .set("status", status)
+                .set("clock", uses.clock);
             reply(request, 200, route.content_type, to_json(&out).as_bytes())
         }
         Endpoint::Scene => {
@@ -627,24 +633,25 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 drop(s);
                 return reply(request, 400, route.content_type, b"\"slot\" is 0 to 3\n");
             }
-            let checked = value.ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v)).and_then(|checked| {
-                // A source id that another saved scene uses for something else is refused here,
-                // where the sender hears of it.
-                let into = slot.map_or(s.slot, |n| n as usize);
-                let lists: Vec<_> = s
-                    .scene_texts
-                    .iter()
-                    .enumerate()
-                    .map(|(i, text)| match i == into {
-                        true => checked.0.clone(),
-                        false => from_json(text)
-                            .and_then(|v| opentabula_script::scene::parse_sources(&v).ok())
-                            .unwrap_or_default(),
-                    })
-                    .collect();
-                opentabula_script::scene::merge_sources(&lists)?;
-                Ok(checked)
-            });
+            let checked =
+                value.ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v)).and_then(|checked| {
+                    // A source id that another saved scene uses for something else is refused here,
+                    // where the sender hears of it.
+                    let into = slot.map_or(s.slot, |n| n as usize);
+                    let lists: Vec<_> = s
+                        .scene_texts
+                        .iter()
+                        .enumerate()
+                        .map(|(i, text)| match i == into {
+                            true => checked.0.clone(),
+                            false => from_json(text)
+                                .and_then(|v| opentabula_script::scene::parse_sources(&v).ok())
+                                .unwrap_or_default(),
+                        })
+                        .collect();
+                    opentabula_script::scene::merge_sources(&lists)?;
+                    Ok(checked)
+                });
             match checked {
                 Ok((sources, placed)) => {
                     let waiting = crate::new_hosts(&sources, &s.approved_hosts).len();
@@ -853,4 +860,3 @@ pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error
     }
     Ok(server)
 }
-

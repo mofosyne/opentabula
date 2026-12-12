@@ -323,3 +323,48 @@ fn noise() {
         read_in(&changed, window(), usize::MAX);
     }
 }
+
+/// The month and year views: which days are busy for a year, titles near today.
+#[test]
+fn busy_days_and_titles_for_the_views() {
+    // Today is Saturday 28 November; `first` is 37 days before.
+    let text = calendar(
+        &[
+            event("DTSTART:20261123T090000\nDTEND:20261123T100000\nSUMMARY:Last Monday"),
+            event("DTSTART;VALUE=DATE:20261201\nDTEND;VALUE=DATE:20261203\nSUMMARY:Two days away"),
+            event("DTSTART:20261202T080000\nDTEND:20261202T083000\nSUMMARY:A very long title that will be cut short"),
+            event("DTSTART:20270615T120000\nDTEND:20270615T130000\nSUMMARY:Next June"),
+            event("DTSTART:20261130T070000\nDTEND:20261130T073000\nRRULE:FREQ=WEEKLY;BYDAY=MO\nSUMMARY:Gym"),
+        ]
+        .concat(),
+    );
+    let slot = read(&text).unwrap();
+    assert_eq!(field(&slot, "first"), "2026-10-22");
+    let busy = field(&slot, "busy");
+    assert_eq!(busy.len(), 37 + 366 + 1);
+    let on = |date: &str| {
+        let day = |d: &str| {
+            let (y, m, dd) =
+                (d[..4].parse::<i64>().unwrap(), d[5..7].parse::<i64>().unwrap(), d[8..].parse::<i64>().unwrap());
+            opentabula_core::dates::days_from_civil(y, m, dd)
+        };
+        busy.as_bytes()[(day(date) - day("2026-10-22")) as usize] - b'0'
+    };
+    assert_eq!((on("2026-11-23"), on("2026-11-24")), (1, 0));
+    // Two whole days, and on the second the 08:00 meeting too.
+    assert_eq!((on("2026-12-01"), on("2026-12-02"), on("2026-12-03")), (1, 2, 0));
+    assert_eq!(on("2027-06-15"), 1);
+    // The weekly gym, all year, from its start.
+    assert_eq!((on("2026-11-30"), on("2027-11-22"), on("2026-11-16")), (1, 1, 0));
+    let days = slot.get("days").unwrap().items();
+    let titles: Vec<(i64, &str, &str)> =
+        days.iter().map(|d| (d.get("d").unwrap().as_int().unwrap(), field(d, "t"), field(d, "s"))).collect();
+    assert!(titles.contains(&(32, "09:00", "Last Monday")), "{titles:?}");
+    assert!(titles.contains(&(40, "", "Two days away")));
+    assert!(titles.contains(&(41, "08:00", "A very long title that w")));
+    // Titles stop six weeks ahead; June is only counted.
+    assert!(!titles.iter().any(|t| t.2 == "Next June"));
+    // The agenda is as before: from now, eight days.
+    let listed: Vec<&str> = slot.get("events").unwrap().items().iter().map(|e| field(e, "title")).collect();
+    assert_eq!(listed, ["Gym", "Two days away", "A very long title that will be cut short"]);
+}

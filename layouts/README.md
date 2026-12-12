@@ -14,6 +14,7 @@ one cell (200 × 120) up, and to say something useful when its data is missing.
 
 | File | Shows | Settings |
 |---|---|---|
+| [widgets/month.lua](widgets/month.lua) | A calendar grid: this month with titles in each day, this week and the next, or 6 or 12 small months with busy days in black. Today has a frame. Without a calendar, a plain calendar; in a box too small for the span, as many months as fit | `span` (month, 2 weeks, 6 months, year), `week_starts` |
 | [widgets/agenda.lua](widgets/agenda.lua) | Coming events from the calendar, grouped by day; "+N more" when they do not fit. One row high: no headings, other days' events start with the weekday. 560 pixels wide or more: two columns | `look_ahead` (days) |
 | [widgets/clock.lua](widgets/clock.lua) | Day and date; the day of the month large from 2 × 2 (beside the weekday from 3 columns wide) | `big_date` |
 | [widgets/days.lua](widgets/days.lua) | Coming days' forecast, as many as fit; icons when two rows high or more. At least 2 × 1 | `days`, `icons` |

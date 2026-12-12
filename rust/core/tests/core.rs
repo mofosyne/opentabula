@@ -11,7 +11,6 @@ use opentabula_core::settings::*;
 use opentabula_core::slots::Value;
 use opentabula_core::webapi::{api_document, Endpoint, ROUTES};
 
-
 fn black_pixels(frame: &[u8]) -> u32 {
     frame.iter().map(|b| b.count_zeros()).sum()
 }
@@ -263,7 +262,16 @@ fn calendar_setting() {
     assert_eq!(send(&mut access, "ABCDEFGH", &form, true), 400);
     form.remove = "1".into();
     let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false).unwrap();
-    assert_eq!(change, Change::Calendar(None));
+    assert_eq!(change, Change::Calendar(None)); // Keeping it in flash is the owner's choice, from anywhere: it sends no address.
+    form.remove = String::new();
+    form.keep = "1".into();
+    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false).unwrap();
+    assert_eq!(change, Change::CalendarKeep(true));
+    form.keep = "0".into();
+    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false).unwrap();
+    assert_eq!(change, Change::CalendarKeep(false));
+    form.keep = "yes".into();
+    assert_eq!(send(&mut access, "ABCDEFGH", &form, false), 400);
 }
 
 #[test]

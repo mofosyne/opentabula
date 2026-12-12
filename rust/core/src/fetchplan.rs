@@ -15,19 +15,22 @@ pub struct Uses {
     pub calendar: bool,
     /// The `sensors` or `room` slot: a new reading may then change the screen.
     pub sensors: bool,
+    /// The time of day (hours or minutes): the screen changes as the clock goes on.
+    pub clock: bool,
 }
 
 impl Default for Uses {
     fn default() -> Self {
-        Uses { calendar: true, sensors: true }
+        Uses { calendar: true, sensors: true, clock: false }
     }
 }
 
 impl Uses {
     /// From the names of the slots a drawing asked for.
     pub fn from_read<'a>(names: impl IntoIterator<Item = &'a str>) -> Uses {
-        let mut uses = Uses { calendar: false, sensors: false };
+        let mut uses = Uses { calendar: false, sensors: false, clock: false };
         for name in names {
+            uses.clock |= name == "@clock";
             uses.calendar |= name == "cal";
             uses.sensors |= name == "sensors" || name == "room";
         }
@@ -59,11 +62,11 @@ mod tests {
 
     #[test]
     fn fetches_what_the_screen_reads() {
-        assert_eq!(Uses::from_read(["cal", "page"]), Uses { calendar: true, sensors: false });
-        assert_eq!(Uses::from_read(["weather"]), Uses { calendar: false, sensors: false });
-        assert_eq!(Uses::from_read([]), Uses { calendar: false, sensors: false });
+        assert_eq!(Uses::from_read(["cal", "page"]), Uses { calendar: true, sensors: false, clock: false });
+        assert_eq!(Uses::from_read(["weather", "@clock"]), Uses { calendar: false, sensors: false, clock: true });
+        assert_eq!(Uses::from_read([]), Uses { calendar: false, sensors: false, clock: false });
         assert!(Uses::from_read(["room"]).sensors && Uses::from_read(["sensors"]).sensors);
-        assert_eq!(Uses::default(), Uses { calendar: true, sensors: true });
+        assert_eq!(Uses::default(), Uses { calendar: true, sensors: true, clock: false });
     }
 
     #[test]

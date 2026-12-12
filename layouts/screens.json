@@ -31,6 +31,67 @@
     }
   },
   {
+    "id": "month",
+    "name": "Month",
+    "about": "This month as a grid, with your events in each day.",
+    "needs": ["calendar"],
+    "scene": {
+      "widgets": [
+        { "script": "../widgets/month.lua", "at": [0, 0], "size": [4, 4] }
+      ]
+    }
+  },
+  {
+    "id": "month-events",
+    "name": "Month and events",
+    "about": "This month with busy days marked, and the coming events beside it.",
+    "needs": ["calendar"],
+    "scene": {
+      "grid": [40, 24],
+      "widgets": [
+        { "script": "../widgets/month.lua", "at": [0, 0], "size": [13, 20], "border": "right" },
+        { "script": "../widgets/agenda.lua", "at": [13, 0], "size": [7, 20] }
+      ]
+    }
+  },
+  {
+    "id": "two-weeks",
+    "name": "Two weeks",
+    "about": "This week and the next with your events, and the weather for the coming days.",
+    "needs": ["location", "calendar"],
+    "scene": {
+      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
+      "widgets": [
+        { "script": "../widgets/month.lua", "at": [0, 0], "size": [4, 3], "settings": { "span": "2 weeks" } },
+        { "script": "../widgets/days.lua", "at": [0, 3], "size": [4, 1], "inputs": { "weather": "forecast" } }
+      ]
+    }
+  },
+  {
+    "id": "year",
+    "name": "Year",
+    "about": "The next twelve months, busy days in black.",
+    "needs": ["calendar"],
+    "scene": {
+      "widgets": [
+        { "script": "../widgets/month.lua", "at": [0, 0], "size": [4, 4], "settings": { "span": "year" } }
+      ]
+    }
+  },
+  {
+    "id": "clock",
+    "name": "Clock",
+    "about": "The time, large, and the weather for the coming days. Redrawn every 3 minutes, less often on a low battery.",
+    "needs": ["location"],
+    "scene": {
+      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [4, 2], "settings": { "time": true } },
+        { "script": "../widgets/days.lua", "at": [0, 2], "size": [4, 2], "inputs": { "weather": "forecast" } }
+      ]
+    }
+  },
+  {
     "id": "news",
     "name": "News",
     "about": "Headlines from one RSS or Atom feed you choose, with the date and the weather.",

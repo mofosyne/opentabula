@@ -111,9 +111,14 @@ pub struct Outcome {
     pub milliseconds: u32,
     /// What the script printed.
     pub log: String,
-    /// The slots a draw run asked for, each once, there or not.
+    /// The slots a draw run asked for, each once, there or not; and [`CLOCK`] if it read the
+    /// time of day.
     pub read: Vec<String>,
 }
+
+/// Among [`Outcome::read`]: the script read the hour or minute, so its drawing changes as the
+/// clock goes on. Not a slot name (those cannot start with "@").
+pub const CLOCK: &str = "@clock";
 
 #[repr(C)]
 struct CContext {
@@ -539,6 +544,15 @@ unsafe extern "C" fn ot_slot(ctx: *mut c_void, name: *const c_char, data: *mut *
     *data = run.encoded.as_ptr();
     *len = run.encoded.len();
     0
+}
+
+/// Noted as the name [`CLOCK`] among the slots read: the drawing changes by the minute.
+#[no_mangle]
+unsafe extern "C" fn ot_read_clock(ctx: *mut c_void) {
+    let run = run_of(ctx);
+    if !run.read.iter().any(|n| n == CLOCK) {
+        run.read.push(CLOCK.to_string());
+    }
 }
 
 #[no_mangle]
@@ -1004,7 +1018,9 @@ pub fn api_markdown() -> String {
         ("print(...)", "Write to the device log."),
         (
             "ctx.time([format])",
-            "Local time with strftime codes aAbBdeHIjmMpSyY%. Default \"%H:%M\". nil if the clock is not set.",
+            "Local time with strftime codes aAbBdeHIjmMpSyY%. Default \"%H:%M\". nil if the clock is not set. \
+             Reading the hour or minute (H I M p S) makes the screen a clock: the device redraws it every 3 \
+             minutes with a partial refresh, every 15 minutes or hourly on a low battery.",
         ),
         ("ctx.battery()", "Returns percent, volts. nil if unknown."),
         (
@@ -1045,8 +1061,11 @@ pub fn api_markdown() -> String {
             "ical.parse(text [, days])",
             "Reads one whole iCalendar text in the device's time zone, as the calendar slot is read, and gives the \
              same table: `today`, `tomorrow` (\"YYYY-MM-DD\"), `events` (each `date`, `title`, `all_day`, and where \
-             they apply `start`, `end` and `until`), `more`, `skipped`, `incomplete`. `days` (1 to 31, default 8) \
-             is how far ahead events are kept. nil and a message if the text is not one whole calendar; an error \
+             they apply `start`, `end` and `until`), `more`, `skipped`, `incomplete`, and for month and year views \
+             `first` (\"YYYY-MM-DD\", 37 days ago), `busy` (a digit a day from `first` to a year ahead: the \
+             events that day, 9 for nine or more) and `days` (up to three titles a day from `first` to six weeks \
+             ahead: `d` days from `first`, `s` the title cut to 24 bytes, `t` its start). `days` (1 to 31, \
+             default 8) is how far ahead events are listed. nil and a message if the text is not one whole calendar; an error \
              if the clock is not set. Up to 512 KB.",
         ),
         ("json.decode(text)", "A Lua value, or nil and a message if it is not valid JSON. null becomes nil."),

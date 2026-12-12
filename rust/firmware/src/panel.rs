@@ -1,9 +1,11 @@
-//! UC8179 full refresh, as in firmware/src/hw/epd_uc8179.cpp.
+//! UC8179 full and partial refresh, as in firmware/src/hw/epd_uc8179.cpp. The partial
+//! refresh's command values follow Seeed's UC8179_Defines.h (docs/CONTEXT.md, "Partial refresh").
 
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Input, Output, PinDriver};
 use esp_idf_svc::hal::spi::{SpiDeviceDriver, SpiDriver};
 use esp_idf_svc::sys::{esp_timer_get_time, EspError};
+use opentabula_core::clock::Window;
 
 pub struct Panel<'d> {
     pub spi: SpiDeviceDriver<'d, SpiDriver<'d>>,
@@ -48,9 +50,8 @@ impl Panel<'_> {
         }
     }
 
-    /// Shows the frame. Returns how long the refresh kept the panel busy, in ms,
-    /// or None if it never signalled a completed refresh.
-    pub fn show(&mut self, frame: &[u8]) -> Result<Option<i64>, EspError> {
+    /// A hardware reset, which also wakes the controller from deep sleep.
+    fn wake(&mut self) -> Result<(), EspError> {
         self.cs.set_high()?;
         self.reset.set_high()?;
         FreeRtos::delay_ms(20);
@@ -59,23 +60,12 @@ impl Panel<'_> {
         self.reset.set_high()?;
         FreeRtos::delay_ms(20);
         self.wait_idle();
+        Ok(())
+    }
 
-        self.command(0x01, &[0x07, 0x07, 0x3F, 0x3F])?;
-        self.command(0x04, &[])?;
-        self.wait_idle();
-        self.command(0x00, &[0x1F])?;
-        self.command(0x61, &[0x03, 0x20, 0x01, 0xE0])?;
-        self.command(0x15, &[0x00])?;
-        self.command(0x50, &[0x29, 0x07])?;
-        self.command(0x60, &[0x22])?;
-        self.command(0x10, &[])?;
-        let white = [0xFFu8; 100];
-        for _ in 0..frame.len() / white.len() {
-            self.transfer(true, &white)?;
-        }
-        self.command(0x13, &[])?;
-        self.transfer(true, frame)?;
-
+    /// Refreshes, then powers off and puts the controller to deep sleep. How long BUSY was
+    /// held, in ms, or None if it never signalled a completed refresh.
+    fn refresh_and_sleep(&mut self) -> Result<Option<i64>, EspError> {
         self.command(0x12, &[])?;
         let start = now_ms();
         let mut was_busy = false;
@@ -93,5 +83,85 @@ impl Panel<'_> {
         self.wait_idle();
         self.command(0x07, &[0xA5])?;
         Ok(done)
+    }
+
+    /// The window's rows of a whole frame, after the command that selects a buffer.
+    fn send_window(&mut self, command: u8, frame: &[u8], window: Window) -> Result<(), EspError> {
+        const STRIDE: usize = 800 / 8;
+        self.command(command, &[])?;
+        let (x, w) = (window.x as usize / 8, window.w as usize / 8);
+        for row in window.y as usize..(window.y + window.h) as usize {
+            let start = row * STRIDE + x;
+            self.transfer(true, &frame[start..start + w])?;
+        }
+        Ok(())
+    }
+
+    /// Changes only `window` from `previous` (what the panel shows) to `frame`, with the
+    /// partial waveform: about a second, but it leaves faint ghosts, so a full refresh must
+    /// follow now and then. Both are whole frames. As [`Panel::show`] for the result.
+    pub fn show_partial(&mut self, previous: &[u8], frame: &[u8], window: Window) -> Result<Option<i64>, EspError> {
+        let fits = window.x >= 0
+            && window.y >= 0
+            && window.w > 0
+            && window.h > 0
+            && window.x % 8 == 0
+            && window.w % 8 == 0
+            && window.x + window.w <= 800
+            && window.y + window.h <= 480
+            && previous.len() == 48_000
+            && frame.len() == 48_000;
+        if !fits {
+            return Ok(None);
+        }
+        self.wake()?;
+        self.command(0x00, &[0x1F])?; // black and white, waveforms from OTP
+        self.command(0x04, &[])?; // power on
+        self.wait_idle();
+        self.command(0xE0, &[0x02])?; // use the temperature given next
+        self.command(0xE5, &[0x6E])?; // the value that selects the partial waveform
+        self.command(0x50, &[0xA9, 0x07])?; // 1 = white, border left floating
+        let (right, bottom) = (window.x + window.w - 1, window.y + window.h - 1);
+        self.command(0x91, &[])?; // partial mode
+        self.command(
+            0x90,
+            &[
+                (window.x >> 8) as u8,
+                window.x as u8,
+                (right >> 8) as u8,
+                right as u8,
+                (window.y >> 8) as u8,
+                window.y as u8,
+                (bottom >> 8) as u8,
+                bottom as u8,
+                0x01,
+            ],
+        )?;
+        self.send_window(0x10, previous, window)?; // the reset lost the controller's copy
+        self.send_window(0x13, frame, window)?;
+        self.refresh_and_sleep()
+    }
+
+    /// Shows the frame with a full refresh. Returns how long the refresh kept the panel busy,
+    /// in ms, or None if it never signalled a completed refresh.
+    pub fn show(&mut self, frame: &[u8]) -> Result<Option<i64>, EspError> {
+        self.wake()?;
+
+        self.command(0x01, &[0x07, 0x07, 0x3F, 0x3F])?;
+        self.command(0x04, &[])?;
+        self.wait_idle();
+        self.command(0x00, &[0x1F])?;
+        self.command(0x61, &[0x03, 0x20, 0x01, 0xE0])?;
+        self.command(0x15, &[0x00])?;
+        self.command(0x50, &[0x29, 0x07])?;
+        self.command(0x60, &[0x22])?;
+        self.command(0x10, &[])?;
+        let white = [0xFFu8; 100];
+        for _ in 0..frame.len() / white.len() {
+            self.transfer(true, &white)?;
+        }
+        self.command(0x13, &[])?;
+        self.transfer(true, frame)?;
+        self.refresh_and_sleep()
     }
 }
