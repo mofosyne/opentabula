@@ -17,24 +17,8 @@
     }
   },
   {
-    "id": "home",
-    "name": "Home",
-    "about": "The date, your calendar and the weather together.",
-    "needs": ["location", "calendar"],
-    "scene": {
-      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
-      "widgets": [
-        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
-        { "script": "../widgets/outlook.lua", "at": [2, 0], "size": [2, 1], "inputs": { "weather": "forecast" } },
-        { "script": "../widgets/agenda.lua", "at": [0, 1], "size": [2, 3] },
-        { "script": "../widgets/hourly.lua", "at": [2, 1], "size": [2, 2], "inputs": { "weather": "forecast" } },
-        { "script": "../widgets/days.lua", "at": [2, 3], "size": [2, 1], "inputs": { "weather": "forecast" } }
-      ]
-    }
-  },
-  {
     "id": "agenda",
-    "name": "Agenda",
+    "name": "Calendar",
     "about": "Mostly your calendar, with the date and the coming days' weather.",
     "needs": ["location", "calendar"],
     "scene": {
@@ -61,6 +45,92 @@
         { "script": "../widgets/headlines.lua", "at": [0, 1], "size": [2, 3], "inputs": { "news": "news" } },
         { "script": "../widgets/latest.lua", "at": [2, 0], "size": [2, 2], "inputs": { "news": "news" } },
         { "script": "../widgets/days.lua", "at": [2, 2], "size": [2, 2], "inputs": { "weather": "forecast" } }
+      ]
+    }
+  },
+  {
+    "id": "home",
+    "name": "Home",
+    "about": "The date, your calendar and the weather together.",
+    "needs": ["location", "calendar"],
+    "scene": {
+      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+        { "script": "../widgets/outlook.lua", "at": [2, 0], "size": [2, 1], "inputs": { "weather": "forecast" } },
+        { "script": "../widgets/agenda.lua", "at": [0, 1], "size": [2, 3] },
+        { "script": "../widgets/hourly.lua", "at": [2, 1], "size": [2, 2], "inputs": { "weather": "forecast" } },
+        { "script": "../widgets/days.lua", "at": [2, 3], "size": [2, 1], "inputs": { "weather": "forecast" } }
+      ]
+    }
+  },
+  {
+    "id": "home-assistant",
+    "name": "Home Assistant",
+    "about": "Up to four readings from Home Assistant (a temperature, a door, a power meter), with the date and the weather.",
+    "needs": ["location", "home assistant"],
+    "scene": {
+      "sources": [
+        { "id": "home", "script": "../sources/homeassistant.lua" },
+        { "id": "forecast", "script": "../sources/open-meteo.lua" }
+      ],
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+        { "script": "../widgets/readings.lua", "at": [0, 1], "size": [2, 3], "inputs": { "readings": "home" } },
+        { "script": "../widgets/now.lua", "at": [2, 0], "size": [2, 2], "inputs": { "weather": "forecast" } },
+        { "script": "../widgets/days.lua", "at": [2, 2], "size": [2, 2], "inputs": { "weather": "forecast" } }
+      ]
+    }
+  },
+  {
+    "id": "notifications",
+    "name": "Notifications",
+    "about": "The latest messages of an ntfy topic: from your scripts, your server or your phone.",
+    "needs": ["location", "ntfy"],
+    "scene": {
+      "sources": [
+        { "id": "house", "script": "../sources/ntfy.lua" },
+        { "id": "forecast", "script": "../sources/open-meteo.lua" }
+      ],
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
+        { "script": "../widgets/headlines.lua", "at": [0, 1], "size": [2, 3], "inputs": { "news": "house" } },
+        { "script": "../widgets/latest.lua", "at": [2, 0], "size": [2, 2], "inputs": { "news": "house" } },
+        { "script": "../widgets/days.lua", "at": [2, 2], "size": [2, 2], "inputs": { "weather": "forecast" } }
+      ]
+    }
+  },
+  {
+    "id": "message-board",
+    "name": "Message board",
+    "about": "A note anyone on your network leaves from a phone, on a page the device serves, with the date and the weather.",
+    "needs": ["location", "server mode"],
+    "scene": {
+      "sources": [
+        { "id": "sticky", "script": "../sources/sticky.lua" },
+        { "id": "forecast", "script": "../sources/open-meteo.lua" }
+      ],
+      "widgets": [
+        { "script": "../widgets/sticky.lua", "at": [0, 0], "size": [2, 4], "inputs": { "note": "sticky" } },
+        { "script": "../widgets/clock.lua", "at": [2, 0], "size": [2, 1] },
+        { "script": "../widgets/days.lua", "at": [2, 1], "size": [2, 3], "inputs": { "weather": "forecast" } }
+      ]
+    }
+  },
+  {
+    "id": "meeting-room",
+    "name": "Meeting room",
+    "about": "Whether a room is free and today's bookings, which people make from a phone on a page the device serves.",
+    "needs": ["location", "server mode"],
+    "scene": {
+      "sources": [
+        { "id": "bookings", "script": "../sources/bookings.lua" },
+        { "id": "forecast", "script": "../sources/open-meteo.lua" }
+      ],
+      "widgets": [
+        { "script": "../widgets/room.lua", "at": [0, 0], "size": [2, 4], "inputs": { "bookings": "bookings" } },
+        { "script": "../widgets/clock.lua", "at": [2, 0], "size": [2, 1] },
+        { "script": "../widgets/days.lua", "at": [2, 1], "size": [2, 3], "inputs": { "weather": "forecast" } }
       ]
     }
   }

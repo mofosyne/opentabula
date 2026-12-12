@@ -34,6 +34,15 @@ label.toggle { display: inline-flex; gap: 6px; align-items: center; color: var(-
 .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .thumb i { position: absolute; border: 1px solid #555; }
 #remove-scene { align-self: center; }
+.thumb i b { position: absolute; left: 3px; top: 1px; font: 600 9px/1.2 system-ui, sans-serif; color: #333; }
+.card.add .thumb { color: var(--accent); font-size: 32px; }
+#picker { max-width: min(980px, 94vw); border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); padding: 16px 18px; }
+#picker::backdrop { background: rgba(0, 0, 0, 0.45); }
+#picker h2 { margin: 0 0 4px; }
+#picker-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 12px 0; }
+#picker-list .card { display: grid; align-content: start; }
+#picker-list .card b { font-size: 14px; }
+#picker-list .card .about, #picker-list .card .needs { color: var(--muted); font-size: 12px; }
 main { display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 16px; padding: 16px; max-width: 1440px; align-items: start; }
 #code-view { margin-top: 18px; }
 #inspector a { color: var(--accent); }
@@ -145,6 +154,12 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
   <button id="save" class="primary">Save</button>
 </header>
 <div id="strip" role="group" aria-label="Saved scenes" hidden></div>
+<dialog id="picker" aria-labelledby="picker-title">
+  <h2 id="picker-title">Add a scene</h2>
+  <p class="hint">Start from a ready-made screen and change it, or from a blank one. Nothing is saved until you press Save.</p>
+  <div id="picker-list"></div>
+  <button type="button" id="picker-close">Cancel</button>
+</dialog>
 <main>
   <aside id="palette">
     <div id="screens-box" hidden>
@@ -407,7 +422,7 @@ function renderFlow() {
   originKeys.forEach(k => { const o = m.origins.get(k), b = builtinOf(k);
     node(cols.o, at.o.get(k), o.label, o.sub, (o.private ? "private" : "") + (b && b === selectedBuiltin ? " selected" : ""), o.label, false, b ? () => selectBuiltin(b) : null); });
   dataKeys.forEach(k => { const d = m.data.get(k); const n = k.startsWith("s:") ? sources.findIndex(s => "s:" + s.id === k) : -1;
-    node(cols.d, at.d.get(k), d.label, d.unused ? "no widget uses it" : d.sub, "data" + (d.private ? " private" : "") + (d.unused ? " unused" : "") + ((n >= 0 && n === selectedSource) || builtinOf(k) === selectedBuiltin ? " selected" : ""), undefined, false, n >= 0 ? () => selectSource(n) : builtinOf(k) ? () => selectBuiltin(builtinOf(k)) : null); });
+    node(cols.d, at.d.get(k), d.label, d.unused ? "no widget uses it" : d.sub, "data" + (d.private ? " private" : "") + (d.unused ? " unused" : "") + ((n >= 0 && n === selectedSource) || (selectedBuiltin && builtinOf(k) === selectedBuiltin) ? " selected" : ""), undefined, false, n >= 0 ? () => selectSource(n) : builtinOf(k) ? () => selectBuiltin(builtinOf(k)) : null); });
   m.widgets.forEach((w, i) =>
     node(cols.w, y(i), w.label, w.missing.length ? `no data for ${w.missing.join(", ")}` : w.sub, i === selected ? "selected" : "", w.label, w.missing.length > 0, () => select(i)));
   const list = document.getElementById("flow-list");
@@ -853,6 +868,7 @@ function changed() {
   savedLabel.classList.add("dirty");
   draw();
   schedulePreview();
+  if (saved && !saved.scenes[slot]) showSlots();  // the new scene's card shows its boxes
 }
 
 function remove(i) {
@@ -1060,7 +1076,8 @@ async function loadScene() {
   const reply = await fetch("/scenes.json");
   if (reply.ok) {
     saved = await reply.json();
-    if (slot === null) slot = saved.slot;
+    // A new scene that was never saved goes on Revert or reload.
+    if (slot === null || (!saved.scenes[slot] && slot !== saved.slot)) slot = saved.slot;
     showSlots();
     showScene(structuredClone(saved.scenes[slot] || { grid: [40, 24], widgets: [] }));
     drawThumbnails();
@@ -1071,10 +1088,16 @@ async function loadScene() {
 }
 
 // Ready-made screens (/screens.json): picking one fills the grid, unsaved.
+let screens = [];
+const NEEDS = { location: "your location (device settings)", calendar: "a calendar (device settings)", feed: "a feed address (click the news source)",
+  "home assistant": "a Home Assistant address and token (click the home source)", ntfy: "an ntfy topic address (click the house source)",
+  "server mode": "server mode, on mains power (device settings)" };
+const needsText = screen => screen.needs.length ? "Needs " + screen.needs.map(n => NEEDS[n] || n).join(", ") + "." : "";
 async function loadScreens() {
   const reply = await fetch("/screens.json");
   if (!reply.ok) return;
-  const screens = await reply.json();
+  screens = await reply.json();
+  if (saved) return;  // on the device, ready-made screens come with "Add scene"
   const select = document.getElementById("screens");
   for (const [i, screen] of screens.entries()) select.add(new Option(screen.name, i));
   select.addEventListener("change", () => {
@@ -1083,9 +1106,7 @@ async function loadScreens() {
     if (!screen || (placed.length && !confirm(`Replace what is on the grid with "${screen.name}"?`))) return;
     showScene(structuredClone(screen.scene));
     changed();
-    const needs = { location: "your location (device settings)", calendar: "a calendar (device settings)", feed: "a feed address (click the news source)" };
-    document.getElementById("screens-note").textContent = screen.about
-      + (screen.needs.length ? " Needs " + screen.needs.map(n => needs[n] || n).join(", ") + "." : "");
+    document.getElementById("screens-note").textContent = screen.about + " " + needsText(screen);
   });
   document.getElementById("screens-box").hidden = false;
 }
@@ -1095,31 +1116,40 @@ async function loadScreens() {
 const thumbs = [];
 
 function thumbnail(i) {
+  return sceneThumb(saved.scenes[i], thumbs[i]);
+}
+
+// A scene's picture, or its widgets' boxes (named, with `names`) until there is one.
+function sceneThumb(scene, image, names) {
   const thumb = document.createElement("span");
   thumb.className = "thumb";
-  const scene = saved.scenes[i];
   if (!scene) thumb.textContent = "+";
-  else if (thumbs[i]) thumb.append(Object.assign(new Image(), { src: thumbs[i], alt: "" }));
+  else if (image) thumb.append(Object.assign(new Image(), { src: image, alt: "" }));
   else for (const w of scene.widgets) {
     // A scene without "grid" counts blocks of 5 by 5 cells.
     const [cw, ch] = scene.grid || [200, 120];
     const box = document.createElement("i");
     box.style.cssText = `left:${w.at[0] * cw / 8}%;top:${w.at[1] * ch / 4.8}%;width:${w.size[0] * cw / 8}%;height:${w.size[1] * ch / 4.8}%`;
+    if (names) box.append(Object.assign(document.createElement("b"), { textContent: nameOf(w.script) }));
     thumb.append(box);
   }
   return thumb;
 }
 
+// Only the saved scenes show, and one being made; "Add scene" takes a free place, of the few
+// the device keeps.
 function showSlots() {
   const strip = document.getElementById("strip");
-  const cards = saved.scenes.map((scene, i) => {
+  const shown = saved.scenes.map((scene, i) => i).filter(i => saved.scenes[i] || i === slot);
+  const cards = shown.map(i => {
+    const scene = saved.scenes[i];
     const card = document.createElement("button");
     card.type = "button";
     card.className = "card";
     card.setAttribute("aria-pressed", i === slot);
     const label = document.createElement("span");
-    label.textContent = `Scene ${i + 1}${i === saved.slot ? " · on screen" : scene ? "" : " · empty"}`;
-    card.append(thumbnail(i), label);
+    label.textContent = `Scene ${i + 1}${i === saved.slot ? " · on screen" : scene ? "" : " · new, not saved"}`;
+    card.append(scene ? thumbnail(i) : sceneThumb(JSON.parse(sceneJson()), null, true), label);
     card.addEventListener("click", () => {
       if (i === slot) return;
       if (dirty && !confirm("Throw away the changes since the last save?")) return;
@@ -1128,6 +1158,15 @@ function showSlots() {
     });
     return card;
   });
+  const free = saved.scenes.findIndex((scene, i) => !scene && i !== slot);
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "card add";
+  add.disabled = free < 0;
+  add.title = free < 0 ? `The device keeps ${saved.scenes.length} scenes: remove one to add another.` : "";
+  add.append(sceneThumb(null), Object.assign(document.createElement("span"), { textContent: free < 0 ? `Add scene (${saved.scenes.length} at most)` : "Add scene" }));
+  add.addEventListener("click", () => openPicker(free));
+  cards.push(add);
   const remove = Object.assign(document.createElement("button"), { type: "button", id: "remove-scene", textContent: "Remove scene" });
   remove.hidden = !(slot > 0 && saved.scenes[slot]);
   remove.addEventListener("click", removeScene);
@@ -1148,6 +1187,33 @@ async function drawThumbnails() {
     showSlots();
   }
 }
+
+function openPicker(free) {
+  const list = document.getElementById("picker-list");
+  const choice = (name, about, needs, scene) => {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "card";
+    card.append(sceneThumb(scene.widgets.length ? scene : { widgets: [] }, null, true),
+      Object.assign(document.createElement("b"), { textContent: name }),
+      Object.assign(document.createElement("span"), { className: "about", textContent: about }));
+    if (needs) card.append(Object.assign(document.createElement("span"), { className: "needs", textContent: needs }));
+    card.addEventListener("click", () => {
+      if (dirty && !confirm("Throw away the changes since the last save?")) return;
+      document.getElementById("picker").close();
+      slot = free;
+      showScene(structuredClone(scene));
+      changed();
+      showSlots();
+      showStatus(`New scene ${free + 1}: ${name}. ${needs} Press Save to keep it.`.replace(/\s+/g, " "), true);
+    });
+    return card;
+  };
+  list.replaceChildren(...screens.map(sc => choice(sc.name, sc.about, needsText(sc), sc.scene)),
+    choice("Blank", "An empty screen: drag widgets onto it.", "", { grid: [40, 24], widgets: [] }));
+  document.getElementById("picker").showModal();
+}
+document.getElementById("picker-close").addEventListener("click", () => document.getElementById("picker").close());
 
 async function removeScene() {
   if (!confirm(`Remove scene ${slot + 1} from the device?`)) return;

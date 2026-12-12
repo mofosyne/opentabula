@@ -55,7 +55,7 @@ The device's web page offers these; its editor (`/editor`) places widgets freely
 |---|---|
 | ![Weather screen](docs/screens/weather.png) | ![Home screen: calendar and weather](docs/screens/home.png) |
 | **Agenda** | **News** |
-| ![Agenda screen: mostly calendar](docs/screens/agenda.png) | ![News screen: headlines from a feed](docs/screens/news.png) |
+| ![Calendar screen: mostly calendar](docs/screens/agenda.png) | ![News screen: headlines from a feed](docs/screens/news.png) |
 
 ## Build and flash
 

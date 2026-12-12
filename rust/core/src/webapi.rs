@@ -168,7 +168,7 @@ pub const ROUTES: [Route; 37] = [
         post: false,
         path: "/screens.json",
         content_type: "application/json",
-        doc: "The ready-made screens the page offers: `[{id, name, about, needs, scene}]`. A `scene` goes to `/preview` or `/settings/scene` as it is; `needs` lists `location`, `calendar` or `feed` (the address of the source `news`).",
+        doc: "The ready-made screens the page offers: `[{id, name, about, needs, scene}]`. A `scene` goes to `/preview` or `/settings/scene` as it is; `needs` lists what the owner still has to give: `location`, `calendar`, `feed` (the address of the source `news`), `home assistant` (the source `home`), `ntfy` (the source `house`) or `server mode`.",
     },
     Route {
         endpoint: Endpoint::Location,
