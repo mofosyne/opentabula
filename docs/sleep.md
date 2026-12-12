@@ -38,19 +38,19 @@ Then the power decides:
 
 ## Waking
 
-- A timer, set for the earliest of: the next forecast, the next source run, the moment data
+- A timer, set for the earliest of: the next source run (the forecast is one), the calendar, the moment data
   becomes out of date, and the next change that time alone brings (below). Never less than 30
   seconds, never more than a day.
 - **Redraw without Wi-Fi:** at midnight, when one of today's events ends, and a day after the last
   panel refresh. The calendar is moved on from what was fetched: ended events leave, "tomorrow"
   becomes "today". The panel is refreshed at least daily, changed or not.
-- A source within its tolerance shares the forecast's Wi-Fi session, and a forecast due within 10
-  minutes shares a source's. The screen is drawn once, after both, and refreshed only if the
-  picture differs from the one on the panel.
+- Sources within their tolerance share one Wi-Fi session, and so does the calendar. The screen is
+  drawn once, after them, and refreshed only if the picture differs from the one on the panel.
 - The three buttons (GPIO 2, 3 and 5, low when pressed). Top or bottom switches saved scenes, or refreshes when there is only one. The next scheduled scene change is one of the wake times. A button that
   is held or stuck when the device goes to sleep does not wake it.
-- On battery a failed forecast backs off as sources do (a quarter of 30 minutes but at least 10
-  minutes, then 30, 60 and at most 120), instead of retrying every 2 minutes.
+- On battery a failed source backs off (a quarter of its interval but at least 10 minutes, then
+  its interval, doubling up to the longer of that and 2 hours), instead of retrying every 2
+  minutes. For the forecast, every 30 minutes: 10, 30, 60, 120.
 
 - **Sensor readings** have a schedule of their own, and may wake the board for a reading alone: see
   [sensors.md](sensors.md). What is fetched, and how often, depends on what the screen shows.
@@ -58,8 +58,8 @@ Then the power decides:
 ## Quiet hours
 
 `quiet 23:00-06:00` on the USB console (`quiet off` ends it); none by default. In those hours a
-device on battery that wakes by itself does not use Wi-Fi: the forecast and sources wait for the
-end. The screen is still redrawn for the date and the calendar, and a button still fetches. Set on
+device on battery that wakes by itself does not use Wi-Fi: the sources (the forecast
+among them) wait for the end. The screen is still redrawn for the date and the calendar, and a button still fetches. Set on
 the console only.
 
 ## Low and empty battery
@@ -77,7 +77,8 @@ the console only.
 
 ## Kept across sleep
 
-- In flash, as before: settings, data sets, the forecast.
+- In flash, as before: settings and the sources' data sets, the forecast's among them (which
+  also gives the time zone).
 - In RTC memory (6 KB), which a reset or power cut empties: the schedule, a hash of the picture on
   the panel, the time zone, wake counts, and the calendar. **The calendar is never written to
   flash.** If it does not fit, it is left out and fetched again on the next wake.
@@ -114,17 +115,30 @@ Unplugged from the computer, 2026-12-05: a physical button woke a sleeping board
 not noted). It joined Wi-Fi and, with the battery reading 4.12 V, stayed awake in `auto` as "on
 mains power", as the table above says.
 
+On the battery alone, 2026-12-11 to 12, about 29 hours (unplugged about 18:45 Melbourne time, a
+board flashed an hour before with the forecast as a Lua source; from `sensors.csv` and
+`status.json`):
+
+- It woke on the timer every 30 minutes, for the forecast source, and was awake 11 to 14 s each
+  time, Wi-Fi included. 45 timer wakes since the start, none from a button.
+- Quiet hours (23:00 to 06:00) both nights: no Wi-Fi from the last wake before 23:00 until 06:00
+  (`wifi_off_s` grew to 26,132 s), hourly wakes for a sensor reading alone of about 0.1 s, and a
+  wake at midnight to redraw the date. They fell at the right local hours, so the time zone was
+  kept across the sleeps.
+- After it, the forecast source's status was `ok`.
+- The battery read 4.106 V when unplugged and 4.084 to 4.094 V for the rest. That is too flat to
+  estimate battery life from.
+
 **A fault found and fixed:** the version first published (commit `4e47731`) could read the battery
 before the voltage divider had settled, because a one-tick delay may end at once. A missing or low
 reading could then keep a battery device awake. The reading now waits 30 ms.
 
 ## Not tried
 
-- Sleeping and waking on the timer on the battery alone, and charging from a charger without data.
+- Charging from a charger without data.
 - What each of the three buttons does after waking the board.
 - Midnight, event-end and daily redraws on the board (host tests only).
 - The calendar carried across sleep, and a failed fetch backing off.
-- A source fetched on a wake, and its status carried across the sleep.
 - The buttons and settings page while the battery reads empty.
 - The low and empty voltages against a battery running down.
 - Any measurement of current or charge.
