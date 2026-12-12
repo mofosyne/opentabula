@@ -18,7 +18,7 @@ use opentabula_core::{dates, zip};
 use crate::fetch::{FetchEnv, HttpReply};
 use crate::manifest::{normalize_secret_site, normalize_secret_text, Kind, Manifest};
 use crate::package::{self, Package, PackageKind, Part};
-use crate::scene::{self, Placed, BUILTIN_SLOTS};
+use crate::scene::{self, Placed, SourceSpec, BUILTIN_SLOTS};
 use crate::{run_fetch, Context, Limits};
 
 /// The most of a previewed data set sent back, as JSON text.
@@ -130,7 +130,7 @@ fn sample_calendar(context: &Context) -> Option<Value> {
 }
 
 /// The slots a preview draws with: the host's, with its calendar replaced by the made-up one.
-fn preview_slots(slots: &Value, context: &Context) -> Value {
+pub fn preview_slots(slots: &Value, context: &Context) -> Value {
     let mut out = match slots {
         Value::Map(entries) => Value::Map(entries.iter().filter(|(k, _)| k != "cal").cloned().collect()),
         _ => Value::map(),
@@ -352,6 +352,7 @@ pub fn sample_for_kind(kind: &str) -> Option<Value> {
         "bookings/1" => include_str!("../../../tests/fixtures/data/bookings.json"),
         "note/1" => include_str!("../../../tests/fixtures/data/sticky.json"),
         "readings/1" => include_str!("../../../tests/fixtures/data/home.json"),
+        "weather/1" => include_str!("../../../tests/fixtures/data/forecast.json"),
         _ => return None,
     };
     from_json(text)
@@ -370,6 +371,20 @@ pub fn add_sample_inputs(placed: &mut [Placed], data: &mut Value, manifests: &dy
             let id = format!("sample:{}", input.accepts);
             data.set(&id, sample);
             p.inputs.push((input.name.clone(), id));
+        }
+    }
+}
+
+/// For a preview of a scene not yet on the device (a ready-made one): a source that has
+/// fetched nothing reads made-up data of the kind it provides, when there is some.
+pub fn add_sample_sources(sources: &[SourceSpec], data: &mut Value, manifests: &dyn Fn(&str) -> Option<String>) {
+    for spec in sources {
+        if data.get(&spec.id).is_some() {
+            continue;
+        }
+        let provides = manifests(&spec.script).and_then(|text| Manifest::parse(&text).ok()).and_then(|m| m.provides);
+        if let Some(sample) = provides.as_deref().and_then(sample_for_kind) {
+            data.set(&spec.id, sample);
         }
     }
 }
@@ -824,6 +839,14 @@ mod tests {
         add_sample_inputs(&mut placed, &mut data, &manifests);
         assert_eq!(placed[0].inputs, vec![("stock".to_string(), "sample:inventory/1".to_string())]);
         assert!(data.get("sample:inventory/1").is_some());
+        // A source with nothing fetched gets the sample of its kind; one with data keeps it.
+        let spec = |id: &str| SourceSpec { id: id.into(), script: "s.lua".into(), settings: Value::map() };
+        let manifests = |_: &str| Some(r#"{"provides":"inventory/1"}"#.to_string());
+        let mut data = Value::map();
+        data.set("kept", "real");
+        add_sample_sources(&[spec("new"), spec("kept")], &mut data, &manifests);
+        assert!(data.get("new").and_then(|d| d.get("items")).is_some());
+        assert_eq!(data.get("kept").and_then(Value::as_str), Some("real"));
         // A linked input is left alone.
         let before = placed.clone();
         add_sample_inputs(&mut placed, &mut data, &manifests);

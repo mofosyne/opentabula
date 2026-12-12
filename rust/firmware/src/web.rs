@@ -574,7 +574,10 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };
-            let checked = from_json(&body).ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
+            let value = from_json(&body);
+            // "sample": true (for a ready-made screen): sources that fetched nothing draw made-up data.
+            let sampled = matches!(value.as_ref().and_then(|v| v.get("sample")), Some(Value::Bool(true)));
+            let checked = value.ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
             // A source new to the scene has fetched nothing yet: its widgets say so.
             let (sources, mut placed) = match checked {
                 Ok(scene) => scene,
@@ -596,6 +599,11 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             };
             // Inputs linked to nothing show made-up data in a preview, never on the screen.
             opentabula_script::authoring::add_sample_inputs(&mut placed, &mut data, &crate::builtin::manifest);
+            // A ready-made screen draws the made-up calendar, never the owner's.
+            let slots = if sampled { opentabula_script::authoring::preview_slots(&slots, &context) } else { slots };
+            if sampled {
+                opentabula_script::authoring::add_sample_sources(&sources, &mut data, &crate::builtin::manifest);
+            }
             let mut frame = vec![0xFF; FRAME_BYTES];
             let status = render_main(&mut frame, &slots, &data, context, &placed).0;
             let mut out = Value::map();

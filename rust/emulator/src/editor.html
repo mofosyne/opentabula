@@ -1188,13 +1188,17 @@ async function drawThumbnails() {
   }
 }
 
+// Pictures of the ready-made screens, drawn by the device with the data it has (a source
+// that has not run yet shows that it has no data).
+const screenThumbs = [];
+
 function openPicker(free) {
   const list = document.getElementById("picker-list");
-  const choice = (name, about, needs, scene) => {
+  const choice = (name, about, needs, scene, i) => {
     const card = document.createElement("button");
     card.type = "button";
     card.className = "card";
-    card.append(sceneThumb(scene.widgets.length ? scene : { widgets: [] }, null, true),
+    card.append(sceneThumb(scene.widgets.length ? scene : { widgets: [] }, screenThumbs[i], true),
       Object.assign(document.createElement("b"), { textContent: name }),
       Object.assign(document.createElement("span"), { className: "about", textContent: about }));
     if (needs) card.append(Object.assign(document.createElement("span"), { className: "needs", textContent: needs }));
@@ -1209,9 +1213,28 @@ function openPicker(free) {
     });
     return card;
   };
-  list.replaceChildren(...screens.map(sc => choice(sc.name, sc.about, needsText(sc), sc.scene)),
-    choice("Blank", "An empty screen: drag widgets onto it.", "", { grid: [40, 24], widgets: [] }));
+  const cards = screens.map((sc, i) => choice(sc.name, sc.about, needsText(sc), sc.scene, i));
+  list.replaceChildren(...cards, choice("Blank", "An empty screen: drag widgets onto it.", "", { grid: [40, 24], widgets: [] }));
   document.getElementById("picker").showModal();
+  drawScreenThumbs(cards);
+}
+
+// One at a time, as for the saved scenes: the device is small. Stops when the picker closes.
+async function drawScreenThumbs(cards) {
+  const picker = document.getElementById("picker");
+  for (const [i, screen] of screens.entries()) {
+    if (!picker.open) return;
+    if (!screenThumbs[i]) {
+      try {
+        const res = await fetch("/preview", { method: "POST", body: JSON.stringify({ ...screen.scene, sample: true }), headers: codeHeader() });
+        if (!res.ok) return;
+        screenThumbs[i] = (await res.json()).image;
+      } catch (e) {
+        return;
+      }
+    }
+    cards[i].querySelector(".thumb").replaceWith(sceneThumb(screen.scene, screenThumbs[i]));
+  }
 }
 document.getElementById("picker-close").addEventListener("click", () => document.getElementById("picker").close());
 

@@ -224,7 +224,7 @@ pub const ROUTES: [Route; 37] = [
         post: true,
         path: "/preview",
         content_type: "application/json",
-        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status}`. Needs the code only while a calendar is set. Changes nothing.",
+        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status}`. With `\"sample\": true` in it (the editor's ready-made screens), a source that has fetched nothing draws made-up data of its kind, and the calendar is a made-up one. Needs the code only while a calendar is set. Changes nothing.",
     },
     Route {
         endpoint: Endpoint::Scene,
