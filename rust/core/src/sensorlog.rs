@@ -7,8 +7,11 @@ use crate::dates::civil_from_days;
 use crate::room::Climate;
 use crate::slots::Value;
 
-/// The longest gap between readings unless the owner chooses otherwise: seconds.
+/// The longest gap between readings on battery unless the owner chooses otherwise: seconds.
+/// Each reading may wake the board, and redraw a screen that shows it.
 pub const DEFAULT_EVERY: i64 = 3600;
+/// The same on mains, where a reading costs nothing that matters (owner, 2026-12-13).
+pub const MAINS_EVERY: i64 = 15 * 60;
 const MIN_MINUTES: i64 = 1;
 const MAX_MINUTES: i64 = 24 * 60;
 /// Readings held in RTC memory before they are written to flash. A reset or a power cut
@@ -24,11 +27,12 @@ pub const RECORD: usize = 20;
 pub const OLD_RECORD: usize = 18;
 
 /// The owner's setting: "" for the default, "off", or minutes. `None`: off. A text that is
-/// none of these counts as the default.
-pub fn every(setting: &str) -> Option<i64> {
+/// none of these counts as the default, which is shorter on mains.
+pub fn every(setting: &str, on_mains: bool) -> Option<i64> {
+    let default = if on_mains { MAINS_EVERY } else { DEFAULT_EVERY };
     match setting {
         "off" => None,
-        text => Some(parse_minutes(text).map_or(DEFAULT_EVERY, |m| m * 60)),
+        text => Some(parse_minutes(text).map_or(default, |m| m * 60)),
     }
 }
 
@@ -285,14 +289,17 @@ mod tests {
 
     #[test]
     fn setting_and_schedule() {
-        assert_eq!((every(""), every("off"), every("15"), every("1440")), (Some(3600), None, Some(900), Some(86_400)));
+        assert_eq!(
+            (every("", false), every("", true), every("off", true), every("15", false), every("1440", true)),
+            (Some(3600), Some(900), None, Some(900), Some(86_400))
+        );
         assert_eq!(
             (wifi_age(Some(0)), wifi_age(Some(-3)), wifi_age(Some(70_000)), wifi_age(None)),
             (Some(0), Some(0), None, None)
         );
         for bad in ["0", "1441", "+10", "ten", " 10"] {
             assert_eq!(parse_minutes(bad), None, "{bad}");
-            assert_eq!(every(bad), Some(DEFAULT_EVERY));
+            assert_eq!(every(bad, false), Some(DEFAULT_EVERY));
         }
         assert_eq!((due_in(None, 3600), due_in(Some(600), 3600), due_in(Some(9000), 3600)), (0, 3000, 0));
     }

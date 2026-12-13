@@ -447,9 +447,9 @@ fn sensor_wake(
     panel: &mut Panel,
     buttons: u64,
 ) {
-    let Some(every) = sensorlog::every(&config.sensors) else {
+    if sensorlog::every(&config.sensors, false).is_none() {
         return;
-    };
+    }
     let slept = carried.slept(sleep::clock());
     // A screen that shows readings is drawn again with each new one.
     if carried.uses.sensors || !rules::reading_only(slept, carried.other_due) {
@@ -479,6 +479,7 @@ fn sensor_wake(
     next.counts.sensor_wakes += 1;
     next.counts.last_awake_ms = sleep::awake_ms();
     let left = carried.other_due - carried.slept(sleep::clock());
+    let every = sensorlog::every(&config.sensors, high).unwrap_or(sensorlog::DEFAULT_EVERY);
     let Some(seconds) = rules::sleep_for(&[left, every]) else {
         return;
     };
@@ -948,6 +949,7 @@ impl Device {
             s.battery = volts;
             s.charge = charge;
             s.on_mains = on_mains;
+            s.sensor_every = sensorlog::every(&self.config.sensors, on_mains);
             let off = s.server_mode && !servermode::stays_on(s.server_mode, on_mains);
             if off {
                 s.server_mode = false;
@@ -3049,15 +3051,20 @@ impl Device {
             "every" => {
                 let chosen = match rest.trim() {
                     "off" => "off",
+                    "default" => "",
                     minutes if sensorlog::parse_minutes(minutes).is_some() => minutes,
-                    _ => return println!("usage: sensors every MINUTES (1 to 1440) | sensors every off"),
+                    _ => return println!("usage: sensors every MINUTES (1 to 1440) | sensors every off|default"),
                 };
                 self.config.sensors = chosen.into();
                 self.save();
-                self.shared().sensor_every = sensorlog::every(chosen);
-                println!("sensors: log {}", if chosen == "off" { "off".into() } else { format!("every {chosen} min") });
+                let mut s = self.shared();
+                s.sensor_every = sensorlog::every(chosen, s.on_mains);
+                let every = s.sensor_every;
+                drop(s);
+                let shown = every.map_or("off".into(), |e| format!("every {} min", e / 60));
+                println!("sensors: log {shown}{}", if chosen.is_empty() { " (the default)" } else { "" });
             }
-            _ => println!("usage: sensors | sensors log | sensors days | sensors every MINUTES|off"),
+            _ => println!("usage: sensors | sensors log | sensors days | sensors every MINUTES|off|default"),
         }
     }
 
@@ -3786,7 +3793,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], sensors [log|every MINUTES|off], room [on|off], calendar every [MINUTES], fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], sensors [log|days|every MINUTES|off|default], room [on|off], calendar every [MINUTES], fetch, redraw, settings, \
                  ap, forget"
             ),
         }
@@ -3987,7 +3994,7 @@ fn main() {
         readings: Vec::new(),
         history: Value::Nil,
         days: Value::Nil,
-        sensor_every: sensorlog::every(&config.sensors),
+        sensor_every: sensorlog::every(&config.sensors, false),
         calendar_every: fetchplan::calendar_every(&config.calendar_every),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));

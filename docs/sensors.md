@@ -17,7 +17,10 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 
 ## The log
 
-- One reading at least every **60 minutes** (`sensors every MINUTES`, 1 to 1440, or `off`).
+- One reading at least every **60 minutes** on battery, **15 minutes** on mains (`sensors every
+  MINUTES`, 1 to 1440, `off`, or `default`). On battery each reading may wake the board and redraw a
+  screen that shows it; on mains it costs nothing that matters. More often than 15 minutes would
+  fill the log in days: the panel reads whole degrees, so most readings would repeat.
 - Every wake takes one, before Wi-Fi starts. If nothing else wakes the board in time, it wakes for
   the reading alone: no Wi-Fi, layout or refresh (the panel's controller is woken only to read its
   temperature), then sleep again. Such wakes cost charge; how much is
@@ -34,8 +37,8 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
   stored before that are still read, with no panel temperature. If the log has to shrink, the
   chip's temperature is the one to drop (owner, 2026-12-13).
 - Readings wait in RTC memory and are written to flash six at a time (at once with a low battery).
-  A reset or power cut loses those waiting. Flash keeps the last 1500 or so, about two months at one
-  an hour.
+  A reset or power cut loses those waiting. Flash keeps the last 1500 or so: about 15 days at
+  one every 15 minutes, two months at one an hour. The daily summary keeps the days for longer.
 - Download: `http://opentabula.local/sensors.csv`, or `sensors log` on the USB console. Anyone on
   your network can read it, as they can `status.json`; button wakes in it show when someone was there.
   Nothing is sent anywhere.
@@ -64,7 +67,7 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 - The `clock`, `now` and `status` widgets add the temperature inside (`slot("sensors").temp`) where
   they have room, with a setting "Show the indoor temperature", on by default. The ready-made screen
   "Indoors and out" draws two days of it beside the weather. A screen that shows a reading is drawn
-  again with each new one (hourly by default), and refreshed only if the picture changed.
+  again with each new one (by default hourly on battery, every 15 minutes on mains), and refreshed only if the picture changed.
 - On the panel, the `sensors` widget draws the last two days of one reading, in two-hour steps:
   by default `temperature` (the room sensor's, otherwise the panel's), or `battery`, `panel`,
   `chip`, `room` or `humidity`.
