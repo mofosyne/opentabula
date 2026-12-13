@@ -1011,9 +1011,10 @@ pub fn api_markdown() -> String {
             "slot(name)",
             "Data from a built-in connector, or the data set linked to this widget's input of that name (without \
              a source's private values); nil when there is none. The board's own sensors are \
-             `slot(\"sensors\")` (`battery_volts`, `battery_percent`, `chip_temp`, `read_at`) and, with a room \
-             sensor, `slot(\"room\")` (`temp`, `humidity`, `read_at`). Temperatures are in °C; the chip's is \
-             not the room's.",
+             `slot(\"sensors\")` (`temp`, the room's temperature as best known, from a room sensor or else \
+             the panel's controller, and `temp_from`, `room` or `panel`; `panel_temp`, `chip_temp`, \
+             `battery_volts`, `battery_percent`, `read_at`) and, with a room sensor, `slot(\"room\")` \
+             (`temp`, `humidity`, `read_at`). Temperatures are in °C; the chip's is not the room's.",
         ),
         ("print(...)", "Write to the device log."),
         (

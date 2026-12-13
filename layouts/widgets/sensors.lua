@@ -5,6 +5,9 @@
 local chart = require("chart")
 
 local KINDS = {
+  -- The room's temperature as best known: a room sensor's, otherwise the panel controller's.
+  temperature = { series = "temp", title = "Temperature", unit = "°", decimals = 0, span = 4 },
+  panel = { series = "panel", title = "Panel temperature", unit = "°", decimals = 0, span = 4 },
   battery = { series = "volts", title = "Battery", unit = " V", decimals = 2, span = 0.1 },
   chip = { series = "chip", title = "Chip temperature", unit = "°", decimals = 0, span = 4 },
   room = { series = "room", title = "Room temperature", unit = "°", decimals = 1, span = 2 },
@@ -12,8 +15,12 @@ local KINDS = {
 }
 
 function render(ctx)
-  local kind = KINDS[ctx.settings.show] or KINDS.battery
+  local kind = KINDS[ctx.settings.show] or KINDS.temperature
   local sensors = slot("sensors")
+  -- A room sensor reads tenths; the panel only whole degrees.
+  if kind.series == "temp" and sensors and sensors.temp_from == "room" then
+    kind = { series = "temp", title = kind.title, unit = kind.unit, decimals = 1, span = 2 }
+  end
   local history = sensors and sensors.history
   local values = history and history[kind.series]
 

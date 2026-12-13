@@ -152,6 +152,20 @@ From the v1.0 driver board schematic (sheets 3 to 6); nothing here tried on the 
   as device health, and as a rough reading on a wake that only redraws the
   screen without starting Wi-Fi, when the chip has had least time to heat itself.
   How close it gets to room temperature then is to be measured.
+- **The panel controller's sensor (found 2026-12-13):** the UC8179 on the panel has its own
+  temperature sensor: -25 to 50 °C, ± 2 °C, read in whole degrees ([UC8179 datasheet v0.6](https://www.crystalfontz.com/controllers/uploaded/UC8179.pdf),
+  "Temperature Sensor Calibration (TSC)", 0x40). The board's SPI only sends, but the controller
+  answers on the same data line (GPIO9) when DC is high, so the firmware reads it by turning that
+  pin into an input and clocking by hand (`rust/firmware/src/panel.rs`, `read_back`). Tried on the
+  board: the revision command (0x70) answers chip revision `0x0C`, as the datasheet gives, which
+  shows the reads are aligned; the temperature read 25 °C while the ESP32-S3 read 36 °C, with no
+  thermometer beside it. The temperature command takes its own reading without the panel being
+  powered on (170 ms against 360 ms with it). It is the default temperature for widgets
+  (`slot("sensors").temp`) unless a room sensor is fitted. Also readable: status flags (0x71,
+  answered `0x13`: powered off, not busy), the low-supply flag (0x51, `0x01`: normal), and the
+  panel glass check (0x44), which answered `0x00` ("panel broken") with and without power-on, so
+  it needs some sequence not worked out; the screen works. An LM75-type sensor wired to the
+  controller's own I²C pins could be read through it (0x41 to 0x43); the board has none.
 - **Idea (user, 2026-12-01): an external I²C sensor read from Lua** as a showcase
   app, for example indoor against outdoor temperature with the chart library.
   Proposed instead (2026-12-01): a built-in `room` connector, since power and pins

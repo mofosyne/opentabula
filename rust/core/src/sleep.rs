@@ -583,6 +583,7 @@ mod tests {
                 at: 5,
                 millivolts: 3900,
                 chip: Some(215),
+                panel: Some(240),
                 why: Why::Sensor,
                 awake_before: 9,
                 room: None,

@@ -211,6 +211,8 @@
     ["Wi-Fi", s => s.access_point ? "own access point" : `${s.ssid} (${s.rssi} dBm)`], ["Location", s => s.place],
     ["Last update", s => s.last_update], ["Script", s => s.script],
     ["Battery", s => s.battery_percent === null ? "unknown" : `${s.battery_percent}% (${s.battery_volts.toFixed(2)} V)`],
+    ["Temperature", s => s.room_celsius != null ? `${s.room_celsius.toFixed(1)} °C (room sensor)` :
+      s.panel_celsius == null ? "-" : `${s.panel_celsius.toFixed(0)} °C (the panel's controller, ± 2 °C)`],
     ["Chip temperature", s => s.chip_celsius == null ? "-" : `${s.chip_celsius.toFixed(1)} °C (the chip, not the room; ${
       s.wifi_off_s === 0 ? "Wi-Fi on, which warms it" : s.wifi_off_s == null ? "Wi-Fi not used since the reset" :
       `Wi-Fi off for ${Math.round(s.wifi_off_s / 60)} min`})`],
@@ -661,6 +663,7 @@
       .map(r => ({ x: r.wifiOff / 60, y: r.chip, warm: r.wifiOff === 0 }));
     document.getElementById("charts").replaceChildren(...[
       chart("Battery", series("volts"), { ...time, digits: 2, unit: " V" }),
+      chart("Panel temperature", series("panel"), { ...time, digits: 0, unit: " °C" }),
       chart("Chip temperature", series("chip", true), { ...time, digits: 1, unit: " °C" }),
       chart("Room temperature", series("room"), { ...time, digits: 1, unit: " °C" }),
       chart("Room humidity", series("humidity"), { ...time, digits: 0, unit: " %" }),
@@ -679,7 +682,7 @@
           const cell = name => cells[names.indexOf(name)] ?? "";
           const number = name => cell(name) === "" ? null : Number(cell(name));
           return { at: Date.parse(cell("time_utc")), volts: number("battery_volts"), chip: number("chip_celsius"),
-            room: number("room_celsius"), humidity: number("room_humidity"), wifiOff: number("wifi_off_s") };
+            panel: number("panel_celsius"), room: number("room_celsius"), humidity: number("room_humidity"), wifiOff: number("wifi_off_s") };
         }).filter(r => Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
         document.getElementById("graphs").hidden = log.length === 0;
         document.getElementById("no-readings").hidden = log.length > 0;

@@ -11,6 +11,7 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 | Reading | Note |
 |---|---|
 | Battery voltage | through the divider, switched on only for the reading |
+| Panel temperature | the panel controller's (UC8179) own sensor: whole degrees, ± 2 °C, -25 to 50 °C. Away from the chip and the radio, so nearer the room's. Read in about 170 ms without powering the panel on ([CONTEXT.md](CONTEXT.md), "Temperature sensing") |
 | Chip temperature | the ESP32-S3's own. Not the room's: Espressif advises against that use ([CONTEXT.md](CONTEXT.md), "Temperature sensing"). See "How the chip cools" |
 | Room temperature and humidity | only with a sensor you fit, and turned on |
 
@@ -18,15 +19,20 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 
 - One reading at least every **60 minutes** (`sensors every MINUTES`, 1 to 1440, or `off`).
 - Every wake takes one, before Wi-Fi starts. If nothing else wakes the board in time, it wakes for
-  the reading alone: no Wi-Fi, layout or panel, then sleep again. Such wakes cost charge; how much is
+  the reading alone: no Wi-Fi, layout or refresh (the panel's controller is woken only to read its
+  temperature), then sleep again. Such wakes cost charge; how much is
   not measured. Each takes about 1 s, mostly starting up (below).
 - If the screen shows readings, that wake draws the screen too, and refreshes the panel only if the
   picture differs.
 - Quiet hours do not stop readings (they use no Wi-Fi). With an empty battery it looks once an hour.
 - Each line: time (UTC), battery volts, chip temperature, room temperature and humidity, why it was
   read (`start`, `timer`, `button`, `sensor`, `awake`), how long the board was awake before the
-  sleep that ended, and how long since Wi-Fi was on (`wifi_off_s`: 0 while it is, empty if not since
-  the reset). Wi-Fi warms the chip, so this says how far to trust its temperature.
+  sleep that ended, how long since Wi-Fi was on (`wifi_off_s`: 0 while it is, empty if not since
+  the reset), and the panel's temperature (`panel_celsius`, last, so that older tools still read
+  the rest). Wi-Fi warms the chip, so `wifi_off_s` says how far to trust its temperature.
+- Each reading takes 20 bytes in flash (18 before the panel's temperature was added). Readings
+  stored before that are still read, with no panel temperature. If the log has to shrink, the
+  chip's temperature is the one to drop (owner, 2026-12-13).
 - Readings wait in RTC memory and are written to flash six at a time (at once with a low battery).
   A reset or power cut loses those waiting. Flash keeps the last 1500 or so, about two months at one
   an hour.
@@ -36,16 +42,20 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 
 ## Graphs
 
-- The web page draws the log: battery, chip temperature (readings with Wi-Fi on marked red), room, and
+- The web page draws the log: battery, panel temperature, chip temperature (readings with Wi-Fi on marked red), room, and
   the chip temperature against the time since Wi-Fi was on, which shows how it cools. Drawn in the
   browser from `/sensors.csv`.
-- On the panel, the `sensors` widget draws the last two days of one reading, in two-hour steps.
+- On the panel, the `sensors` widget draws the last two days of one reading, in two-hour steps:
+  by default `temperature` (the room sensor's, otherwise the panel's), or `battery`, `panel`,
+  `chip`, `room` or `humidity`.
 
 ## For widgets
 
-- `slot("sensors")`: `battery_volts`, `battery_percent`, `chip_temp` (°C), `wifi_on`, `wifi_off_s`,
-  `read_at` (`HH:MM`), and `history` (48 hours in 2 hour steps: `volts`, `chip`, `room`,
-  `humidity`; `false` where there is no reading).
+- `slot("sensors")`: `temp` (°C), the room's temperature as best known: the room sensor's if one
+  answers, otherwise the panel controller's, never the chip's; `temp_from` (`room` or `panel`, empty
+  if neither); `panel_temp`, `chip_temp` (°C), `battery_volts`, `battery_percent`, `wifi_on`,
+  `wifi_off_s`, `read_at` (`HH:MM`), and `history` (48 hours in 2 hour steps: `temp`, `volts`,
+  `panel`, `chip`, `room`, `humidity`; `false` where there is no reading).
 - `slot("room")`: `temp` (°C), `humidity` (%), `read_at`; nil without a sensor that answers.
 
 Sources, which can use the network, cannot read slots. The web page shows the same readings.
@@ -122,7 +132,7 @@ down; the PSRAM memory test at start is a likely part. Things to try are in
 ## To try on the board
 
 - On the battery alone.
-- The chip temperature against a thermometer.
+- The chip and panel temperatures against a thermometer.
 - A calendar-only screen: one forecast a day, the calendar at the chosen interval.
 - The panel's `sensors` widget with two days of readings.
 - A real SHT4x or AHT20 at J4.

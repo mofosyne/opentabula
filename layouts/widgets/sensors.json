@@ -1,7 +1,7 @@
 {
   "min_size": [1, 1],
   "settings": [
-    { "key": "show", "label": "Reading", "type": "choice", "options": ["battery", "chip", "room", "humidity"], "default": "battery" },
+    { "key": "show", "label": "Reading", "type": "choice", "options": ["temperature", "battery", "panel", "chip", "room", "humidity"], "default": "temperature" },
     { "key": "title", "label": "Title (blank for automatic)", "type": "text", "max_len": 24, "default": "" }
   ]
 }

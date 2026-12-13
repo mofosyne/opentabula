@@ -211,6 +211,8 @@ pub struct Shared {
     /// The last readings of the chip's temperature (tenths of a degree) and the room sensor,
     /// with when they were taken (UTC, 0 if the clock was not set).
     pub chip: Option<i16>,
+    /// The panel controller's temperature, tenths of a degree.
+    pub panel_temp: Option<i16>,
     pub room: Option<Climate>,
     pub read_at: i64,
     /// Seconds since Wi-Fi was last on at that time, 0 if it was.
@@ -264,11 +266,16 @@ impl Shared {
             Some(offset) if self.read_at > 0 => updated_strings(self.read_at + offset).0,
             _ => String::new(),
         };
+        let best = sensorlog::best_temperature(self.room, self.panel_temp);
         let mut sensors = Value::map();
         sensors
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
             .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
             .set("chip_temp", self.chip.map(tenths))
+            .set("panel_temp", self.panel_temp.map(tenths))
+            // The room's temperature as best known: never the chip's.
+            .set("temp", best.map(|(t, _)| tenths(t)))
+            .set("temp_from", best.map_or("", |(_, from)| from))
             // Wi-Fi warms the chip.
             .set("wifi_on", self.wifi_off == Some(0))
             .set("wifi_off_s", self.wifi_off.map(i64::from))
@@ -357,6 +364,7 @@ impl Shared {
             .set("last_awake_ms", self.sleep_counts.last_awake_ms)
             .set("sensor_wakes", self.sleep_counts.sensor_wakes)
             .set("chip_celsius", self.chip.map(tenths))
+            .set("panel_celsius", self.panel_temp.map(tenths))
             .set("wifi_off_s", self.wifi_off.map(i64::from))
             .set("room_celsius", self.room.map(|c| tenths(c.temperature)))
             .set("room_humidity", self.room.map(|c| f64::from(c.humidity) / 10.0))
@@ -381,10 +389,18 @@ fn wall_clock() -> i64 {
     }
 }
 
+/// The panel controller's temperature, tenths of a degree; `None` if it did not answer. Without
+/// powering the panel on: the temperature command takes its own reading (tried on the board:
+/// the same answer, in 170 ms against 360 ms).
+fn read_panel_temperature(panel: &mut Panel) -> Option<i16> {
+    panel.read_temperature(false).ok().and_then(sensorlog::panel_tenths)
+}
+
 fn reading(
     why: Why,
     volts: Option<f32>,
     chip: Option<i16>,
+    panel: Option<i16>,
     room: Option<Climate>,
     awake_ms: i64,
     wifi_off: Option<u16>,
@@ -393,6 +409,7 @@ fn reading(
         at: wall_clock() as u32,
         millivolts: volts.map_or(0, |v| (v * 1000.0).round() as u16),
         chip,
+        panel,
         why,
         awake_before: (awake_ms / 100).clamp(0, i64::from(u16::MAX)) as u16,
         room,
@@ -423,6 +440,7 @@ fn sensor_wake(
     config: &store::Config,
     battery: &mut Option<battery::Battery>,
     sensors: &mut sensors::Sensors,
+    panel: &mut Panel,
     buttons: u64,
 ) {
     let Some(every) = sensorlog::every(&config.sensors) else {
@@ -443,10 +461,11 @@ fn sensor_wake(
         return;
     }
     let chip = sensors::chip_temperature();
+    let panel_temp = read_panel_temperature(panel);
     let room = if config.room { sensors.room() } else { None };
     let mut next = carried.clone();
     let wifi_off = sensorlog::wifi_age(carried.wifi_age.map(|age| age + slept));
-    next.readings.push(reading(Why::Sensor, volts, chip, room, carried.counts.last_awake_ms, wifi_off));
+    next.readings.push(reading(Why::Sensor, volts, chip, panel_temp, room, carried.counts.last_awake_ms, wifi_off));
     if next.readings.len() >= sensorlog::BATCH || charge != Charge::Fine {
         flush_readings(&mut next.readings);
     }
@@ -837,14 +856,18 @@ impl Device {
         self.wifi_seen.map(|(at, age)| (at.elapsed() + age).as_secs() as i64)
     }
 
-    /// Reads the sensors for the status page and the `sensors` and `room` slots.
-    fn read_sensors(&mut self) {
+    /// Reads the sensors for the status page and the `sensors` and `room` slots. The panel's
+    /// temperature only with `panel`: reading it wakes the controller, which is not worth doing
+    /// each time the power is watched.
+    fn read_sensors(&mut self, panel: bool) {
         self.read_battery();
         let wifi_off = sensorlog::wifi_age(self.wifi_age());
         let chip = sensors::chip_temperature();
+        let panel_temp = if panel { read_panel_temperature(&mut self.panel) } else { self.shared().panel_temp };
         let room = if self.config.room { self.sensors.room() } else { None };
         let mut s = self.shared();
         s.chip = chip;
+        s.panel_temp = panel_temp;
         s.room = room;
         s.read_at = wall_clock();
         s.wifi_off = wifi_off;
@@ -852,7 +875,7 @@ impl Device {
 
     /// Reads them for the log, too.
     fn take_reading(&mut self, why: Why) {
-        self.read_sensors();
+        self.read_sensors(true);
         self.last_reading = Some((Instant::now(), Duration::ZERO));
         let low = self.charge.charge != Charge::Fine;
         let mut s = self.shared();
@@ -860,7 +883,7 @@ impl Device {
             return;
         }
         let before = if matches!(why, Why::Timer | Why::Button) { s.sleep_counts.last_awake_ms } else { 0 };
-        let reading = reading(why, s.battery, s.chip, s.room, before, s.wifi_off);
+        let reading = reading(why, s.battery, s.chip, s.panel_temp, s.room, before, s.wifi_off);
         s.readings.push(reading);
         // With the battery running down, nothing waits in memory.
         if s.readings.len() >= sensorlog::BATCH || low {
@@ -2975,11 +2998,12 @@ impl Device {
         let mut rest = rest;
         match console::take_word(&mut rest, separator) {
             "" => {
-                self.read_sensors();
+                self.read_sensors(true);
                 let s = self.shared();
                 let every = s.sensor_every.map_or("off".into(), |e| format!("every {} min", e / 60));
                 let volts = s.battery.map_or("not read".into(), |v| format!("{v:.2} V"));
                 let chip = s.chip.map_or("not read".into(), |c| format!("{:.1} C", tenths(c)));
+                let panel = s.panel_temp.map_or("not read".into(), |c| format!("{:.1} C", tenths(c)));
                 let wifi = match s.wifi_off {
                     Some(0) => "Wi-Fi on".into(),
                     Some(seconds) => format!("Wi-Fi off for {seconds} s"),
@@ -2991,7 +3015,7 @@ impl Device {
                     (true, Some(c)) => format!("{:.1} C, {:.1} %", tenths(c.temperature), f64::from(c.humidity) / 10.0),
                 };
                 println!(
-                    "sensors: battery {volts}, chip {chip} ({wifi}), room {room}; log {every}, {} readings in flash, {} waiting",
+                    "sensors: battery {volts}, panel {panel}, chip {chip} ({wifi}), room {room}; log {every}, {} readings in flash, {} waiting",
                     keep::readings().len(),
                     s.readings.len()
                 );
@@ -3629,6 +3653,40 @@ impl Device {
                     self.make_key(&id);
                 }
             }
+            // The panel controller's answers, for trying them out: `panel temp [nopower]`, or
+            // `panel read HEX N [power]` for N bytes of any command that answers.
+            "panel" if rest.trim().starts_with("read") => {
+                let words: Vec<&str> = rest.split_whitespace().collect();
+                let command = words.get(1).and_then(|w| u8::from_str_radix(w.trim_start_matches("0x"), 16).ok());
+                let n = words.get(2).and_then(|w| w.parse::<usize>().ok()).filter(|n| (1..=16).contains(n));
+                match (command, n) {
+                    (Some(command), Some(n)) => {
+                        let start = Instant::now();
+                        match self.panel.read_command(command, n, words.get(3) == Some(&"power")) {
+                            Ok(bytes) => println!(
+                                "panel read {command:#04x}: {}, in {} ms",
+                                bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "),
+                                start.elapsed().as_millis()
+                            ),
+                            Err(e) => println!("panel read: {e}"),
+                        }
+                    }
+                    _ => println!("usage: panel read HEX N [power]  (N from 1 to 16)"),
+                }
+            }
+            "panel" if rest.trim().starts_with("temp") => {
+                let start = Instant::now();
+                match self.panel.read_temperature(!rest.contains("nopower")) {
+                    Ok(raw) => println!(
+                        "panel temp: raw {:#04x} {:#04x}, {}, in {} ms",
+                        raw[0],
+                        raw[1],
+                        sensorlog::panel_tenths(raw).map_or("no answer".into(), |t| format!("{:.1} C", tenths(t))),
+                        start.elapsed().as_millis()
+                    ),
+                    Err(e) => println!("panel temp: {e}"),
+                }
+            }
             "sleep" => self.sleep_command(rest, separator),
             "quiet" => self.quiet_command(rest),
             "schedule" => match rest.trim() {
@@ -3757,11 +3815,8 @@ fn main() {
     let bottom = PinDriver::input(pins.gpio5, Pull::Floating).expect("button");
     let cause = sleep::cause();
     let carried = if cause == sleep::Cause::Start { None } else { sleep::recall() };
-    if let (sleep::Cause::Timer, Some(carried)) = (cause, &carried) {
-        let down = [top.is_low(), middle.is_low(), bottom.is_low()];
-        sensor_wake(carried, &config, &mut battery, &mut room_sensors, rules::wake_mask(down));
-    }
-    // The panel's power rail.
+    // The panel's power rail; set up before a wake for a reading alone, which reads the panel's
+    // temperature.
     let mut power = PinDriver::output(pins.gpio43).expect("power pin");
     power.set_high().ok();
     let spi = SpiDriver::new(
@@ -3772,7 +3827,7 @@ fn main() {
         &DriverConfig::new().dma(Dma::Auto(4096)),
     )
     .expect("spi");
-    let panel = panel::Panel {
+    let mut panel = panel::Panel {
         spi: SpiDeviceDriver::new(spi, None::<AnyIOPin>, &SpiConfig::new().baudrate(4.MHz().into()))
             .expect("spi device"),
         cs: PinDriver::output(pins.gpio44).expect("cs"),
@@ -3780,6 +3835,10 @@ fn main() {
         reset: PinDriver::output(pins.gpio38).expect("reset"),
         busy: PinDriver::input(pins.gpio4, Pull::Floating).expect("busy"),
     };
+    if let (sleep::Cause::Timer, Some(carried)) = (cause, &carried) {
+        let down = [top.is_low(), middle.is_low(), bottom.is_low()];
+        sensor_wake(carried, &config, &mut battery, &mut room_sensors, &mut panel, rules::wake_mask(down));
+    }
 
     // The press that woke the device is read before anything slow.
     let mut wake_press = None;
@@ -3900,6 +3959,7 @@ fn main() {
         quiet: config.quiet.clone(),
         charge: Charge::Fine,
         chip: None,
+        panel_temp: None,
         room: None,
         read_at: 0,
         wifi_off: None,
@@ -4111,7 +4171,7 @@ fn main() {
         }
         // The power is watched even when nothing else happens.
         if device.power_read_at.elapsed() >= POWER_EVERY {
-            device.read_sensors();
+            device.read_sensors(false);
         }
         if device.reading_due().is_some_and(|due| due <= rules::DUE_SLACK) {
             device.take_reading(Why::Awake);

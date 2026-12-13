@@ -70,7 +70,7 @@ pub const ROUTES: [Route; 37] = [
         post: false,
         path: "/status.json",
         content_type: "application/json",
-        doc: "Network, battery, last update and script result. `last_update` says how the last run of the sources went (`ok`, or which failed); each source's own is in `sources`. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). `chip_celsius` is the chip's own temperature (not the room's), `room_celsius` and `room_humidity` the room sensor's if there is one; `sensor_every_s` and `calendar_every_s` are the chosen intervals, and `sensor_wakes` counts wakes for a reading alone. A sleeping device does not answer.",
+        doc: "Network, battery, last update and script result. `last_update` says how the last run of the sources went (`ok`, or which failed); each source's own is in `sources`. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). `panel_celsius` is the panel controller's temperature (whole degrees, ± 2 °C), `chip_celsius` the chip's own (not the room's), `room_celsius` and `room_humidity` the room sensor's if there is one; `sensor_every_s` and `calendar_every_s` are the chosen intervals, and `sensor_wakes` counts wakes for a reading alone. A sleeping device does not answer.",
     },
     Route {
         endpoint: Endpoint::SlotData,
@@ -84,7 +84,7 @@ pub const ROUTES: [Route; 37] = [
         post: false,
         path: "/sensors.csv",
         content_type: "text/csv; charset=utf-8",
-        doc: "The sensor log, oldest first: time (UTC, empty if the clock was not set), battery volts, chip temperature, room temperature and humidity if there is a room sensor, why the reading was taken, and how long the device was awake before the sleep it ended.",
+        doc: "The sensor log, oldest first: time (UTC, empty if the clock was not set), battery volts, chip temperature, room temperature and humidity if there is a room sensor, why the reading was taken, and how long the device was awake before the sleep it ended, the time since Wi-Fi was on, and the panel controller's temperature (`panel_celsius`, empty in readings from before it was logged).",
     },
     Route {
         endpoint: Endpoint::Api,

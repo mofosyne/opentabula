@@ -1,5 +1,5 @@
-//! The sensor log: readings of the battery voltage, the chip's temperature and, if there is a
-//! sensor for it, the room's climate, taken on a schedule of their own so that there is a history whatever the screen shows. A wake that
+//! The sensor log: readings of the battery voltage, the panel controller's and the chip's
+//! temperatures and, if there is a sensor for it, the room's climate, taken on a schedule of their own so that there is a history whatever the screen shows. A wake that
 //! only takes a reading does nothing else. Pure: the host reads the sensors, holds the
 //! readings not yet saved in memory that survives sleep, and writes them to flash in chunks.
 
@@ -18,8 +18,10 @@ pub const BATCH: usize = 6;
 /// months at one an hour.
 pub const CHUNKS: u32 = 32;
 pub const CHUNK: usize = 48;
-/// Bytes of one reading as stored.
-pub const RECORD: usize = 18;
+/// Bytes of one reading as stored. Readings stored before the panel's temperature was logged
+/// have [`OLD_RECORD`] bytes and are still read.
+pub const RECORD: usize = 20;
+pub const OLD_RECORD: usize = 18;
 
 /// The owner's setting: "" for the default, "off", or minutes. `None`: off. A text that is
 /// none of these counts as the default.
@@ -75,6 +77,9 @@ pub struct Reading {
     pub at: u32,
     /// The battery; 0 if it could not be read.
     pub millivolts: u16,
+    /// The panel controller's temperature in tenths of a degree Celsius, if read. The panel
+    /// sits away from the chip and the radio, so this is nearer the room's than `chip`.
+    pub panel: Option<i16>,
     /// The chip's temperature in tenths of a degree Celsius, if read.
     pub chip: Option<i16>,
     pub why: Why,
@@ -97,8 +102,10 @@ pub fn wifi_age(seconds: Option<i64>) -> Option<u16> {
 }
 
 const NO_CHIP: i16 = i16::MIN;
-/// The first byte of every stored reading, so that erased or foreign bytes are not one.
-const MARK: u8 = 0xA7;
+/// The first byte of every stored reading, so that erased or foreign bytes are not one; the
+/// old mark starts a reading of [`OLD_RECORD`] bytes, without the panel's temperature.
+const MARK: u8 = 0xA8;
+const OLD_MARK: u8 = 0xA7;
 const NO_HUMIDITY: u16 = u16::MAX;
 
 pub fn encode(readings: &[Reading]) -> Vec<u8> {
@@ -113,34 +120,45 @@ pub fn encode(readings: &[Reading]) -> Vec<u8> {
         out.extend_from_slice(&r.room.map_or(NO_CHIP, |c| c.temperature).to_le_bytes());
         out.extend_from_slice(&r.room.map_or(NO_HUMIDITY, |c| c.humidity).to_le_bytes());
         out.extend_from_slice(&r.wifi_off.unwrap_or(NO_WIFI_AGE).to_le_bytes());
+        out.extend_from_slice(&r.panel.unwrap_or(NO_CHIP).to_le_bytes());
     }
     out
 }
 
-/// What `encode` wrote; anything else is skipped.
+/// What `encode` wrote, old readings included; anything else is skipped.
 pub fn decode(bytes: &[u8]) -> Vec<Reading> {
-    bytes
-        .as_chunks::<RECORD>()
-        .0
-        .iter()
-        .filter(|b| b[0] == MARK)
-        .filter_map(|b| {
-            let chip = i16::from_le_bytes([b[8], b[9]]);
-            Some(Reading {
-                why: *WHYS.get(usize::from(b[1]))?,
-                at: u32::from_le_bytes([b[2], b[3], b[4], b[5]]),
-                millivolts: u16::from_le_bytes([b[6], b[7]]),
-                chip: (chip != NO_CHIP).then_some(chip),
-                awake_before: u16::from_le_bytes([b[10], b[11]]),
-                room: Some(Climate {
-                    temperature: i16::from_le_bytes([b[12], b[13]]),
-                    humidity: u16::from_le_bytes([b[14], b[15]]),
-                })
-                .filter(|c| c.humidity != NO_HUMIDITY),
-                wifi_off: Some(u16::from_le_bytes([b[16], b[17]])).filter(|s| *s != NO_WIFI_AGE),
+    let mut out = Vec::new();
+    let mut rest = bytes;
+    while let Some(&mark) = rest.first() {
+        let size = match mark {
+            MARK => RECORD,
+            OLD_MARK => OLD_RECORD,
+            // Erased flash or something foreign: look for a reading at the next byte.
+            _ => {
+                rest = &rest[1..];
+                continue;
+            }
+        };
+        let Some(b) = rest.get(..size) else { break };
+        rest = &rest[size..];
+        let temperature = |at: usize| Some(i16::from_le_bytes([b[at], b[at + 1]])).filter(|t| *t != NO_CHIP);
+        let Some(&why) = WHYS.get(usize::from(b[1])) else { continue };
+        out.push(Reading {
+            why,
+            at: u32::from_le_bytes([b[2], b[3], b[4], b[5]]),
+            millivolts: u16::from_le_bytes([b[6], b[7]]),
+            chip: temperature(8),
+            awake_before: u16::from_le_bytes([b[10], b[11]]),
+            room: Some(Climate {
+                temperature: i16::from_le_bytes([b[12], b[13]]),
+                humidity: u16::from_le_bytes([b[14], b[15]]),
             })
-        })
-        .collect()
+            .filter(|c| c.humidity != NO_HUMIDITY),
+            wifi_off: Some(u16::from_le_bytes([b[16], b[17]])).filter(|s| *s != NO_WIFI_AGE),
+            panel: if size == RECORD { temperature(18) } else { None },
+        });
+    }
+    out
 }
 
 /// The history a widget draws: the last [`HISTORY_HOURS`] in steps of [`HISTORY_STEP_HOURS`].
@@ -148,11 +166,13 @@ pub const HISTORY_HOURS: i64 = 48;
 pub const HISTORY_STEP_HOURS: i64 = 2;
 
 /// The readings of the last two days as lists ready to draw, ending at `now` (UTC): `volts`,
-/// `chip`, `room` and `humidity`, each the mean of every step, `false` where there was none.
+/// `chip`, `panel`, `room` and `humidity`, each the mean of every step, `false` where there was
+/// none, and `temp`, the best guess at the room's temperature: the room sensor's where there is
+/// one, otherwise the panel's (see [`best_temperature`]).
 /// Also `hours` and `step_hours`. Readings taken with the clock unset are left out.
 pub fn history(readings: &[Reading], now: i64) -> Value {
     const STEPS: usize = (HISTORY_HOURS / HISTORY_STEP_HOURS) as usize;
-    let mut sums = [[(0.0f64, 0u32); STEPS]; 4];
+    let mut sums = [[(0.0f64, 0u32); STEPS]; 6];
     for r in readings.iter().filter(|r| r.at != 0) {
         let age = now - i64::from(r.at);
         if !(0..HISTORY_HOURS * 3600).contains(&age) {
@@ -164,6 +184,8 @@ pub fn history(readings: &[Reading], now: i64) -> Value {
             r.chip.map(|t| f64::from(t) / 10.0),
             r.room.map(|c| f64::from(c.temperature) / 10.0),
             r.room.map(|c| f64::from(c.humidity) / 10.0),
+            r.panel.map(|t| f64::from(t) / 10.0),
+            best_temperature(r.room, r.panel).map(|(t, _)| f64::from(t) / 10.0),
         ];
         for (series, value) in sums.iter_mut().zip(values) {
             if let Some(value) = value {
@@ -174,7 +196,7 @@ pub fn history(readings: &[Reading], now: i64) -> Value {
     }
     let mut out = Value::map();
     out.set("hours", HISTORY_HOURS).set("step_hours", HISTORY_STEP_HOURS);
-    for (name, series) in ["volts", "chip", "room", "humidity"].into_iter().zip(sums) {
+    for (name, series) in ["volts", "chip", "room", "humidity", "panel", "temp"].into_iter().zip(sums) {
         let list: Vec<Value> = series
             .into_iter()
             .map(|(sum, n)| match n {
@@ -187,8 +209,25 @@ pub fn history(readings: &[Reading], now: i64) -> Value {
     out
 }
 
+/// The panel controller's answer to its temperature command (TSC, 0x40), as tenths of a degree
+/// Celsius. The UC8179's own sensor answers whole degrees, two's complement, in the first byte
+/// (-25 to 50 °C, ± 2 °C); an external LM75 would add eighths in the top three bits of the
+/// second (UC8179 datasheet v0.6, "Temperature Sensor Calibration"). Two bytes of all ones are
+/// what the data line reads with no panel answering.
+pub fn panel_tenths(raw: [u8; 2]) -> Option<i16> {
+    let sixteenths = i32::from(raw[0] as i8) * 256 + i32::from(raw[1]);
+    (raw != [0xFF, 0xFF]).then(|| ((sixteenths * 10 + 128).div_euclid(256)) as i16)
+}
+
+/// The room's temperature as best known, in tenths of a degree, and where it came from: the
+/// room sensor if there is one, otherwise the panel controller's. Never the chip's, which
+/// Wi-Fi and the processor warm.
+pub fn best_temperature(room: Option<Climate>, panel: Option<i16>) -> Option<(i16, &'static str)> {
+    room.map(|c| (c.temperature, "room")).or(panel.map(|t| (t, "panel")))
+}
+
 pub const CSV_HEADER: &str =
-    "time_utc,battery_volts,chip_celsius,room_celsius,room_humidity,why,awake_before_s,wifi_off_s\n";
+    "time_utc,battery_volts,chip_celsius,room_celsius,room_humidity,why,awake_before_s,wifi_off_s,panel_celsius\n";
 
 /// A line of CSV for each reading; a value that is not known is left empty.
 pub fn csv(readings: &[Reading]) -> String {
@@ -218,6 +257,10 @@ pub fn csv(readings: &[Reading]) -> String {
         if let Some(seconds) = r.wifi_off {
             out.push_str(&seconds.to_string());
         }
+        out.push(',');
+        if let Some(panel) = r.panel {
+            out.push_str(&format!("{:.1}", f32::from(panel) / 10.0));
+        }
         out.push('\n');
     }
     out
@@ -232,6 +275,7 @@ mod tests {
             at: 1_796_428_800 + 3723,
             millivolts: 3905,
             chip: Some(-53),
+            panel: Some(-12),
             why: Why::Sensor,
             awake_before: 31,
             room: Some(Climate { temperature: 214, humidity: 456 }),
@@ -270,17 +314,59 @@ mod tests {
 
     #[test]
     fn readings_round_trip_and_print() {
-        let unknown =
-            Reading { at: 0, millivolts: 0, chip: None, why: Why::Start, awake_before: 0, room: None, wifi_off: None };
+        let unknown = Reading {
+            at: 0,
+            millivolts: 0,
+            chip: None,
+            panel: None,
+            why: Why::Start,
+            awake_before: 0,
+            room: None,
+            wifi_off: None,
+        };
         let bytes = encode(&[reading(), unknown]);
         assert_eq!(bytes.len(), 2 * RECORD);
         assert_eq!(decode(&bytes), [reading(), unknown]);
-        assert_eq!(csv(&decode(&bytes)), "2026-12-05T01:02:03Z,3.905,-5.3,21.4,45.6,sensor,3.1,300\n,,,,,start,0.0,\n");
+        assert_eq!(
+            csv(&decode(&bytes)),
+            "2026-12-05T01:02:03Z,3.905,-5.3,21.4,45.6,sensor,3.1,300,-1.2\n,,,,,start,0.0,,\n"
+        );
         // Erased flash, a cut-off record and an unknown reason are not readings.
         assert_eq!(decode(&[0xFF; 3 * RECORD]), []);
         assert_eq!(decode(&bytes[..RECORD - 1]), []);
         let mut odd = encode(&[reading()]);
         odd[1] = 9;
         assert_eq!(decode(&odd), []);
+    }
+
+    #[test]
+    fn reads_readings_stored_before_the_panel_was_logged() {
+        // An old reading: the same bytes without the last two, under the old mark.
+        let mut old = encode(&[reading()])[..OLD_RECORD].to_vec();
+        old[0] = OLD_MARK;
+        // A chunk written partly before the update and partly after, with erased flash after.
+        let chunk = [&old[..], &encode(&[reading()]), &[0xFF; 5]].concat();
+        assert_eq!(decode(&chunk), [Reading { panel: None, ..reading() }, reading()]);
+    }
+
+    #[test]
+    fn reads_the_panel_controllers_answer() {
+        assert_eq!(panel_tenths([0x19, 0x00]), Some(250));
+        assert_eq!(panel_tenths([0x19, 0x80]), Some(255));
+        assert_eq!(panel_tenths([0xFE, 0x00]), Some(-20));
+        assert_eq!(panel_tenths([0x00, 0x00]), Some(0));
+        assert_eq!(panel_tenths([0xFF, 0xFF]), None);
+    }
+
+    #[test]
+    fn the_best_temperature_is_the_room_sensor_then_the_panel() {
+        let room = Some(Climate { temperature: 214, humidity: 456 });
+        assert_eq!(best_temperature(room, Some(250)), Some((214, "room")));
+        assert_eq!(best_temperature(None, Some(250)), Some((250, "panel")));
+        assert_eq!(best_temperature(None, None), None);
+        let now = i64::from(reading().at);
+        let h = history(&[Reading { room: None, panel: Some(250), at: now as u32 - 60, ..reading() }], now);
+        assert_eq!(h.get("temp").unwrap().items()[23], Value::from(25.0));
+        assert_eq!(h.get("panel").unwrap().items()[23], Value::from(25.0));
     }
 }

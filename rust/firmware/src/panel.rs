@@ -164,4 +164,73 @@ impl Panel<'_> {
         self.transfer(true, frame)?;
         self.refresh_and_sleep()
     }
+
+    /// Reads `out.len()` bytes back on the data line, bit by bit, after a command that answers:
+    /// the SPI bus here only sends. The controller puts each bit out for the host to sample while
+    /// the clock is high, the first right after chip select falls (UC8179 datasheet v0.6, "4 wire
+    /// SPI format"). The pins go back to the SPI peripheral afterwards.
+    fn read_back(&mut self, out: &mut [u8]) -> Result<(), EspError> {
+        use esp_idf_svc::sys::*;
+        const SCK: i32 = 7;
+        const SDA: i32 = 9;
+        unsafe {
+            esp_rom_gpio_connect_out_signal(SCK as u32, SIG_GPIO_OUT_IDX, false, false);
+            gpio_set_level(SCK, 0);
+            gpio_set_direction(SCK, gpio_mode_t_GPIO_MODE_OUTPUT);
+            gpio_set_direction(SDA, gpio_mode_t_GPIO_MODE_INPUT);
+            // With nothing driving the line it reads all ones.
+            gpio_set_pull_mode(SDA, gpio_pull_mode_t_GPIO_PULLUP_ONLY);
+        }
+        self.dc.set_high()?;
+        self.cs.set_low()?;
+        for byte in out.iter_mut() {
+            for _ in 0..8 {
+                unsafe {
+                    esp_rom_delay_us(2);
+                    gpio_set_level(SCK, 1);
+                    esp_rom_delay_us(2);
+                    *byte = (*byte << 1) | (gpio_get_level(SDA) as u8 & 1);
+                    gpio_set_level(SCK, 0);
+                }
+            }
+        }
+        self.cs.set_high()?;
+        unsafe {
+            gpio_set_pull_mode(SDA, gpio_pull_mode_t_GPIO_FLOATING);
+            gpio_set_direction(SDA, gpio_mode_t_GPIO_MODE_OUTPUT);
+            esp_rom_gpio_connect_out_signal(SDA as u32, FSPID_OUT_IDX, false, false);
+            esp_rom_gpio_connect_out_signal(SCK as u32, FSPICLK_OUT_IDX, false, false);
+        }
+        Ok(())
+    }
+
+    /// Wakes the controller, sends `command` and reads `n` bytes of its answer, then puts the
+    /// controller back to deep sleep. With `power_on`, the power-on command first, which also
+    /// has the temperature sensor take a reading (datasheet, "Power ON").
+    pub fn read_command(&mut self, command: u8, n: usize, power_on: bool) -> Result<Vec<u8>, EspError> {
+        self.wake()?;
+        if power_on {
+            self.command(0x04, &[])?;
+            self.wait_idle();
+        }
+        self.command(command, &[])?;
+        self.wait_idle();
+        let mut out = vec![0u8; n];
+        self.read_back(&mut out)?;
+        if power_on {
+            self.command(0x02, &[])?;
+            self.wait_idle();
+        }
+        self.command(0x07, &[0xA5])?;
+        Ok(out)
+    }
+
+    /// The controller's own temperature sensor (TSC, 0x40), as two bytes: whole degrees Celsius,
+    /// signed, then a byte only an external sensor fills (datasheet, "Temperature Sensor
+    /// Calibration"); `opentabula_core::sensorlog::panel_tenths` reads them. A reset leaves the
+    /// internal sensor selected (TSE, 0x41).
+    pub fn read_temperature(&mut self, power_on: bool) -> Result<[u8; 2], EspError> {
+        let bytes = self.read_command(0x40, 2, power_on)?;
+        Ok([bytes[0], bytes[1]])
+    }
 }
