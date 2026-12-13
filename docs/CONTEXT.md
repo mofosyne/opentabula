@@ -163,8 +163,11 @@ From the v1.0 driver board schematic (sheets 3 to 6); nothing here tried on the 
   powered on (170 ms against 360 ms with it). It is the default temperature for widgets
   (`slot("sensors").temp`) unless a room sensor is fitted. Also readable: status flags (0x71,
   answered `0x13`: powered off, not busy), the low-supply flag (0x51, `0x01`: normal), and the
-  panel glass check (0x44), which answered `0x00` ("panel broken") with and without power-on, so
-  it needs some sequence not worked out; the screen works. An LM75-type sensor wired to the
+  panel glass check (0x44), which answered `0x00` ("panel broken") with and without power-on
+  although the screen works. The check sends a signal round a conductive loop along the edge of the
+  glass, from pin CHKGO back to CHKGI, and the datasheet says to leave CHKGO open if unused
+  ("Panel Break Check"), so this panel most likely has no loop. Not confirmed: the panel's own
+  specification was not found. Not used by the firmware. An LM75-type sensor wired to the
   controller's own I²C pins could be read through it (0x41 to 0x43); the board has none.
   Other panels and boards: [epaper-temperature.md](epaper-temperature.md).
 - **Idea (user, 2026-12-01): an external I²C sensor read from Lua** as a showcase
