@@ -10,46 +10,62 @@
   :root { --bg: #1a1a19; --panel: #242423; --fg: #ecece8; --muted: #a2a29b; --line: #42423e; --accent: #7db0ea; --bad: #f97066; }
 }
 * { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 1500px; padding: 12px 16px 32px; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
-h1 { font-size: 18px; margin: 0 0 8px; }
+body { margin: 0 auto; max-width: 1700px; padding: 12px 16px 32px; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+h1 { font-size: 18px; margin: 0 12px 4px 0; }
 a { color: var(--accent); }
 .hint { color: var(--muted); font-size: 13px; }
-.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 10px 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 10px 0; }
 label { display: block; font-size: 13px; color: var(--muted); }
 input, select, textarea, button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-textarea { width: 100%; display: block; font: 13px/1.4 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; white-space: pre; tab-size: 2; resize: vertical; margin-top: 2px; }
+textarea { width: 100%; display: block; font: 13px/1.4 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; white-space: pre; tab-size: 2; resize: vertical; }
 button { cursor: pointer; padding: 6px 14px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.small { padding: 1px 8px; font-size: 13px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 14px 0 6px; }
+header.top { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; margin: 8px 0 4px; }
+label.toggle { display: flex; gap: 6px; align-items: center; color: var(--fg); }
+.sections { display: flex; flex-wrap: wrap; gap: 2px; }
+.sections a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
+.sections a:hover { background: rgba(136, 136, 136, 0.15); }
+.sections a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
+@media (max-width: 440px) { .sections { gap: 0; } .sections a { padding-left: 5px; padding-right: 5px; } }
+
+/* Packages and their files on the left, the chosen file in the middle, the preview on the right. */
+#work { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) minmax(320px, 0.8fr); gap: 16px; align-items: start; margin-top: 10px; }
+body.shut #work { grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) 40px; }
+@media (max-width: 900px) { #work, body.shut #work { grid-template-columns: minmax(0, 1fr); } }
+
+#tree { font-size: 14px; }
+#tree details { margin: 0; }
+#tree summary { cursor: pointer; padding: 2px 4px; border-radius: 4px; list-style-position: outside; }
+#tree summary:hover, #tree li > button:hover { background: rgba(136, 136, 136, 0.15); }
+#tree .group > summary { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-top: 10px; }
+#tree ul { list-style: none; margin: 0 0 4px 14px; padding: 0; }
+#tree li > button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 1px 6px; border-radius: 4px; font: 13px ui-monospace, monospace; }
+#tree li > button.current { background: var(--accent); color: var(--bg); }
+#tree li > button .what { font: 12px system-ui, sans-serif; color: var(--muted); margin-left: 6px; }
+#tree li > button.current .what { color: inherit; }
+#tree li > button.test { font-style: italic; }
+#tree .package { display: flex; align-items: center; gap: 4px; }
+#tree .package span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tree .package .remove { border: 0; background: none; padding: 0 6px; color: var(--muted); }
+#tree select { font-size: 13px; padding: 2px 4px; margin: 2px 0 6px 6px; }
+
+#editor .path { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 6px; font: 13px ui-monospace, monospace; }
+#editor .path .tag { font: 12px system-ui, sans-serif; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; }
+#editor textarea { height: calc(100vh - 230px); min-height: 18em; }
+#about { margin: 6px 0 0; }
+
+#pane { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
+#fold { width: 100%; text-align: left; }
+body.shut #fold { writing-mode: vertical-rl; width: 40px; padding: 12px 8px; text-align: center; }
+body.shut #panebody { display: none; }
+@media (max-width: 900px) { #pane { position: static; max-height: none; } body.shut #fold { writing-mode: horizontal-tb; width: 100%; } }
 #view { position: relative; overflow: hidden; max-width: 100%; background: #fff; outline: 1px solid var(--line); margin: 10px 0; }
 #view img { display: block; max-width: none; image-rendering: pixelated; transform-origin: 0 0; }
 #status { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, monospace; }
 #status.bad { color: var(--bad); }
-fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; padding: 4px 10px 10px; min-width: 0; }
-legend { padding: 0 4px; }
-legend label { display: flex; gap: 6px; align-items: center; font-size: 15px; color: var(--fg); font-weight: bold; }
 #made { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 20em; overflow: auto; }
-/* Package and files on the left, what it draws in the middle, the chosen file's code on the right. */
-#work { display: grid; grid-template-columns: minmax(240px, 0.8fr) minmax(300px, 1fr) minmax(0, 1.3fr); gap: 16px; align-items: start; }
-#mid { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
-#mid .row:first-child { margin-top: 0; }
-textarea.tall { height: calc(100vh - 200px); min-height: 18em; }
-#left textarea.tall { height: calc(100vh - 380px); }
-@media (max-width: 1250px) { #work { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); } #mid { grid-column: 1 / -1; grid-row: 1; position: static; max-height: none; } }
-@media (max-width: 800px) { #work { grid-template-columns: minmax(0, 1fr); } #mid { grid-row: auto; } }
-h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
-#mid h2 { margin-top: 14px; }
-header.top { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; margin: 8px 0 4px; }
-header.top h1 { margin: 0 12px 4px 0; }
-.files { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
-.files li { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--panel); }
-.files li.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.files .hint { margin: 2px 0 0; }
-.file { padding: 2px 8px; font: 13px ui-monospace, monospace; margin-top: 4px; }
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
-.tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; font: 13px ui-monospace, monospace; }
-.tabs button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: bold; }
-.tabs button.absent { color: var(--muted); font-style: italic; }
-.none { border: 1px dashed var(--line); border-radius: 8px; padding: 4px 14px; }
 #graph { display: block; width: 100%; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 #graph rect { fill: var(--bg); stroke: var(--line); }
 #graph g.part { cursor: pointer; }
@@ -60,114 +76,71 @@ header.top h1 { margin: 0 12px 4px 0; }
 #graph text { fill: var(--fg); font: 12px system-ui, sans-serif; }
 #graph text.small { fill: var(--muted); font-size: 11px; }
 #graph path { stroke: var(--muted); fill: none; marker-end: url(#arrow); }
-label.toggle { display: flex; gap: 6px; align-items: center; color: var(--fg); }
-.sections { display: flex; flex-wrap: wrap; gap: 2px; }
-.sections a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
-.sections a:hover { background: rgba(136, 136, 136, 0.15); }
-.sections a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
-@media (max-width: 440px) { .sections { gap: 0; } .sections a { padding-left: 5px; padding-right: 5px; } }
+
+/* Highlighting: coloured text under a textarea whose own text is clear. */
+:root { --kw: #8a3ab9; --str: #2e7d32; --num: #b45309; --com: #7a7a72; --key: #2a64a8; }
+@media (prefers-color-scheme: dark) { :root { --kw: #d0a1f5; --str: #8fd18f; --num: #f0b267; --com: #8d8d86; --key: #7db0ea; } }
+.hl { position: relative; }
+.hl textarea { position: relative; z-index: 1; margin: 0; background: transparent; color: transparent; caret-color: var(--fg); }
+.hl textarea::selection { color: transparent; background: rgba(125, 176, 234, .35); }
+.hl pre { position: absolute; left: 0; top: 0; margin: 0; overflow: hidden; pointer-events: none; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: var(--panel); color: var(--fg); font: 13px/1.4 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; white-space: pre; tab-size: 2; }
+.hl .k { color: var(--kw); } .hl .s { color: var(--str); } .hl .n { color: var(--num); } .hl .c { color: var(--com); font-style: italic; } .hl .y { color: var(--key); }
 </style>
 </head>
 <body>
 <nav class="sections" aria-label="Sections"><a href="/">Home</a><a href="/editor">Scenes</a><a href="/#tab=schedule">Schedule</a><a href="/#tab=sensors">Sensors</a><a href="/code" aria-current="page">Code</a><a href="/#tab=settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a></nav>
 <header class="top">
   <h1>Package editor</h1>
-  <label>Start from <select id="from">
-    <option value="new:widget">A new, empty widget</option>
-    <option value="new:source">A new source</option>
-    <option value="new:both">A new source and widget</option>
-  </select></label>
-  <button type="button" id="open">Open</button>
   <label>Code on the device (only to install)
     <input id="code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" size="10"></label>
 </header>
 <p class="hint">A package has a <b>source</b> that fetches data, a <b>widget</b> that draws it, or both
   (<a href="/api.md">API</a>). They meet in a scene by kind of data, so each half also works with other packages; once
   installed, place it with the <a href="/editor">scene editor</a>. This page uses plain HTTP: others on your network could
-  read what you send. Your text is kept in this browser until you replace it.</p>
+  read what you send. Drafts are kept in this browser until you remove them.</p>
 
 <div id="work">
-<section id="left" aria-label="Package">
-  <h2>Package</h2>
-  <ul class="files">
-    <li id="file-source">
-      <label class="toggle"><input type="checkbox" id="has-source"> Source: fetches data</label>
-      <button type="button" class="file" data-tab="source"><span id="entry-source">fetch.lua</span></button>
-      <p class="hint">Runs on a timer. Reaches only the hosts it lists or an address you enter. Cannot draw or read
-        your calendar.</p>
-    </li>
-    <li id="file-widget">
-      <label class="toggle"><input type="checkbox" id="has-widget"> Widget: draws</label>
-      <button type="button" class="file" data-tab="widget"><span id="entry-widget">draw.lua</span></button>
-      <p class="hint">Draws when its screen is shown. Never uses the network.</p>
-    </li>
-  </ul>
-  <p class="hint" id="others" hidden></p>
-  <label>manifest.json<textarea id="manifest" class="tall" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea></label>
+<nav id="tree" aria-label="Packages"></nav>
+
+<section id="editor" aria-label="File">
+  <div class="path"><span id="path"></span><span id="tag" class="tag" hidden></span>
+    <button type="button" id="edit" class="small" hidden>Edit a copy</button></div>
+  <textarea id="text" spellcheck="false" autocapitalize="none" autocorrect="off" aria-labelledby="path"></textarea>
+  <p class="hint" id="about"></p>
 </section>
 
-<section id="mid" aria-label="Preview">
-  <div class="row">
-    <button type="button" id="preview" class="primary">Preview</button>
-    <label class="toggle"><input type="checkbox" id="live" checked> Redraw as I type</label>
-    <label class="toggle">Size <input id="cols" type="number" min="1" max="20" style="width:4em" title="Columns of 40 pixels; empty: the smallest it allows">
-      x <input id="rows" type="number" min="1" max="20" style="width:4em" title="Rows of 24 pixels"></label>
-  </div>
-  <p id="status" role="status"></p>
-  <div id="view" hidden><img id="image" alt="Preview of the widget"></div>
-  <pre id="made" hidden></pre>
-  <h2>Data flow</h2>
-  <svg id="graph" role="img" aria-labelledby="flow"></svg>
-  <p id="flow" class="hint"></p>
-  <p class="hint">The preview never uses the network, and its calendar is made up.</p>
-  <div class="row">
-    <button type="button" id="download">Download ZIP</button>
-    <button type="button" id="install">Install on the device</button>
-  </div>
-</section>
-
-<section id="right" aria-label="Code">
-  <div class="tabs" role="tablist">
-    <button type="button" role="tab" id="tab-widget" data-tab="widget">Widget</button>
-    <button type="button" role="tab" id="tab-source" data-tab="source">Source</button>
-  </div>
-  <div id="part-widget">
-    <textarea id="lua-widget" class="tall" aria-label="Widget code" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea>
-    <details>
-      <summary class="hint">Preview data (not part of the package)</summary>
-      <label>Settings and sample data, as JSON: <code>{"settings": {}, "data": {"input name": {}}}</code>.
-        An input of the kind your source provides gets what the source made, unless given here.
-        <textarea id="samples-widget" rows="5" spellcheck="false" autocapitalize="none" autocorrect="off">{}</textarea></label>
-    </details>
-  </div>
-  <div id="none-widget" class="none" hidden>
-    <p>This package has no widget, so it draws nothing by itself.</p>
-    <p><button type="button" data-add="widget">Add a widget</button></p>
-  </div>
-  <div id="part-source">
-    <textarea id="lua-source" class="tall" aria-label="Source code" spellcheck="false" autocapitalize="none" autocorrect="off"></textarea>
-    <details open>
-      <summary class="hint">Made-up answers for the preview (not part of the package)</summary>
-      <label>As JSON: <code>{"settings": {}, "secrets": {}, "data": {}, "http": {"https://...": "body"}}</code>
-        (an answer may also be <code>{"status": 404, "headers": {}, "body": ""}</code>)
-        <textarea id="samples-source" rows="6" spellcheck="false" autocapitalize="none" autocorrect="off">{}</textarea></label>
-      <p class="hint">Type made-up secrets, never real ones.</p>
-    </details>
-  </div>
-  <div id="none-source" class="none" hidden>
-    <p>This package has no source: its widget draws data from whatever source a scene links to it.</p>
-    <p><button type="button" data-add="source">Add a source</button></p>
-    <p><label>Or edit a copy of a source <select id="copy-source"></select></label>
-      <button type="button" id="open-source">Open</button></p>
+<section id="pane" aria-label="Preview">
+  <button type="button" id="fold" aria-expanded="true" aria-controls="panebody">Preview</button>
+  <div id="panebody">
+    <div class="row">
+      <button type="button" id="preview" class="primary">Preview</button>
+      <label class="toggle"><input type="checkbox" id="live" checked> Redraw as I type</label>
+      <label class="toggle">Size <input id="cols" type="number" min="1" max="20" style="width:4em" title="Columns of 40 pixels; empty: the smallest it allows">
+        x <input id="rows" type="number" min="1" max="20" style="width:4em" title="Rows of 24 pixels"></label>
+    </div>
+    <p id="status" role="status"></p>
+    <div id="view" hidden><img id="image" alt="Preview of the widget"></div>
+    <pre id="made" hidden></pre>
+    <p id="missing" hidden><button type="button" id="add-answers" class="small"></button></p>
+    <h2>Data flow</h2>
+    <svg id="graph" role="img" aria-labelledby="flow"></svg>
+    <p id="flow" class="hint"></p>
+    <p class="hint">The preview never uses the network, and its calendar is made up.</p>
+    <div class="row">
+      <button type="button" id="download">Download ZIP</button>
+      <button type="button" id="install">Install on the device</button>
+    </div>
   </div>
 </section>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-const DRAFT = "opentabula-draft";
+const STORE = "opentabula-drafts", OLD_STORE = "opentabula-draft", SHUT = "opentabula-preview-shut";
 const HALVES = ["source", "widget"];
 const ENTRY = { source: "fetch.lua", widget: "draw.lua" };
+// Made-up answers and sample data for the preview: shown with the package's files, never part of it.
+const TEST = "test-data.json";
 
 const FETCH = `function fetch(ctx)
   local json = require("json/1")
@@ -191,7 +164,8 @@ const SHOW = `function render(ctx)
   text(WIDTH // 2, HEIGHT // 2 - 12, shown, { font = "bold24", align = "center", max_w = WIDTH - 16 })
 end
 `;
-const ANSWERS = `{"http": {"https://api.example.com/value.json": {"body": {"value": 42}}}}`;
+const testData = (http = {}) => pretty({ source: { settings: {}, secrets: {}, data: {}, http }, widget: { settings: {}, data: {} } }) + "\n";
+const EXAMPLE_ANSWERS = { "https://api.example.com/value.json": { body: { value: 42 } } };
 
 const sourcePart = () => ({
   entry: "fetch.lua", provides: "my-value/1", requires: ["core/1", "data/1", "http/1"], modules: ["json/1"],
@@ -204,173 +178,303 @@ function widgetPart(manifest) {
   return part;
 }
 
-// A new draft with a source, a widget or both.
-function fresh(what) {
-  const id = { widget: "my-widget", source: "my-source", both: "my-package" }[what];
-  const manifest = { kind: "widget", id, name: id.replace("my-", "My "), version: "1.0.0" };
-  const out = {};
-  if (what !== "widget") { manifest.source = sourcePart(); out["fetch.lua"] = FETCH; }
-  if (what !== "source") { manifest.widget = widgetPart(manifest); out["draw.lua"] = what === "both" ? SHOW : HELLO; }
-  return { "manifest.json": pretty(manifest) + "\n", ...out };
-}
-
-// Every file of the draft; the manifest and the two entry files are edited, the rest kept as they are.
-let files = {};
-// The file each half's box holds; null for a half the package does not have.
-let entry = { source: null, widget: null };
-// What a half held when it was switched off, to give back.
-let shelf = {};
-
 // Indented JSON, with sizes and lists of names kept on one line.
 function pretty(value) {
   return JSON.stringify(value, null, 2).replace(/\[[^\[\]{}]*\]/g, list => list.replace(/\s*\n\s*/g, " ").replace(/\[ /, "[").replace(/ \]/, "]"))
     .replace(/\[\s*((?:\[[^\[\]{}]*\],?\s*)+)\]/g, (all, inner) => `[${inner.trim().replace(/\]\s*,\s*\[/g, "], [")}]`);
 }
-
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const parse = text => { try { const v = JSON.parse(text); return isObject(v) ? v : null; } catch { return null; } };
 
-function readManifest() {
-  try { const m = JSON.parse($("manifest").value); return isObject(m) ? m : null; } catch { return null; }
+// A new package with a source, a widget or both.
+function fresh(what) {
+  const id = { widget: "my-widget", source: "my-source", both: "my-package" }[what];
+  const manifest = { kind: "widget", id, name: id.replace("my-", "My "), version: "1.0.0" };
+  const files = {};
+  if (what !== "widget") { manifest.source = sourcePart(); files["fetch.lua"] = FETCH; }
+  if (what !== "source") { manifest.widget = widgetPart(manifest); files["draw.lua"] = what === "both" ? SHOW : HELLO; }
+  return { "manifest.json": pretty(manifest) + "\n", ...files };
 }
 
-// Which half's code the right pane shows.
-let current = "widget";
-
-function showParts() {
+// The file each half's code is in, by the manifest; null for a half it does not have.
+function entriesOf(manifest) {
+  const out = {};
   for (const half of HALVES) {
-    const here = entry[half] !== null, shown = half === current;
-    $(`has-${half}`).checked = here;
-    $(`part-${half}`).hidden = !here || !shown;
-    $(`none-${half}`).hidden = here || !shown;
-    $(`entry-${half}`).textContent = entry[half] || "none";
-    $(`file-${half}`).classList.toggle("current", shown);
-    const tab = $(`tab-${half}`);
-    tab.textContent = `${half === "widget" ? "Widget" : "Source"}: ${entry[half] || "none"}`;
-    tab.setAttribute("aria-selected", shown);
-    tab.classList.toggle("absent", !here);
+    const part = manifest && isObject(manifest[half]) ? manifest[half] : null;
+    out[half] = part ? (typeof part.entry === "string" && part.entry !== "manifest.json" ? part.entry : ENTRY[half]) : null;
   }
-  const others = Object.keys(files).filter(n => n !== "manifest.json" && n !== entry.source && n !== entry.widget);
-  $("others").hidden = !others.length;
-  $("others").textContent = "Also in the package, kept as they are: " + others.join(", ");
+  return out;
 }
 
-// Brings the files and boxes up to date with each other, following the manifest where it reads:
-// a half added or removed there shows or goes, and a renamed entry file takes its text along.
-function collect() {
-  files["manifest.json"] = $("manifest").value;
-  for (const half of HALVES) if (entry[half] !== null) files[entry[half]] = $(`lua-${half}`).value;
-  const manifest = readManifest();
-  if (!manifest) return files;
+// Drafts: { key, files, test, entries }. `open` is the file shown: a draft's, or one of a package
+// that is only looked at ({ view: { label, from, files } }).
+let drafts = [];
+let open = null;
+let lists = { packages: [], widgets: [], sources: [] };
+const looked = {};
+
+function draftOf(key) { return drafts.find(d => d.key === key); }
+function current() { return open && open.key ? draftOf(open.key) : null; }
+// The package the preview, download and install act on.
+function active() {
+  const d = current();
+  if (d) return { files: d.files, test: d.test, entries: d.entries, draft: d };
+  if (open && open.view) return { files: open.view.files, test: "{}", entries: entriesOf(parse(open.view.files["manifest.json"])) };
+  return null;
+}
+
+function newDraft(files, test) {
+  const key = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const draft = { key, files: { ...files }, test: test || testData(), entries: entriesOf(parse(files["manifest.json"])) };
+  drafts.unshift(draft);
+  return draft;
+}
+
+// After the manifest changes: a half added there gets its file, and a renamed entry file takes
+// its text along. A half removed there leaves its file, to delete or use again.
+function follow(d) {
+  const manifest = parse(d.files["manifest.json"]);
+  if (!manifest) return;
+  const now = entriesOf(manifest);
   for (const half of HALVES) {
-    const part = isObject(manifest[half]) ? manifest[half] : null;
-    const named = part && typeof part.entry === "string" && part.entry !== "manifest.json" ? part.entry : null;
-    if (part && entry[half] === null) {
-      entry[half] = named || ENTRY[half];
-      if (!(entry[half] in files)) files[entry[half]] = (shelf[half] && shelf[half].text) ?? (half === "source" ? FETCH : manifest.source ? SHOW : HELLO);
-      $(`lua-${half}`).value = files[entry[half]];
-    } else if (!part && entry[half] !== null) {
-      shelf[half] = { ...shelf[half], text: $(`lua-${half}`).value };
-      delete files[entry[half]];
-      entry[half] = null;
-    } else if (part && named && named !== entry[half] && !(named in files)) {
-      files[named] = files[entry[half]];
-      delete files[entry[half]];
-      entry[half] = named;
-    }
+    const was = d.entries[half], is = now[half];
+    if (!is || is in d.files) continue;
+    if (was && was !== is && was in d.files) { d.files[is] = d.files[was]; delete d.files[was]; if (open.file === was) open.file = is; }
+    else d.files[is] = half === "source" ? FETCH : manifest.source ? SHOW : HELLO;
   }
-  showParts();
-  return files;
-}
-
-// Puts a whole draft into the boxes.
-function load(draft) {
-  files = { ...draft };
-  entry = { source: null, widget: null };
-  $("manifest").value = files["manifest.json"] || ""; showFlow();
-  const manifest = readManifest();
-  for (const half of HALVES) {
-    const part = manifest ? manifest[half] : null;
-    // An unreadable manifest: the usual file names show what there is.
-    const name = isObject(part) ? (typeof part.entry === "string" ? part.entry : ENTRY[half]) : !manifest && ENTRY[half] in files ? ENTRY[half] : null;
-    entry[half] = name;
-    $(`lua-${half}`).value = (name && files[name]) || "";
-  }
-  if (entry[current] === null) current = HALVES.find(h => entry[h] !== null) || "widget";
-  showParts();
-  collect();
-}
-
-function select(half) {
-  current = half;
-  showParts();
-  showFlow();
-}
-for (const button of document.querySelectorAll("[data-tab]")) button.addEventListener("click", () => select(button.dataset.tab));
-for (const button of document.querySelectorAll("[data-add]")) button.addEventListener("click", () => {
-  const half = button.dataset.add;
-  $(`has-${half}`).checked = true;
-  toggle(half);
-  select(half);
-  soon();
-});
-
-function toggle(half) {
-  const manifest = readManifest();
-  const wanted = $(`has-${half}`).checked;
-  const other = HALVES.find(h => h !== half);
-  let problem = null;
-  if (!manifest) problem = "Make manifest.json readable first.";
-  else if (!wanted && !isObject(manifest[other])) problem = "A package has a source, a widget or both.";
-  if (problem) { showParts(); return say(problem, true); }
-  if (wanted) manifest[half] = (shelf[half] && shelf[half].part) || (half === "source" ? sourcePart() : widgetPart(manifest));
-  else {
-    shelf[half] = { ...shelf[half], part: manifest[half] };
-    delete manifest[half];
-  }
-  $("manifest").value = pretty(manifest) + "\n"; showFlow();
-  collect();
-  keepDraft();
-  say("");
+  d.entries = now;
 }
 
 // Secrets typed for a preview are not kept in the browser.
-function keptAnswers() {
-  const text = $("samples-source").value;
-  try { const value = JSON.parse(text); if (!("secrets" in value)) return text; delete value.secrets; return JSON.stringify(value); }
-  catch { return /secrets/.test(text) ? "{}" : text; }
+function keptTest(text) {
+  const value = parse(text);
+  if (!value) return /secrets/.test(text) ? testData() : text;
+  if (isObject(value.source) && "secrets" in value.source) { value.source.secrets = {}; return pretty(value) + "\n"; }
+  return text;
+}
+function save() {
+  const kept = drafts.map(d => ({ key: d.key, files: d.files, test: keptTest(d.test) }));
+  try { localStorage.setItem(STORE, JSON.stringify({ drafts: kept, open: open && open.key ? { key: open.key, file: open.file } : null })); } catch {}
 }
 
-function keepDraft() {
-  try { localStorage.setItem(DRAFT, JSON.stringify({ files: collect(), samples: $("samples-widget").value, answers: keptAnswers(), shelf })); } catch {}
+// --- The tree -------------------------------------------------------------------------------
+
+const el = (name, props, ...kids) => {
+  const e = Object.assign(document.createElement(name), props || {});
+  e.append(...kids.filter(k => k !== null && k !== undefined));
+  return e;
+};
+
+// Manifest first, then the code of each half, the other files, and the test data.
+function fileOrder(files, entries) {
+  const halves = HALVES.map(h => entries[h]).filter(n => n && n in files);
+  const rest = Object.keys(files).filter(n => n !== "manifest.json" && !halves.includes(n)).sort();
+  return ["manifest.json", ...halves, ...rest];
 }
+function what(name, entries) {
+  if (name === "manifest.json") return "what it is, may do";
+  if (name === entries.source) return "source: fetches";
+  if (name === entries.widget) return "widget: draws";
+  if (name === TEST) return "for the preview";
+  return "";
+}
+function fileButton(name, entries, isOpen, pick, extra) {
+  const button = el("button", { type: "button", className: (isOpen ? "current " : "") + (name === TEST ? "test" : ""), onclick: pick },
+    name, el("span", { className: "what" }, what(name, entries)));
+  return el("li", {}, button, extra || null);
+}
+
+function draftItem(d) {
+  const manifest = parse(d.files["manifest.json"]);
+  const title = manifest && typeof manifest.id === "string" ? manifest.id : "(manifest.json does not read)";
+  const files = el("ul");
+  for (const name of [...fileOrder(d.files, d.entries), TEST]) {
+    const isOpen = open && open.key === d.key && open.file === name;
+    files.append(fileButton(name, d.entries, isOpen, () => show({ key: d.key, file: name })));
+  }
+  const adding = el("select", { title: "Add a file", onchange: () => { addFile(d, adding.value); adding.value = ""; } },
+    el("option", { value: "" }, "+ Add a file"),
+    d.entries.source ? null : el("option", { value: "source" }, "fetch.lua: a source"),
+    d.entries.widget ? null : el("option", { value: "widget" }, "draw.lua: a widget"),
+    el("option", { value: "other" }, "Another file…"));
+  files.append(el("li", {}, adding));
+  const remove = el("button", { type: "button", className: "remove", title: "Remove this draft", onclick: e => { e.preventDefault(); removeDraft(d); } }, "×");
+  const summary = el("summary", {}, el("span", { className: "package" }, el("span", {}, title), remove));
+  return el("details", { open: open && open.key === d.key }, summary, files);
+}
+
+// An installed package or a built-in part: its files are fetched when it is opened in the tree.
+function lookItem(from, label) {
+  const box = el("details", {}, el("summary", {}, label));
+  const list = el("ul");
+  box.append(list);
+  const fill = files => {
+    const entries = entriesOf(parse(files["manifest.json"]));
+    list.replaceChildren(...fileOrder(files, entries).map(name => {
+      const isOpen = open && open.view && open.view.from === from && open.file === name;
+      return fileButton(name, entries, isOpen, () => show({ view: { label, from, files }, file: name }));
+    }));
+  };
+  if (looked[from]) { fill(looked[from]); if (open && open.view && open.view.from === from) box.open = true; }
+  box.addEventListener("toggle", async () => {
+    if (!box.open || looked[from]) return;
+    list.replaceChildren(el("li", { className: "hint" }, "…"));
+    try {
+      const [kind, name] = from.split(":");
+      const opened = await (await post("/code/open", { [kind]: name })).json();
+      // A copy comes as one long line; a package's own manifest keeps its layout.
+      if (kind !== "package") opened.files["manifest.json"] = pretty(JSON.parse(opened.files["manifest.json"])) + "\n";
+      looked[from] = opened.files;
+      fill(opened.files);
+    } catch (e) { list.replaceChildren(el("li", { className: "hint" }, e.message)); }
+  });
+  return el("li", {}, box);
+}
+
+function group(title, open, ...kids) {
+  return el("details", { className: "group", open }, el("summary", {}, title), ...kids);
+}
+
+function drawTree() {
+  const adding = el("select", { onchange: () => { if (adding.value) { const d = newDraft(fresh(adding.value), testData(adding.value === "widget" ? {} : EXAMPLE_ANSWERS)); show({ key: d.key, file: d.entries.widget || d.entries.source }); } } },
+    el("option", { value: "" }, "+ New package"),
+    el("option", { value: "widget" }, "A widget"), el("option", { value: "source" }, "A source"), el("option", { value: "both" }, "A source and widget"));
+  const tree = $("tree");
+  const openGroups = [...tree.querySelectorAll(":scope > details")].map(g => g.open);
+  tree.replaceChildren(
+    group("Drafts, in this browser", true, ...drafts.map(draftItem), adding),
+    group("On the device", openGroups[1] ?? false, el("ul", {}, ...lists.packages.map(id => lookItem(`package:${id}`, id))),
+      lists.packages.length ? null : el("p", { className: "hint" }, "No packages installed.")),
+    group("Built-in widgets", openGroups[2] ?? false, el("ul", {}, ...lists.widgets.map(n => lookItem(`widget:${n}`, n)))),
+    group("Built-in sources", openGroups[3] ?? false, el("ul", {}, ...lists.sources.map(n => lookItem(`source:${n}`, n)))));
+}
+
+function addFile(d, kind) {
+  const manifest = parse(d.files["manifest.json"]);
+  if (kind === "other") {
+    const name = (prompt("File name, for example notes.txt or lib.lua") || "").trim();
+    if (!name) return;
+    if (name in d.files || name === TEST) return say(`${name} is there already.`, true);
+    d.files[name] = "";
+    return show({ key: d.key, file: name });
+  }
+  if (!manifest) return say("Make manifest.json readable first.", true);
+  manifest[kind] = kind === "source" ? sourcePart() : widgetPart(manifest);
+  d.files["manifest.json"] = pretty(manifest) + "\n";
+  follow(d);
+  show({ key: d.key, file: d.entries[kind] });
+}
+
+function removeFile(d, name) {
+  const manifest = parse(d.files["manifest.json"]);
+  const half = HALVES.find(h => d.entries[h] === name);
+  if (half) {
+    if (!manifest) return say("Make manifest.json readable first.", true);
+    const other = HALVES.find(h => h !== half);
+    if (!d.entries[other]) return say("A package has a source, a widget or both.", true);
+    if (!confirm(`Remove ${name}? The package then has no ${half}.`)) return;
+    delete manifest[half];
+    d.files["manifest.json"] = pretty(manifest) + "\n";
+  } else if (!confirm(`Remove ${name}?`)) return;
+  delete d.files[name];
+  d.entries = entriesOf(parse(d.files["manifest.json"]));
+  show({ key: d.key, file: "manifest.json" });
+}
+
+function removeDraft(d) {
+  if (!confirm(`Remove the draft ${d.key === (open && open.key) ? "you are editing" : ""} from this browser? An installed copy stays on the device.`)) return;
+  drafts = drafts.filter(x => x !== d);
+  if (!drafts.length) newDraft(fresh("widget"));
+  show({ key: drafts[0].key, file: "manifest.json" });
+}
+
+// --- The editor -----------------------------------------------------------------------------
+
+const ABOUT = {
+  "manifest.json": "What the package is and what it may do: its parts, hosts, settings and sizes. Installing shows the owner what it allows.",
+  source: "Runs on a timer. Reaches only the hosts it lists or an address you enter. Cannot draw or read your calendar.",
+  widget: "Draws when its screen is shown. Never uses the network.",
+  [TEST]: `For the preview only, not part of the package. "source": its settings, secrets, starting data and made-up web answers ("http": {"https://...": "body" or {"status": 404, "headers": {}, "body": ""}}). "widget": its settings and sample data for an input ("data": {"input name": {}}); an input of the kind your source makes gets what the source made. Type made-up secrets, never real ones.`,
+};
+
+function textOf() {
+  const d = current();
+  if (d) return open.file === TEST ? d.test : d.files[open.file] ?? "";
+  return open && open.view ? open.view.files[open.file] ?? "" : "";
+}
+
+function show(where) {
+  open = where;
+  const d = current();
+  const name = open.file;
+  const entries = d ? d.entries : entriesOf(parse(open.view.files["manifest.json"]));
+  const half = HALVES.find(h => entries[h] === name);
+  $("path").textContent = `${d ? (parse(d.files["manifest.json"]) || {}).id || "draft" : open.view.label} / ${name}`;
+  $("tag").hidden = !!d && name !== TEST;
+  $("tag").textContent = d ? "not in the package" : open.view.from.startsWith("package:") ? "installed, read only" : "built in, read only";
+  $("edit").hidden = !!d;
+  $("edit").textContent = !d && open.view.from.startsWith("package:") ? "Edit" : "Edit a copy";
+  $("text").readOnly = !d;
+  $("text").value = textOf();
+  $("about").textContent = ABOUT[half || name] || (d && name !== "manifest.json" && name !== TEST ? "" : "");
+  if (d && name !== "manifest.json" && name !== TEST) {
+    $("about").append(" ", el("button", { type: "button", className: "small", onclick: () => removeFile(d, name) }, `Remove ${name}`));
+  }
+  drawTree();
+  showFlow();
+  save();
+  soon();
+}
+
+$("edit").addEventListener("click", () => {
+  const { from, files } = open.view;
+  const d = newDraft(files, testData());
+  show({ key: d.key, file: open.file });
+  say(from.startsWith("package:") ? "A draft of the installed package: installing it replaces that one." : "A copy to edit. Nothing is saved on the device until you install it.");
+});
+
+$("text").addEventListener("input", () => {
+  const d = current();
+  if (!d) return;
+  if (open.file === TEST) d.test = $("text").value;
+  else d.files[open.file] = $("text").value;
+  if (open.file === "manifest.json") {
+    const before = JSON.stringify(d.entries);
+    follow(d);
+    if (JSON.stringify(d.entries) !== before) drawTree();
+    $("path").textContent = `${(parse(d.files["manifest.json"]) || {}).id || "draft"} / ${open.file}`;
+    showFlow();
+  }
+  save();
+  soon();
+});
+
+// --- The preview ----------------------------------------------------------------------------
 
 function say(text, bad) {
   $("status").textContent = text;
   $("status").className = bad ? "bad" : "";
 }
 
-function typed(id, what) {
-  try { return JSON.parse($(id).value || "{}"); } catch (e) { throw new Error(`${what}: not JSON (${e.message})`); }
-}
-
-function request(withPreviewData) {
-  const body = { files: collect() };
-  if (withPreviewData) {
-    if (entry.source !== null) body.source = typed("samples-source", "Made-up answers");
-    if (entry.widget !== null) {
-      const extra = typed("samples-widget", "Preview data");
-      if (extra.settings) body.settings = extra.settings;
-      if (extra.data) body.data = extra.data;
-      if ($("cols").value && $("rows").value) body.cells = [Number($("cols").value), Number($("rows").value)];
-    }
+function request(withTest) {
+  const p = active();
+  const body = { files: { ...p.files } };
+  if (!withTest) return body;
+  const test = parse(p.test);
+  if (p.test.trim() && !test) throw new Error(`${TEST}: not JSON`);
+  const part = key => (test && isObject(test[key]) ? test[key] : {});
+  if (p.entries.source) body.source = part("source");
+  if (p.entries.widget) {
+    const w = part("widget");
+    if (w.settings) body.settings = w.settings;
+    if (w.data) body.data = w.data;
+    if ($("cols").value && $("rows").value) body.cells = [Number($("cols").value), Number($("rows").value)];
   }
   return body;
 }
 
 // Sent as typed: the device itself ignores dashes and spaces in its code, not in a password.
-function codeHeader() {
-  return { "X-Code": $("code").value };
-}
+const codeHeader = () => ({ "X-Code": $("code").value });
 
 async function post(path, body) {
   const res = await fetch(path, { method: "POST", body: JSON.stringify(body), headers: codeHeader() });
@@ -387,60 +491,15 @@ function act(id, run) {
   });
 }
 
-// Everything that can be opened, listed at once: no code is needed for it.
-async function fillLists() {
-  try {
-    const found = await (await post("/code/open", {})).json();
-    for (const id of found.packages) $("from").add(new Option(`Installed package: ${id}`, `package:${id}`));
-    for (const name of found.widgets) $("from").add(new Option(`Copy of the widget: ${name}`, `widget:${name}`));
-    for (const name of found.sources) {
-      $("from").add(new Option(`Copy of the source: ${name}`, `source:${name}`));
-      $("copy-source").add(new Option(name, name));
-    }
-  } catch (e) {
-    say(e.message, true);
-  }
-}
-$("open-source").addEventListener("click", () => {
-  const value = `source:${$("copy-source").value}`;
-  if (![...$("from").options].some(o => o.value === value)) return;
-  $("from").value = value;
-  $("open").click();
-});
-
-act("open", async () => {
-  const [what, name] = $("from").value.split(":");
-  const opened = what === "new" ? { files: fresh(name) } : await (await post("/code/open", { [what]: name })).json();
-  const now = JSON.stringify(sorted(collect()));
-  const untouched = ["widget", "source", "both"].some(w => JSON.stringify(sorted(fresh(w))) === now);
-  if (!untouched && !confirm("Replace what is in the editor?")) return say("");
-  // A copy comes as one long line; a package's own manifest keeps its layout.
-  if (what === "widget" || what === "source") opened.files["manifest.json"] = pretty(JSON.parse(opened.files["manifest.json"])) + "\n";
-  shelf = {};
-  $("samples-widget").value = "{}";
-  $("samples-source").value = what === "new" && name !== "widget" ? ANSWERS : `{"settings": {}, "http": {}}`;
-  load(opened.files);
-  keepDraft();
-  $("view").hidden = true;
-  $("made").hidden = true;
-  current = what === "source" || (what === "new" && name === "source") ? "source" : entry.widget !== null ? "widget" : "source";
-  showParts();
-  showFlow();
-  say("Opened. Nothing is saved on the device until you install it.");
-  soon();
-});
-
-const sorted = object => Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
-
 // The data flow: the hosts the source reaches, the source, what it makes, the widget's inputs
 // (from the source, or sample data), and the screen. A box opens that half's code.
 function showFlow() {
   const svg = $("graph");
-  let m;
-  try { m = JSON.parse($("manifest").value); } catch { svg.replaceChildren(); $("flow").textContent = "manifest.json does not read."; return; }
-  if (!isObject(m)) return;
+  const p = active();
+  const m = p && parse(p.files["manifest.json"]);
+  if (!m) { svg.replaceChildren(); $("flow").textContent = "manifest.json does not read."; return; }
   const NS = "http://www.w3.org/2000/svg";
-  const el = (name, attrs, text) => {
+  const node = (name, attrs, text) => {
     const e = document.createElementNS(NS, name);
     for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
     if (text !== undefined) e.textContent = text;
@@ -450,7 +509,6 @@ function showFlow() {
   const made = src && src.provides;
   const inputs = (wid && Array.isArray(wid.inputs)) ? wid.inputs : [];
   const hosts = (src && Array.isArray(src.hosts)) ? src.hosts : [];
-  // Columns: internet, source or sample data, widget, screen.
   const samples = inputs.filter(i => !(src && i.accepts === made));
   // Only the columns in use, so the boxes stay large in a narrow pane.
   const BW = 112, BH = 46, GAP = 62, STEP = BW + GAP;
@@ -460,19 +518,19 @@ function showFlow() {
   const rows = Math.max(1, samples.length + (src ? 1 : 0));
   const H = 16 + rows * 62;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  const defs = el("defs", {});
+  const defs = node("defs", {});
   defs.innerHTML = '<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--muted);stroke:none"/></marker>';
   const kids = [defs];
   const cut = (text, n) => text.length > n ? text.slice(0, n - 1) + "…" : text;
   const box = (x, y, title, small, cls, half) => {
-    const g = el("g", { class: cls || "" });
-    g.append(el("rect", { x, y, width: BW, height: BH, rx: 6 }), el("text", { x: x + 8, y: y + 19 }, title));
-    if (small) g.append(el("text", { x: x + 8, y: y + 36, class: "small" }, cut(small, 20)));
-    if (half) {
+    const g = node("g", { class: cls || "" });
+    g.append(node("rect", { x, y, width: BW, height: BH, rx: 6 }), node("text", { x: x + 8, y: y + 19 }, title));
+    if (small) g.append(node("text", { x: x + 8, y: y + 36, class: "small" }, cut(small, 20)));
+    if (half && p.entries[half]) {
       g.classList.add("part");
-      if (half === current) g.classList.add("current");
-      g.addEventListener("click", () => select(half));
-      g.append(el("title", {}, `Edit the ${half}'s code`));
+      if (open.file === p.entries[half]) g.classList.add("current");
+      g.addEventListener("click", () => show({ ...open, file: p.entries[half] }));
+      g.append(node("title", {}, `Open the ${half}'s code`));
     }
     kids.push(g);
     return { x, y };
@@ -480,15 +538,15 @@ function showFlow() {
   const arrow = (a, b, label) => {
     const [x1, y1, x2, y2] = [a.x + BW, a.y + BH / 2, b.x - 3, b.y + BH / 2];
     const mid = (x1 + x2) / 2;
-    kids.push(el("path", { d: `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}` }));
-    if (label) kids.push(el("text", { x: mid, y: Math.min(y1, y2) + (y1 === y2 ? -4 : 12), class: "small", "text-anchor": "middle" }, cut(label, 14)));
+    kids.push(node("path", { d: `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}` }));
+    if (label) kids.push(node("text", { x: mid, y: Math.min(y1, y2) + (y1 === y2 ? -4 : 12), class: "small", "text-anchor": "middle" }, cut(label, 14)));
   };
   const words = [];
-  const widgetAt = wid ? box(X.widget, H / 2 - BH / 2, "Widget", entry.widget || "draw.lua", "", "widget") : null;
+  const widgetAt = wid ? box(X.widget, H / 2 - BH / 2, "Widget", p.entries.widget || "draw.lua", "", "widget") : null;
   let y = 8, sourceAt = null;
   if (src) {
     const net = box(X.net, y, hosts.length ? "Internet" : "Network", hosts.length ? hosts.join(", ") : "an address you enter", "sample");
-    sourceAt = box(X.mid, y, "Source", entry.source || "fetch.lua", "", "source");
+    sourceAt = box(X.mid, y, "Source", p.entries.source || "fetch.lua", "", "source");
     arrow(net, sourceAt, `every ${src.every_minutes || "?"} min`);
     words.push(`the source reaches ${hosts.join(", ") || "only an address you enter"} and makes ${made || "nothing"}`);
     y += 62;
@@ -501,7 +559,7 @@ function showFlow() {
         words.push(`input "${i.name}" reads the source`);
       } else {
         arrow(box(X.mid, y, "Sample data", i.accepts || "", "sample"), widgetAt, i.name);
-        words.push(`input "${i.name}" (${i.accepts}) gets sample data here, and a linked source in a scene`);
+        words.push(`input "${i.name}" (${i.accepts}) gets sample data from ${TEST} here, and a linked source in a scene`);
         y += 62;
       }
     }
@@ -511,15 +569,13 @@ function showFlow() {
   svg.replaceChildren(...kids);
   $("flow").textContent = words.join("; ") + ".";
 }
-$("manifest").addEventListener("input", showFlow);
-for (const id of ["has-source", "has-widget"]) $(id).addEventListener("change", showFlow);
 
 let drawn = null;
 function fit() {
   if (!drawn) return;
   const [w, h] = drawn;
-  // Small boxes are shown double size; wide ones shrink to the page.
-  const room = $("mid").clientWidth - 2;
+  // Small boxes are shown double size; wide ones shrink to the pane.
+  const room = $("panebody").clientWidth - 2;
   const zoom = Math.min(w <= 400 ? 2 : 1, room / w);
   $("view").style.width = `${w * zoom}px`;
   $("view").style.height = `${h * zoom}px`;
@@ -527,16 +583,36 @@ function fit() {
 }
 window.addEventListener("resize", fit);
 
+// Addresses the source asked for that the test data has no answer for.
+let unanswered = [];
+function showMissing(requests) {
+  const p = active();
+  const test = p && parse(p.test);
+  const http = test && isObject(test.source) && isObject(test.source.http) ? test.source.http : {};
+  unanswered = p && p.draft ? [...new Set(requests)].filter(url => !(url in http)) : [];
+  $("missing").hidden = !unanswered.length;
+  $("add-answers").textContent = unanswered.length === 1 ? `Add an answer for this address to ${TEST}` : `Add answers for these ${unanswered.length} addresses to ${TEST}`;
+}
+$("add-answers").addEventListener("click", () => {
+  const d = current();
+  if (!d) return;
+  const test = parse(d.test) || {};
+  if (!isObject(test.source)) test.source = {};
+  if (!isObject(test.source.http)) test.source.http = {};
+  for (const url of unanswered) test.source.http[url] = { status: 200, body: "" };
+  d.test = pretty(test) + "\n";
+  show({ key: d.key, file: TEST });
+  say(`Paste each answer's body in place of "" (JSON may go in as it is).`);
+});
+
 act("preview", () => redraw());
 
 act("download", async () => {
   const body = request(false);
   const blob = await (await post("/code/package", body)).blob();
   const link = document.createElement("a");
-  let id = "package";
-  try { id = JSON.parse(body.files["manifest.json"]).id; } catch {}
   link.href = URL.createObjectURL(blob);
-  link.download = `${id}.zip`;
+  link.download = `${(parse(body.files["manifest.json"]) || {}).id || "package"}.zip`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   say("Downloaded.");
@@ -544,26 +620,11 @@ act("download", async () => {
 
 act("install", async () => {
   say((await (await post("/settings/code", request(false))).text()).trim());
+  await fillLists();
 });
 
-// Tab indents; Escape then Tab leaves the box.
-for (const box of document.querySelectorAll("textarea")) {
-  let escaped = false;
-  box.addEventListener("keydown", e => {
-    if (e.key === "Tab" && !e.shiftKey && !escaped) {
-      e.preventDefault();
-      box.setRangeText("  ", box.selectionStart, box.selectionEnd, "end");
-      box.dispatchEvent(new Event("input"));
-    }
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("preview").click(); }
-    escaped = e.key === "Escape";
-  });
-  box.addEventListener("input", keepDraft);
-}
-for (const half of HALVES) $(`has-${half}`).addEventListener("change", () => toggle(half));
-
-// Redraws a moment after typing stops; one request at a time, then once more if there was
-// typing meanwhile. The device is small.
+// Redraws a moment after typing stops, while the preview is open; one request at a time, then
+// once more if there was typing meanwhile. The device is small.
 let liveTimer, drawing = false, again = false;
 async function redraw() {
   if (drawing) { again = true; return; }
@@ -578,6 +639,7 @@ async function redraw() {
       try { data = pretty(JSON.parse(data)); } catch {}
       $("made").textContent = `Requests: ${out.source.requests.join("\n  ") || "none"}\nData set after the run:\n${data}`;
     }
+    showMissing(out.source ? out.source.requests : []);
     say(`${out.status}\n${out.id} ${out.version}. Installing it allows: ${out.permissions.join("; ")}.`, !out.ok);
   } catch (e) {
     say(e.message, true);
@@ -586,29 +648,132 @@ async function redraw() {
   if (again) { again = false; redraw(); }
 }
 function soon() {
-  if (!$("live").checked) return;
+  if (!$("live").checked || document.body.classList.contains("shut") || !active()) return;
   clearTimeout(liveTimer);
   liveTimer = setTimeout(redraw, 700);
 }
-for (const box of document.querySelectorAll("textarea, #cols, #rows")) box.addEventListener("input", soon);
-for (const half of HALVES) $(`has-${half}`).addEventListener("change", soon);
+for (const box of [$("cols"), $("rows")]) box.addEventListener("input", soon);
 
-let kept = null;
-try { kept = JSON.parse(localStorage.getItem(DRAFT)); } catch {}
-if (kept && kept.files && kept.files["manifest.json"] !== undefined) {
-  shelf = kept.shelf || {};
-  $("samples-widget").value = kept.samples || "{}";
-  $("samples-source").value = kept.answers || "{}";
-  load(kept.files);
-} else load(fresh("widget"));
-soon();
-fillLists();
-// "?open=widget:NAME" (from the scene editor) picks that to start from and opens it.
-const asked = new URLSearchParams(location.search).get("open");
-if (asked && /^(widget|source|package):/.test(asked)) {
-  $("from").add(new Option(asked.replace(":", ": "), asked, true, true));
-  history.replaceState(null, "", location.pathname + location.hash);
-  setTimeout(() => $("open").click(), 0);
+function fold(shut) {
+  document.body.classList.toggle("shut", shut);
+  $("fold").setAttribute("aria-expanded", !shut);
+  $("fold").textContent = shut ? "Preview ▸" : "Preview ◂ hide";
+  $("fold").title = shut ? "Show the preview" : "Hide the preview: more room for the code, and no redraws";
+  try { localStorage.setItem(SHUT, shut ? "1" : ""); } catch {}
+  if (!shut) { fit(); soon(); }
+}
+$("fold").addEventListener("click", () => fold(!document.body.classList.contains("shut")));
+
+// --- Highlighting ---------------------------------------------------------------------------
+
+// A <pre> under the box with the same text, coloured; the box's own text is clear, so typing,
+// selecting and undo are the browser's own.
+const LUA = /(--\[(=*)\[[\s\S]*?\]\2\]|--[^\n]*)|(\[(=*)\[[\s\S]*?\]\4\]|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)\b|\b(0[xX][\da-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b/g;
+const JSONISH = /("(?:\\.|[^"\\\n])*"?)(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function colour(text, kind) {
+  if (!kind) return esc(text) + "\n";
+  const lua = kind === "lua";
+  let out = "", last = 0;
+  for (const m of text.matchAll(lua ? LUA : JSONISH)) {
+    const cls = lua ? (m[1] ? "c" : m[3] ? "s" : m[5] ? "k" : "n")
+      : (m[1] ? (m[2] ? "y" : "s") : m[3] ? "k" : "n");
+    const word = lua || !m[2] ? m[0] : m[1];
+    out += esc(text.slice(last, m.index)) + `<span class="${cls}">${esc(word)}</span>`;
+    last = m.index + word.length;
+  }
+  return out + esc(text.slice(last)) + "\n";
+}
+{
+  const box = $("text"), wrap = el("div", { className: "hl" }), under = el("pre");
+  const VALUE = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+  under.setAttribute("aria-hidden", "true");
+  box.replaceWith(wrap);
+  wrap.append(under, box);
+  const kind = () => (open && /\.lua$/.test(open.file) ? "lua" : open && /\.json$/.test(open.file) ? "json" : null);
+  const keep = () => { under.scrollTop = box.scrollTop; under.scrollLeft = box.scrollLeft; };
+  const paint = () => { under.innerHTML = colour(VALUE.get.call(box), kind()); keep(); };
+  // The same visible area as the box, without its scroll bars, so both scroll as far.
+  new ResizeObserver(() => {
+    under.style.width = `${box.clientWidth + 2}px`;
+    under.style.height = `${box.clientHeight + 2}px`;
+    keep();
+  }).observe(box);
+  // The page sets the text from code too; those changes are painted as well.
+  Object.defineProperty(box, "value", { get: () => VALUE.get.call(box), set: v => { VALUE.set.call(box, v); box.scrollTop = 0; paint(); } });
+  box.addEventListener("input", paint);
+  box.addEventListener("scroll", keep);
+
+  // Tab indents; Escape then Tab leaves the box. Ctrl+Enter previews.
+  let escaped = false;
+  box.addEventListener("keydown", e => {
+    if (e.key === "Tab" && !e.shiftKey && !escaped && !box.readOnly) {
+      e.preventDefault();
+      box.setRangeText("  ", box.selectionStart, box.selectionEnd, "end");
+      box.dispatchEvent(new Event("input"));
+    }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("preview").click(); }
+    escaped = e.key === "Escape";
+  });
+}
+
+// --- Start ----------------------------------------------------------------------------------
+
+// Everything that can be opened, listed at once: no code is needed for it.
+async function fillLists() {
+  try {
+    const found = await (await post("/code/open", {})).json();
+    lists = { packages: found.packages || [], widgets: found.widgets || [], sources: found.sources || [] };
+    for (const key of Object.keys(looked)) if (key.startsWith("package:")) delete looked[key];
+    drawTree();
+  } catch (e) {
+    say(e.message, true);
+  }
+}
+
+{
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem(STORE)); } catch {}
+  if (kept && Array.isArray(kept.drafts)) {
+    for (const d of kept.drafts.reverse()) if (d && isObject(d.files) && typeof d.files["manifest.json"] === "string") {
+      const draft = newDraft(d.files, typeof d.test === "string" ? d.test : testData());
+      draft.key = d.key || draft.key;
+    }
+  } else {
+    // The one draft kept before there were several.
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(OLD_STORE)); } catch {}
+    if (old && old.files && typeof old.files["manifest.json"] === "string") {
+      const answers = parse(old.answers || "") || {}, samples = parse(old.samples || "") || {};
+      const test = { source: { settings: {}, secrets: {}, data: {}, http: {}, ...answers }, widget: { settings: {}, data: {}, ...samples } };
+      newDraft(old.files, pretty(test) + "\n");
+    }
+  }
+  if (!drafts.length) newDraft(fresh("widget"));
+  const first = drafts[0];
+  const at = kept && kept.open && draftOf(kept.open.key);
+  const file = at && (kept.open.file in at.files || kept.open.file === TEST) ? kept.open.file : null;
+  fold(localStorage.getItem(SHUT) === "1");
+  show(at ? { key: at.key, file: file || "manifest.json" } : { key: first.key, file: first.entries.widget || first.entries.source || "manifest.json" });
+  fillLists();
+}
+
+// "?open=widget:NAME" (from the scene editor): a draft copy of that, opened.
+{
+  const asked = new URLSearchParams(location.search).get("open");
+  if (asked && /^(widget|source|package):/.test(asked)) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    (async () => {
+      try {
+        const [kind, name] = asked.split(":");
+        const opened = await (await post("/code/open", { [kind]: name })).json();
+        if (kind !== "package") opened.files["manifest.json"] = pretty(JSON.parse(opened.files["manifest.json"])) + "\n";
+        const d = newDraft(opened.files, testData());
+        show({ key: d.key, file: d.entries.widget || d.entries.source || "manifest.json" });
+        say(kind === "package" ? "A draft of the installed package: installing it replaces that one." : "A copy to edit. Nothing is saved on the device until you install it.");
+      } catch (e) { say(e.message, true); }
+    })();
+  }
 }
 if (location.hash) {
   $("code").value = location.hash.slice(1);
