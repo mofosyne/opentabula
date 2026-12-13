@@ -166,6 +166,7 @@ From the v1.0 driver board schematic (sheets 3 to 6); nothing here tried on the 
   panel glass check (0x44), which answered `0x00` ("panel broken") with and without power-on, so
   it needs some sequence not worked out; the screen works. An LM75-type sensor wired to the
   controller's own I²C pins could be read through it (0x41 to 0x43); the board has none.
+  Other panels and boards: [epaper-temperature.md](epaper-temperature.md).
 - **Idea (user, 2026-12-01): an external I²C sensor read from Lua** as a showcase
   app, for example indoor against outdoor temperature with the chart library.
   Proposed instead (2026-12-01): a built-in `room` connector, since power and pins

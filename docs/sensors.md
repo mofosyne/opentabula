@@ -11,7 +11,7 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 | Reading | Note |
 |---|---|
 | Battery voltage | through the divider, switched on only for the reading |
-| Panel temperature | the panel controller's (UC8179) own sensor: whole degrees, ± 2 °C, -25 to 50 °C. Away from the chip and the radio, so nearer the room's. Read in about 170 ms without powering the panel on ([CONTEXT.md](CONTEXT.md), "Temperature sensing") |
+| Panel temperature | the panel controller's (UC8179) own sensor: whole degrees, ± 2 °C, -25 to 50 °C. Away from the chip and the radio, so nearer the room's. Read in about 170 ms without powering the panel on ([CONTEXT.md](CONTEXT.md), "Temperature sensing"). Other panels: [epaper-temperature.md](epaper-temperature.md) |
 | Chip temperature | the ESP32-S3's own. Not the room's: Espressif advises against that use ([CONTEXT.md](CONTEXT.md), "Temperature sensing"). See "How the chip cools" |
 | Room temperature and humidity | only with a sensor you fit, and turned on |
 
