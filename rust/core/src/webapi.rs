@@ -302,7 +302,7 @@ pub const ROUTES: [Route; 38] = [
         post: true,
         path: "/code/preview",
         content_type: "application/json",
-        doc: "Body `{files: {NAME: TEXT}, source?: {settings?, secrets?, http?: {URL: BODY or {status?, headers?, body?}}, data?}, size?: [columns, rows], settings?: {}, data?: {INPUT: DATA SET}}`: tries the draft without keeping it. A source is run with its requests answered from `source.http`: it never uses the network, and sees only the secrets and starting data set sent here. A widget is then drawn; the calendar it sees is made up. `{ok, status, id, version, permissions, hash}`, with `source: {ok, status, requests, data}` for a source and `image`, `box` for a widget. Needs no code. Changes nothing.",
+        doc: "Body `{files: {NAME: TEXT}, source?: {settings?, secrets?, http?: {URL: BODY or {status?, headers?, body?}}, data?}, size?: [columns, rows], settings?: {}, data?: {INPUT: DATA SET}}`: tries the draft without keeping it. A source is run with its requests answered from `source.http`: it never uses the network, and sees only the secrets and starting data set sent here. A widget is then drawn; the calendar it sees is made up. `{ok, status, log, id, version, permissions, hash}`, with `source: {ok, status, log, requests, data}` for a source and `image`, `box`, `inputs` for a widget. `log` is what each half printed, by half (`source`, `widget`); `inputs` each slot the widget read, with what it got (the made-up calendar, never the real one). Needs no code. Changes nothing.",
     },
     Route {
         endpoint: Endpoint::CodePackage,

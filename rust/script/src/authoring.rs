@@ -19,6 +19,7 @@ use crate::fetch::{FetchEnv, HttpReply};
 use crate::manifest::{normalize_secret_site, normalize_secret_text, Kind, Manifest};
 use crate::package::{self, Package, PackageKind, Part};
 use crate::scene::{self, Placed, SourceSpec, BUILTIN_SLOTS};
+use crate::CLOCK;
 use crate::{run_fetch, Context, Limits};
 
 /// The most of a previewed data set sent back, as JSON text.
@@ -217,6 +218,7 @@ fn check_secrets(manifest: &Manifest, given: &Value) -> Result<(), String> {
 struct Fetched {
     ok: bool,
     status: String,
+    log: String,
     reply: Value,
     data: Value,
 }
@@ -263,15 +265,12 @@ fn preview_source(
     let limits = Limits::default();
     let out = run_fetch(&part.lua, &part.entry, &data, &resolved, &env, context, limits, Some(&library));
 
-    let mut status = if out.outcome.ok {
+    let status = if out.outcome.ok {
         format!("ok, {} ms, {} bytes", out.outcome.milliseconds, out.outcome.peak_memory)
     } else {
         format!("{} (the data set is unchanged)", out.outcome.error.trim_end())
     };
-    if !out.outcome.log.is_empty() {
-        status.push('\n');
-        status.push_str(out.outcome.log.trim_end());
-    }
+    let log = out.outcome.log.trim_end().to_string();
     let mut shown = to_json(&out.data);
     if shown.len() > MAX_SHOWN_DATA {
         let end = (0..=MAX_SHOWN_DATA).rev().find(|&i| shown.is_char_boundary(i)).unwrap_or(0);
@@ -280,8 +279,13 @@ fn preview_source(
     }
     let requests: Vec<Value> = asked.into_inner().into_iter().map(Value::from).collect();
     let mut reply = Value::map();
-    reply.set("ok", out.outcome.ok).set("status", status.as_str()).set("requests", requests).set("data", shown);
-    Ok(Fetched { ok: out.outcome.ok, status, reply, data: out.data })
+    reply
+        .set("ok", out.outcome.ok)
+        .set("status", status.as_str())
+        .set("log", log.as_str())
+        .set("requests", requests)
+        .set("data", shown);
+    Ok(Fetched { ok: out.outcome.ok, status, log, reply, data: out.data })
 }
 
 /// A data set as a widget gets it: without the source's own `_` values.
@@ -299,9 +303,10 @@ fn public_part(data: &Value) -> Value {
 /// for an input comes from `data`, else from what the draft's own source just made if the
 /// input accepts its kind, else from the built-in slot of that kind. `installed` and
 /// `builtin_library` give `require` what the draft would get once installed. The reply is
-/// `{ok, status, id, version, permissions, hash}`, with `source: {ok, status, requests,
-/// data}` for a source half, and `image` and `box` for a widget half (`image` is the whole
-/// 800 x 480 frame with the widget top left, `box` its size in pixels).
+/// `{ok, status, log, id, version, permissions, hash}`, with `source: {ok, status, log,
+/// requests, data}` for a source half, and `image`, `box` and `inputs` for a widget half
+/// (`image` is the whole 800 x 480 frame with the widget top left, `box` its size in pixels,
+/// `inputs` each slot it read with what it got). `log` holds what each half printed, by half.
 pub fn preview(
     body: &str,
     slots: &Value,
@@ -318,6 +323,7 @@ pub fn preview(
     let mut out = Value::map();
     let mut ok = fetched.as_ref().is_none_or(|f| f.ok);
     let mut status = fetched.as_ref().map(|f| format!("source: {}", f.status));
+    let mut logs: Vec<(&str, String)> = fetched.iter().map(|f| ("source", f.log.clone())).collect();
     if let Some(part) = &package.widget {
         let made = fetched.as_ref().and_then(|f| {
             let kind = package.source.as_ref()?.manifest.provides.clone()?;
@@ -329,11 +335,18 @@ pub fn preview(
             Some(source) => format!("{source}\nwidget: {}", drawn.status),
             None => drawn.status,
         });
-        out.set("image", drawn.image).set("box", drawn.size);
+        out.set("image", drawn.image).set("box", drawn.size).set("inputs", drawn.inputs);
+        logs.push(("widget", drawn.log));
     }
     if let Some(fetched) = fetched {
         out.set("source", fetched.reply);
     }
+    // What the code printed, each half's under its name.
+    let mut log = Value::map();
+    for (half, text) in logs.into_iter().filter(|(_, text)| !text.is_empty()) {
+        log.set(half, text);
+    }
+    out.set("log", log);
     out.set("ok", ok)
         .set("status", status.unwrap_or_default())
         .set("id", package.id.as_str())
@@ -392,6 +405,9 @@ pub fn add_sample_sources(sources: &[SourceSpec], data: &mut Value, manifests: &
 struct Drawn {
     ok: bool,
     status: String,
+    log: String,
+    /// Each slot the widget asked for, with what it got (nil if nothing).
+    inputs: Value,
     image: String,
     size: Vec<Value>,
 }
@@ -454,18 +470,20 @@ fn preview_widget(
         &manifests,
         Some(&library),
     );
-    let mut status = if outcome.ok {
+    let status = if outcome.ok {
         format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory)
     } else {
         outcome.error.trim_end().to_string()
     };
-    if !outcome.log.is_empty() {
-        status.push('\n');
-        status.push_str(outcome.log.trim_end());
+    let mut inputs = Value::map();
+    for name in outcome.read.iter().filter(|n| *n != CLOCK) {
+        inputs.set(name, slots.get(name).cloned().unwrap_or(Value::Nil));
     }
     Ok(Drawn {
         ok: outcome.ok,
         status,
+        log: outcome.log.trim_end().to_string(),
+        inputs,
         image: format!("data:image/png;base64,{}", base64(&encode_png(&frame))),
         size: vec![Value::from((size.0 * scene::CELL_W) as i64), Value::from((size.1 * scene::CELL_H) as i64)],
     })
@@ -749,11 +767,18 @@ mod tests {
         let status = text(&reply, "status");
         assert_eq!(reply.get("ok"), Some(&Value::Bool(true)), "{status}");
         // The widget draws what the source made, without its `_` values.
-        assert!(status.contains("source: ok") && status.contains("n 42 seen nil"), "{status}");
+        assert!(status.contains("source: ok"), "{status}");
+        let printed = |reply: &Value| {
+            reply.get("log").and_then(|l| l.get("widget")).and_then(Value::as_str).unwrap_or("").to_string()
+        };
+        assert_eq!(printed(&reply), "count: n 42 seen nil");
         assert!(reply.get("image").is_some());
+        // What the widget read, as it got it.
+        let count = reply.get("inputs").and_then(|i| i.get("count"));
+        assert_eq!(count.and_then(|c| c.get("n")), Some(&Value::from(42)));
         // Typed sample data for the input wins over the source's.
         let extra = r#"{"data":{"count":{"n":"typed"}}}"#;
-        assert!(text(&run(&parts(&[SOURCE, WIDGET], &files, extra)), "status").contains("n typed"));
+        assert_eq!(printed(&run(&parts(&[SOURCE, WIDGET], &files, extra))), "count: n typed seen nil");
 
         // A source-only package and a widget-only one are linked by a scene, by kind.
         let (_, source) = build(&parts(&[SOURCE], &[("fetch.lua", FETCH)], "{}")).unwrap();
@@ -792,6 +817,17 @@ mod tests {
         assert!(open_request(r#"{"source":"a","widget":"b"}"#).is_err());
     }
 
+    /// The status and everything printed.
+    fn said(reply: &Value) -> String {
+        let mut all = reply.get("status").and_then(Value::as_str).unwrap_or("").to_string();
+        for half in ["source", "widget"] {
+            if let Some(text) = reply.get("log").and_then(|l| l.get(half)).and_then(Value::as_str) {
+                all = format!("{all}\n{text}");
+            }
+        }
+        all
+    }
+
     #[test]
     fn a_preview_never_sees_the_real_calendar() {
         // Whatever name it reads the calendar by, the widget gets the made-up one.
@@ -802,9 +838,10 @@ mod tests {
             print("temp " .. slot("weather").temp)
           end"#;
         let reply = preview(&draft(MANIFEST, lua), &slots_with_a_real_calendar(), context(), &[], &|_| None).unwrap();
-        let status = reply.get("status").and_then(Value::as_str).unwrap();
+        let status = said(&reply);
         assert_eq!(reply.get("ok"), Some(&Value::Bool(true)), "{status}");
-        assert!(!status.contains("REAL SECRET"), "{status}");
+        // Not in what it printed, nor in the inputs it is shown.
+        assert!(!to_json(&reply).contains("REAL SECRET"), "{status}");
         assert!(status.contains("cal Sample: ") && status.contains("agenda Sample: "), "{status}");
         assert!(status.contains("temp 20"), "{status}");
         // Without a clock there is no calendar at all, not the real one.
@@ -815,11 +852,27 @@ mod tests {
     }
 
     #[test]
+    fn print_shows_tables() {
+        let lua = r#"function render()
+            print({ 1, "two", name = "x" }, { sub = { deep = { deeper = { x = 1 } } } }, {})
+            print({ [2.5] = true, ["a b"] = false })
+          end"#;
+        let reply = preview(&draft(MANIFEST, lua), &Value::map(), context(), &[], &|_| None).unwrap();
+        let printed = said(&reply);
+        assert!(printed.contains(r#"{1, "two", name = "x"} {sub = {deep = {deeper = {...}}}} {}"#), "{printed}");
+        assert!(printed.contains("[2.5] = true") && printed.contains(r#"["a b"] = false"#), "{printed}");
+        // A long one is cut, not dropped.
+        let long = r#"function render() local t = {} for i = 1, 500 do t[i] = i end print(t) end"#;
+        let printed = said(&preview(&draft(MANIFEST, long), &Value::map(), context(), &[], &|_| None).unwrap());
+        assert!(printed.contains("{1, 2, 3") && printed.contains("40, ..."), "{printed}");
+    }
+
+    #[test]
     fn a_preview_box_is_given_in_cells_or_blocks() {
         let mut request = from_json(&draft(MANIFEST, "function render() print(WIDTH, HEIGHT) end")).unwrap();
         request.set("cells", from_json("[12,6]").unwrap());
         let reply = preview(&to_json(&request), &Value::map(), context(), &[], &|_| None).unwrap();
-        assert!(reply.get("status").and_then(Value::as_str).unwrap().contains("480 144"), "{:?}", reply.get("status"));
+        assert!(said(&reply).contains("480 144"), "{}", said(&reply));
         request.set("cells", from_json("[21,3]").unwrap());
         assert!(preview(&to_json(&request), &Value::map(), context(), &[], &|_| None).is_err());
     }
@@ -871,7 +924,7 @@ mod tests {
         request.set("data", from_json(r#"{"agenda":{"word":"mine"}}"#).unwrap());
         request.set("size", from_json("[4,2]").unwrap());
         let reply = preview(&to_json(&request), &Value::map(), context(), &[], &|_| None).unwrap();
-        assert!(reply.get("status").and_then(Value::as_str).unwrap().contains("mine"));
+        assert!(said(&reply).contains("mine"), "{}", said(&reply));
         assert_eq!(reply.get("box"), Some(&from_json("[800,240]").unwrap()));
         request.set("size", from_json("[1,1]").unwrap());
         assert!(preview(&to_json(&request), &Value::map(), context(), &[], &|_| None)

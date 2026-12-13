@@ -212,7 +212,8 @@ a copy of a built-in widget or fetching source, or from an installed package. Ru
   they run Lua sent over the network. With the code only, the settings page must be open on
   the device.
 - **Preview** runs on the device with the usual limits, and shows Lua errors and
-  `print` output.
+  `print` output (tables with their contents). An error in the package's own code is marked
+  on its line. A widget's preview also lists each slot it read and what it got.
   - A **source** runs `fetch(ctx)` once. Its requests are answered from text typed in the
     request (`source.http`), checked against the same hosts as a real run; any other address
     fails and is listed. It starts from a typed data set, sees only typed secrets, never saved

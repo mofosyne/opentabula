@@ -1017,7 +1017,7 @@ pub fn api_markdown() -> String {
              room sensor, `slot(\"room\")` \
              (`temp`, `humidity`, `read_at`). Temperatures are in °C; the chip's is not the room's.",
         ),
-        ("print(...)", "Write to the device log."),
+        ("print(...)", "Write to the device log; in a preview, to its Log. Tables show their contents, three levels deep."),
         (
             "ctx.time([format])",
             "Local time with strftime codes aAbBdeHIjmMpSyY%. Default \"%H:%M\". nil if the clock is not set. \
@@ -1104,7 +1104,7 @@ pub fn api_markdown() -> String {
              last-modified, content-type, retry-after. Send `If-None-Match` with a kept etag to get 304 and no \
              body when nothing changed.",
         ),
-        ("print(...)", "Write to the device log."),
+        ("print(...)", "Write to the device log; in a preview, to its Log. Tables show their contents, three levels deep."),
     ];
     let mut out = String::from(
         "# Draw API\n\nGenerated from `rust/script/src/lib.rs`.\n\nA script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are \

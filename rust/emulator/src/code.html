@@ -66,6 +66,11 @@ body.shut #panebody { display: none; }
 #status { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, monospace; }
 #status.bad { color: var(--bad); }
 #made { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 20em; overflow: auto; }
+#pane details { margin: 8px 0; }
+#pane summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+#log, #inputs { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 18em; overflow: auto; margin: 4px 0 0; }
+#goto button { color: var(--bad); }
+.hl pre .errline { position: absolute; left: 0; right: 0; background: rgba(240, 80, 60, .22); border-left: 3px solid var(--bad); pointer-events: none; }
 #graph { display: block; width: 100%; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 #graph rect { fill: var(--bg); stroke: var(--line); }
 #graph g.part { cursor: pointer; }
@@ -119,8 +124,11 @@ body.shut #panebody { display: none; }
         x <input id="rows" type="number" min="1" max="20" style="width:4em" title="Rows of 24 pixels"></label>
     </div>
     <p id="status" role="status"></p>
+    <p id="goto" hidden><button type="button" id="goto-line" class="small"></button></p>
     <div id="view" hidden><img id="image" alt="Preview of the widget"></div>
     <pre id="made" hidden></pre>
+    <details id="logbox" open hidden><summary>Log: what <code>print</code> wrote</summary><pre id="log"></pre></details>
+    <details id="inbox" hidden><summary>Inputs: what the widget read with <code>slot</code></summary><pre id="inputs"></pre></details>
     <p id="missing" hidden><button type="button" id="add-answers" class="small"></button></p>
     <h2>Data flow</h2>
     <svg id="graph" role="img" aria-labelledby="flow"></svg>
@@ -605,6 +613,36 @@ $("add-answers").addEventListener("click", () => {
   say(`Paste each answer's body in place of "" (JSON may go in as it is).`);
 });
 
+// The first error with a line in the package's own code: "fetch.lua:3: ..." for a source,
+// "ID:3: ..." for a widget. It is marked in that file, and a button goes there.
+let mark = null;
+function findError(status) {
+  const p = active();
+  mark = null;
+  if (p) {
+    const id = (parse(p.files["manifest.json"]) || {}).id;
+    const only = HALVES.filter(h => p.entries[h]);
+    for (const text of status.split("\n")) {
+      const said = /^(source|widget): /.exec(text);
+      const half = said ? said[1] : only.length === 1 ? only[0] : null;
+      const file = half && p.entries[half];
+      if (!file) continue;
+      const names = [file, file.replace(/\.lua$/, ""), id];
+      const found = [...text.matchAll(/([\w.\/-]+):(\d+): /g)].find(m => names.includes(m[1]));
+      if (found) { mark = { key: p.draft ? p.draft.key : null, from: open.view && open.view.from, file, line: Number(found[2]) }; break; }
+    }
+  }
+  $("goto").hidden = !mark;
+  if (mark) $("goto-line").textContent = `Go to ${mark.file}, line ${mark.line}`;
+  repaint();
+}
+$("goto-line").addEventListener("click", () => {
+  if (!mark) return;
+  const where = mark.key ? { key: mark.key, file: mark.file } : { ...open, file: mark.file };
+  if (open.file !== mark.file || open.key !== where.key) show(where);
+  goToLine(mark.line);
+});
+
 act("preview", () => redraw());
 
 act("download", async () => {
@@ -640,6 +678,16 @@ async function redraw() {
       $("made").textContent = `Requests: ${out.source.requests.join("\n  ") || "none"}\nData set after the run:\n${data}`;
     }
     showMissing(out.source ? out.source.requests : []);
+    const log = out.log || {};
+    const halves = Object.keys(log);
+    $("logbox").hidden = !halves.length;
+    $("log").textContent = halves.map(h => (halves.length > 1 ? `${h}:\n` : "") + log[h]).join("\n");
+    $("inbox").hidden = !out.inputs;
+    if (out.inputs) {
+      const names = Object.keys(out.inputs);
+      $("inputs").textContent = names.length ? names.map(n => `${n} = ${out.inputs[n] === null ? "nil" : pretty(out.inputs[n])}`).join("\n\n") : "It read no slots.";
+    }
+    findError(out.status || "");
     say(`${out.status}\n${out.id} ${out.version}. Installing it allows: ${out.permissions.join("; ")}.`, !out.ok);
   } catch (e) {
     say(e.message, true);
@@ -665,6 +713,8 @@ function fold(shut) {
 $("fold").addEventListener("click", () => fold(!document.body.classList.contains("shut")));
 
 // --- Highlighting ---------------------------------------------------------------------------
+
+let repaint = () => {}, goToLine = () => {};
 
 // A <pre> under the box with the same text, coloured; the box's own text is clear, so typing,
 // selecting and undo are the browser's own.
@@ -692,7 +742,30 @@ function colour(text, kind) {
   wrap.append(under, box);
   const kind = () => (open && /\.lua$/.test(open.file) ? "lua" : open && /\.json$/.test(open.file) ? "json" : null);
   const keep = () => { under.scrollTop = box.scrollTop; under.scrollLeft = box.scrollLeft; };
-  const paint = () => { under.innerHTML = colour(VALUE.get.call(box), kind()); keep(); };
+  const paint = () => {
+    under.innerHTML = colour(VALUE.get.call(box), kind());
+    const here = mark && open && mark.file === open.file && (mark.key ? mark.key === open.key : !open.key);
+    if (here) {
+      const style = getComputedStyle(under), lh = parseFloat(style.lineHeight);
+      const bar = el("div", { className: "errline" });
+      bar.style.top = `${parseFloat(style.paddingTop) + (mark.line - 1) * lh}px`;
+      bar.style.height = `${lh}px`;
+      under.append(bar);
+    }
+    keep();
+  };
+  repaint = paint;
+  goToLine = line => {
+    const text = VALUE.get.call(box);
+    let at = 0;
+    for (let i = 1; i < line && at >= 0; i++) at = text.indexOf("\n", at) + 1 || -1;
+    if (at < 0) return;
+    box.focus();
+    box.setSelectionRange(at, at);
+    const lh = parseFloat(getComputedStyle(under).lineHeight);
+    box.scrollTop = Math.max(0, (line - 1) * lh - box.clientHeight / 3);
+    keep();
+  };
   // The same visible area as the box, without its scroll bars, so both scroll as far.
   new ResizeObserver(() => {
     under.style.width = `${box.clientWidth + 2}px`;

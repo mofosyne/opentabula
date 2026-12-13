@@ -370,19 +370,127 @@ static int api_slot(lua_State *L) {
     return 1;
 }
 
+/* A printed line, cut with "..." once it is full. */
+typedef struct {
+    char text[1024];
+    size_t len;
+} line_t;
+
+static void line_add(line_t *line, const char *s, size_t n) {
+    size_t room = sizeof line->text - 4 - line->len; /* room for "..." and the end */
+    if (line->len > sizeof line->text - 4) return;
+    if (n > room) {
+        memcpy(line->text + line->len, s, room);
+        line->len += room;
+        memcpy(line->text + line->len, "...", 3);
+        line->len = sizeof line->text - 1; /* full: nothing more is added */
+        return;
+    }
+    memcpy(line->text + line->len, s, n);
+    line->len += n;
+}
+
+static void line_str(line_t *line, const char *s) { line_add(line, s, strlen(s)); }
+
+static int plain_name(const char *s, size_t n) {
+    if (n == 0 || !(s[0] == '_' || ((s[0] | 32) >= 'a' && (s[0] | 32) <= 'z'))) return 0;
+    for (size_t i = 1; i < n; i++)
+        if (!(s[i] == '_' || (s[i] >= '0' && s[i] <= '9') || ((s[i] | 32) >= 'a' && (s[i] | 32) <= 'z'))) return 0;
+    return 1;
+}
+
+/* A value as print shows it: tables as {1, 2, name = "x", sub = {...}}, three levels deep, at
+ * most 40 entries each. Reads tables raw and converts nothing in place, so lua_next is safe. */
+static void line_value(lua_State *L, line_t *line, int index, int depth) {
+    char num[40];
+    switch (lua_type(L, index)) {
+    case LUA_TNUMBER:
+        if (lua_isinteger(L, index)) snprintf(num, sizeof num, "%lld", (long long)lua_tointeger(L, index));
+        else snprintf(num, sizeof num, "%.14g", lua_tonumber(L, index));
+        line_str(line, num);
+        return;
+    case LUA_TSTRING: {
+        size_t n;
+        const char *s = lua_tolstring(L, index, &n);
+        if (depth > 0) line_add(line, "\"", 1);
+        line_add(line, s, n);
+        if (depth > 0) line_add(line, "\"", 1);
+        return;
+    }
+    case LUA_TTABLE: break;
+    default:
+        if (lua_type(L, index) == LUA_TBOOLEAN) line_str(line, lua_toboolean(L, index) ? "true" : "false");
+        else if (lua_isnil(L, index)) line_str(line, "nil");
+        else line_str(line, luaL_typename(L, index));
+        return;
+    }
+    if (luaL_getmetafield(L, index, "__tostring") != LUA_TNIL) {
+        lua_pop(L, 1);
+        size_t n;
+        const char *s = luaL_tolstring(L, index, &n);
+        line_add(line, s, n);
+        lua_pop(L, 1);
+        return;
+    }
+    if (depth >= 3) {
+        line_str(line, "{...}");
+        return;
+    }
+    luaL_checkstack(L, 4, "print: too deep");
+    index = lua_absindex(L, index);
+    lua_Integer n = (lua_Integer)lua_rawlen(L, index);
+    int shown = 0;
+    line_str(line, "{");
+    for (lua_Integer i = 1; i <= n && shown < 40; i++, shown++) {
+        if (shown) line_str(line, ", ");
+        lua_rawgeti(L, index, i);
+        line_value(L, line, -1, depth + 1);
+        lua_pop(L, 1);
+    }
+    if (n > shown) {
+        line_str(line, ", ...}");
+        return;
+    }
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+        int listed = lua_isinteger(L, -2) && lua_tointeger(L, -2) >= 1 && lua_tointeger(L, -2) <= n;
+        if (!listed) {
+            if (shown >= 40) {
+                lua_pop(L, 2);
+                line_str(line, ", ...");
+                break;
+            }
+            if (shown++) line_str(line, ", ");
+            size_t len;
+            const char *key = lua_type(L, -2) == LUA_TSTRING ? lua_tolstring(L, -2, &len) : NULL;
+            if (key && plain_name(key, len)) line_add(line, key, len);
+            else {
+                line_str(line, "[");
+                line_value(L, line, -2, depth + 1);
+                line_str(line, "]");
+            }
+            line_str(line, " = ");
+            line_value(L, line, -1, depth + 1);
+        }
+        lua_pop(L, 1);
+    }
+    line_str(line, "}");
+}
+
 static int api_print(lua_State *L) {
     int n = lua_gettop(L);
-    luaL_Buffer buffer;
-    luaL_buffinit(L, &buffer);
+    line_t line = {.len = 0};
     for (int i = 1; i <= n; i++) {
-        if (i > 1) luaL_addchar(&buffer, ' ');
-        luaL_tolstring(L, i, NULL);
-        luaL_addvalue(&buffer);
+        if (i > 1) line_str(&line, " ");
+        if (lua_type(L, i) == LUA_TTABLE) line_value(L, &line, i, 0);
+        else {
+            size_t len;
+            const char *s = luaL_tolstring(L, i, &len);
+            line_add(&line, s, len);
+            lua_pop(L, 1);
+        }
     }
-    luaL_pushresult(&buffer);
-    size_t len;
-    const char *line = lua_tolstring(L, -1, &len);
-    ot_log(ctx_of(L), line, len);
+    ot_log(ctx_of(L), line.text, line.len);
     return 0;
 }
 
