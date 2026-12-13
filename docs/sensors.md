@@ -42,9 +42,11 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 
 ## Graphs
 
-- The web page draws the log: battery, panel temperature, chip temperature (readings with Wi-Fi on marked red), room, and
-  the chip temperature against the time since Wi-Fi was on, which shows how it cools. Drawn in the
-  browser from `/sensors.csv`.
+- The web page draws the log: battery, panel temperature, chip temperature (readings with Wi-Fi on
+  marked red), room temperature and humidity. Pointing at a chart, or touching it, shows the nearest
+  reading and its time beside the title. Drawn in the browser from `/sensors.csv`. (A chart of the
+  chip temperature against the time since Wi-Fi was on was removed on 2026-12-13, now that the
+  panel gives a better temperature; "How the chip cools" below keeps what it showed.)
 - On the panel, the `sensors` widget draws the last two days of one reading, in two-hour steps:
   by default `temperature` (the room sensor's, otherwise the panel's), or `battery`, `panel`,
   `chip`, `room` or `humidity`.

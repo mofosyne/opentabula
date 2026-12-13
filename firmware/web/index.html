@@ -60,6 +60,8 @@
   button.primary, form button:not([type]) { background: var(--accent); border-color: var(--accent); color: #fff; }
   figure { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   figcaption { font-weight: bold; margin-bottom: 4px; }
+  figcaption .reading { float: right; font-weight: normal; color: var(--accent); }
+  figure svg { touch-action: pan-y; cursor: crosshair; }
 </style>
 <header class="bar">
   <h1>OpenTabula</h1>
@@ -642,14 +644,34 @@
       svg.append(element("path", { d, fill: "none", stroke: "currentColor", "stroke-width": "1.5" }));
     }
     for (const p of points) {
-      const dot = element("circle", { cx: px(p.x), cy: py(p.y), r: 2.5, fill: p.warm ? "#d33" : "currentColor" });
-      dot.append(element("title", {}, `${xLabel(p.x)}: ${p.y.toFixed(digits)}${unit}`));
-      svg.append(dot);
+      svg.append(element("circle", { cx: px(p.x), cy: py(p.y), r: 2.5, fill: p.warm ? "#d33" : "currentColor" }));
     }
+    // Pointing at the chart (or touching it) shows the nearest reading, exactly, beside the title.
+    const guide = element("line", { y1: T, y2: H - B, style: "stroke: var(--accent)", visibility: "hidden" });
+    const mark = element("circle", { r: 5, style: "fill: none; stroke: var(--accent); stroke-width: 2", visibility: "hidden" });
+    svg.append(guide, mark);
     const box = document.createElement("figure");
     const caption = document.createElement("figcaption");
-    caption.textContent = title;
+    const reading = document.createElement("span");
+    reading.className = "reading";
+    caption.append(title, reading);
     box.append(caption, svg);
+    const show = event => {
+      const r = svg.getBoundingClientRect();
+      const x = x0 + ((event.clientX - r.left) / r.width * W - L) / (W - L - R) * (x1 - x0);
+      const p = points.reduce((a, b) => Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a);
+      for (const [node, attributes] of [[guide, { x1: px(p.x), x2: px(p.x) }], [mark, { cx: px(p.x), cy: py(p.y) }]]) {
+        for (const [key, value] of Object.entries({ ...attributes, visibility: "visible" })) node.setAttribute(key, value);
+      }
+      reading.textContent = `${p.y.toFixed(digits)}${unit}, ${xLabel(p.x)}${p.warm ? " (Wi-Fi on)" : ""}`;
+    };
+    svg.addEventListener("pointermove", show);
+    svg.addEventListener("pointerdown", show);
+    svg.addEventListener("pointerleave", () => {
+      guide.setAttribute("visibility", "hidden");
+      mark.setAttribute("visibility", "hidden");
+      reading.textContent = "";
+    });
     return box;
   }
   let log = [];
@@ -659,16 +681,12 @@
     const when = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
     const series = (key, warm) => rows.filter(r => r[key] !== null).map(r => ({ x: r.at, y: r[key], warm: warm && r.wifiOff === 0 }));
     const time = { xLabel: when, gap: 3 * 3600000 };
-    const cooling = rows.filter(r => r.chip !== null && r.wifiOff !== null && r.wifiOff <= 3600)
-      .map(r => ({ x: r.wifiOff / 60, y: r.chip, warm: r.wifiOff === 0 }));
     document.getElementById("charts").replaceChildren(...[
       chart("Battery", series("volts"), { ...time, digits: 2, unit: " V" }),
       chart("Panel temperature", series("panel"), { ...time, digits: 0, unit: " °C" }),
       chart("Chip temperature", series("chip", true), { ...time, digits: 1, unit: " °C" }),
       chart("Room temperature", series("room"), { ...time, digits: 1, unit: " °C" }),
       chart("Room humidity", series("humidity"), { ...time, digits: 0, unit: " %" }),
-      chart("Chip temperature by time since Wi-Fi was on (the first hour)", cooling,
-        { digits: 1, unit: " °C", xLabel: m => `${Math.round(m)} min` }),
     ].filter(Boolean));
   }
   async function loadGraphs() {
