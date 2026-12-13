@@ -8,6 +8,7 @@ pub enum Endpoint {
     Status,
     SlotData,
     SensorLog,
+    SensorDays,
     Api,
     Devices,
     Editor,
@@ -50,7 +51,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 37] = [
+pub const ROUTES: [Route; 38] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -85,6 +86,13 @@ pub const ROUTES: [Route; 37] = [
         path: "/sensors.csv",
         content_type: "text/csv; charset=utf-8",
         doc: "The sensor log, oldest first: time (UTC, empty if the clock was not set), battery volts, chip temperature, room temperature and humidity if there is a room sensor, why the reading was taken, and how long the device was awake before the sleep it ended, the time since Wi-Fi was on, and the panel controller's temperature (`panel_celsius`, empty in readings from before it was logged).",
+    },
+    Route {
+        endpoint: Endpoint::SensorDays,
+        post: false,
+        path: "/sensors-daily.csv",
+        content_type: "text/csv; charset=utf-8",
+        doc: "The daily summary of the sensor log, oldest first, kept for about 15 months: the local date, the temperature's low, high and mean (the room sensor's, else the panel's; empty for days with neither), mean humidity with a room sensor, the last battery reading, and how many wakes. A day is added once it is over, from the readings still in the log.",
     },
     Route {
         endpoint: Endpoint::Api,

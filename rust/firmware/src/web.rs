@@ -24,6 +24,7 @@ use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 use opentabula_script::authoring;
 
 use crate::{apps, render_main, update, Secrets, Shared};
+use opentabula_core::dailylog;
 use opentabula_core::sensorlog;
 
 type Error = Box<dyn std::error::Error>;
@@ -438,6 +439,11 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let mut readings = crate::keep::readings();
             readings.extend(waiting);
             let csv = format!("{}{}", sensorlog::CSV_HEADER, sensorlog::csv(&readings));
+            reply(request, 200, route.content_type, csv.as_bytes())
+        }
+        Endpoint::SensorDays => {
+            let days = crate::keep::days();
+            let csv = format!("{}{}", dailylog::CSV_HEADER, dailylog::csv(&days));
             reply(request, 200, route.content_type, csv.as_bytes())
         }
         Endpoint::SlotData => {

@@ -55,6 +55,7 @@ use opentabula_core::redraw;
 use opentabula_core::room::Climate;
 use opentabula_core::scenesched::Schedule;
 use opentabula_core::schedule::{self, Job, Plan};
+use opentabula_core::dailylog;
 use opentabula_core::sensorlog::{self, Reading, Why};
 use opentabula_core::servermode;
 use opentabula_core::settings::{
@@ -221,6 +222,8 @@ pub struct Shared {
     pub readings: Vec<Reading>,
     /// The last two days of the log, as `sensorlog::history` gathers them for widgets.
     pub history: Value,
+    /// The last days of the daily summary, as `dailylog::slot` gathers them for widgets.
+    pub days: Value,
     /// The chosen intervals, in seconds; no sensor interval means the log is off.
     pub sensor_every: Option<i64>,
     pub calendar_every: i64,
@@ -280,7 +283,8 @@ impl Shared {
             .set("wifi_on", self.wifi_off == Some(0))
             .set("wifi_off_s", self.wifi_off.map(i64::from))
             .set("read_at", read_at.as_str())
-            .set("history", self.history.clone());
+            .set("history", self.history.clone())
+            .set("days", self.days.clone());
         slots.set("sensors", sensors);
         if let Some(climate) = self.room {
             let mut room = Value::map();
@@ -856,14 +860,13 @@ impl Device {
         self.wifi_seen.map(|(at, age)| (at.elapsed() + age).as_secs() as i64)
     }
 
-    /// Reads the sensors for the status page and the `sensors` and `room` slots. The panel's
-    /// temperature only with `panel`: reading it wakes the controller, which is not worth doing
-    /// each time the power is watched.
-    fn read_sensors(&mut self, panel: bool) {
+    /// Reads the sensors for the status page and the `sensors` and `room` slots, the panel's
+    /// temperature too (about 170 ms; nothing shows on the screen).
+    fn read_sensors(&mut self) {
         self.read_battery();
         let wifi_off = sensorlog::wifi_age(self.wifi_age());
         let chip = sensors::chip_temperature();
-        let panel_temp = if panel { read_panel_temperature(&mut self.panel) } else { self.shared().panel_temp };
+        let panel_temp = read_panel_temperature(&mut self.panel);
         let room = if self.config.room { self.sensors.room() } else { None };
         let mut s = self.shared();
         s.chip = chip;
@@ -875,7 +878,7 @@ impl Device {
 
     /// Reads them for the log, too.
     fn take_reading(&mut self, why: Why) {
-        self.read_sensors(true);
+        self.read_sensors();
         self.last_reading = Some((Instant::now(), Duration::ZERO));
         let low = self.charge.charge != Charge::Fine;
         let mut s = self.shared();
@@ -892,6 +895,23 @@ impl Device {
         let mut log = keep::readings();
         log.extend_from_slice(&s.readings);
         s.history = sensorlog::history(&log, wall_clock());
+        // Finished days not yet summarised, from the readings still in the log.
+        let now = wall_clock();
+        if now != 0 {
+            let offset = s.utc_offset.unwrap_or(0);
+            let today = dailylog::day_of(now as u32, offset);
+            let mut days = keep::days();
+            let new = dailylog::summarize(&log, offset, days.last().map(|d| d.day), today);
+            if !new.is_empty() {
+                if keep::append_days(&new) {
+                    info!("sensors: {} day(s) summarised", new.len());
+                    days.extend(new);
+                } else {
+                    info!("sensors: cannot write the daily summary");
+                }
+            }
+            s.days = dailylog::slot(&days, today);
+        }
     }
 
     /// Seconds until the log wants its next reading; `None` if the log is off.
@@ -2998,7 +3018,7 @@ impl Device {
         let mut rest = rest;
         match console::take_word(&mut rest, separator) {
             "" => {
-                self.read_sensors(true);
+                self.read_sensors();
                 let s = self.shared();
                 let every = s.sensor_every.map_or("off".into(), |e| format!("every {} min", e / 60));
                 let volts = s.battery.map_or("not read".into(), |v| format!("{v:.2} V"));
@@ -3020,6 +3040,7 @@ impl Device {
                     s.readings.len()
                 );
             }
+            "days" => print!("{}{}", dailylog::CSV_HEADER, dailylog::csv(&keep::days())),
             "log" => {
                 let mut readings = keep::readings();
                 readings.extend_from_slice(&self.shared().readings);
@@ -3036,7 +3057,7 @@ impl Device {
                 self.shared().sensor_every = sensorlog::every(chosen);
                 println!("sensors: log {}", if chosen == "off" { "off".into() } else { format!("every {chosen} min") });
             }
-            _ => println!("usage: sensors | sensors log | sensors every MINUTES|off"),
+            _ => println!("usage: sensors | sensors log | sensors days | sensors every MINUTES|off"),
         }
     }
 
@@ -3965,6 +3986,7 @@ fn main() {
         wifi_off: None,
         readings: Vec::new(),
         history: Value::Nil,
+        days: Value::Nil,
         sensor_every: sensorlog::every(&config.sensors),
         calendar_every: fetchplan::calendar_every(&config.calendar_every),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
@@ -4171,7 +4193,7 @@ fn main() {
         }
         // The power is watched even when nothing else happens.
         if device.power_read_at.elapsed() >= POWER_EVERY {
-            device.read_sensors(false);
+            device.read_sensors();
         }
         if device.reading_due().is_some_and(|due| due <= rules::DUE_SLACK) {
             device.take_reading(Why::Awake);

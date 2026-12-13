@@ -92,6 +92,20 @@
     }
   },
   {
+    "id": "indoors",
+    "name": "Indoors and out",
+    "about": "The temperature inside over the last two days, beside the weather now. Inside is the panel's own sensor (about ± 2 °C), or a room sensor if one is fitted.",
+    "needs": ["location"],
+    "scene": {
+      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 2], "settings": { "indoor": false } },
+        { "script": "../widgets/now.lua", "at": [2, 0], "size": [2, 2], "inputs": { "weather": "forecast" } },
+        { "script": "../widgets/sensors.lua", "at": [0, 2], "size": [4, 2], "settings": { "show": "temperature", "title": "Inside" } }
+      ]
+    }
+  },
+  {
     "id": "news",
     "name": "News",
     "about": "Headlines from one RSS or Atom feed you choose, with the date and the weather.",

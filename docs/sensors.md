@@ -40,6 +40,20 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
   your network can read it, as they can `status.json`; button wakes in it show when someone was there.
   Nothing is sent anywhere.
 
+## The daily summary
+
+- One line per local day: the temperature's low, high and mean (the room sensor's, else the
+  panel's; never the chip's), mean humidity with a room sensor, the battery at the end of the day,
+  and how many wakes (`rust/core/src/dailylog.rs`).
+- Made from the readings, not counted as they come: when the device sees a new day it summarises
+  each finished day not yet stored, while its readings are still in the log (about two months). So
+  a first run fills in the days already logged, and a reset loses only the readings that were
+  waiting in memory. Days follow the time zone from the forecast; without one, UTC.
+- 17 bytes a day, kept for about 15 months (5 chunks of 92 days, the oldest reused).
+- Download: `http://opentabula.local/sensors-daily.csv`, or `sensors days` on the USB console.
+- For widgets: `slot("sensors").days` (below). The web page shows it with "by day, all kept".
+- Days before 2026-12-13 have no temperature: the panel's was not logged then.
+
 ## Graphs
 
 - The web page draws the log: battery, panel temperature, chip temperature (readings with Wi-Fi on
@@ -47,6 +61,10 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
   reading and its time beside the title. Drawn in the browser from `/sensors.csv`. (A chart of the
   chip temperature against the time since Wi-Fi was on was removed on 2026-12-13, now that the
   panel gives a better temperature; "How the chip cools" below keeps what it showed.)
+- The `clock`, `now` and `status` widgets add the temperature inside (`slot("sensors").temp`) where
+  they have room, with a setting "Show the indoor temperature", on by default. The ready-made screen
+  "Indoors and out" draws two days of it beside the weather. A screen that shows a reading is drawn
+  again with each new one (hourly by default), and refreshed only if the picture changed.
 - On the panel, the `sensors` widget draws the last two days of one reading, in two-hour steps:
   by default `temperature` (the room sensor's, otherwise the panel's), or `battery`, `panel`,
   `chip`, `room` or `humidity`.
@@ -56,8 +74,10 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 - `slot("sensors")`: `temp` (°C), the room's temperature as best known: the room sensor's if one
   answers, otherwise the panel controller's, never the chip's; `temp_from` (`room` or `panel`, empty
   if neither); `panel_temp`, `chip_temp` (°C), `battery_volts`, `battery_percent`, `wifi_on`,
-  `wifi_off_s`, `read_at` (`HH:MM`), and `history` (48 hours in 2 hour steps: `temp`, `volts`,
-  `panel`, `chip`, `room`, `humidity`; `false` where there is no reading).
+  `wifi_off_s`, `read_at` (`HH:MM`), `history` (48 hours in 2 hour steps: `temp`, `volts`,
+  `panel`, `chip`, `room`, `humidity`; `false` where there is no reading), and `days` (the 30 days
+  before today from the daily summary: `low`, `high`, `mean` in °C, `volts`, `count`; `false` for a
+  day with nothing). The `sensors` widget's "30 days" period draws `days`.
 - `slot("room")`: `temp` (°C), `humidity` (%), `read_at`; nil without a sensor that answers.
 
 Sources, which can use the network, cannot read slots. The web page shows the same readings.

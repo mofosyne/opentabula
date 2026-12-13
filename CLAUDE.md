@@ -72,8 +72,9 @@ Always render and look at the PNG after changing a layout or widget.
 - The draw API is in [docs/api.md](docs/api.md). Slots: `weather` (sample:
   `tests/fixtures/open-meteo.json`) and the private `cal` (sample:
   `tests/fixtures/calendar.ics`, all made up; `--calendar FILE` for another,
-  `--no-calendar` for none), both filled by the emulator; `--slots` adds
-  others. Never put a real calendar in the repo. The Rust firmware builds in every widget,
+  `--no-calendar` for none), and the board's `sensors` (sample:
+  `tests/fixtures/sensors.json`, `--no-sensors` for none), all filled by the emulator; `--slots`
+  adds others. Never put a real calendar in the repo. The Rust firmware builds in every widget,
   library and scene, so what draws in the emulator draws on the device.
 
 ## Rules

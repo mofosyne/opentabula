@@ -2,6 +2,7 @@
   "min_size": [1, 1],
   "settings": [
     { "key": "show", "label": "Reading", "type": "choice", "options": ["temperature", "battery", "panel", "chip", "room", "humidity"], "default": "temperature" },
+    { "key": "span", "label": "Period (30 days: temperature, battery)", "type": "choice", "options": ["2 days", "30 days"], "default": "2 days" },
     { "key": "title", "label": "Title (blank for automatic)", "type": "text", "max_len": 24, "default": "" }
   ]
 }

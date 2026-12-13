@@ -4,5 +4,7 @@
     { "name": "weather", "label": "Forecast", "accepts": "weather/1" }
   ],
   "min_cells": [10, 1],
-  "settings": []
+  "settings": [
+    { "key": "indoor", "label": "Show the indoor temperature", "type": "bool", "default": true }
+  ]
 }

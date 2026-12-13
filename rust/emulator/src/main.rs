@@ -19,6 +19,9 @@
 //!   --calendar FILE  an iCalendar file for the private "cal" slot, read for --time
 //!                    (default: tests/fixtures/calendar.ics, all made up)
 //!   --no-calendar    no "cal" slot
+//!   --sensors FILE   the board's own readings for the "sensors" slot, as JSON
+//!                    (default: tests/fixtures/sensors.json, made up)
+//!   --no-sensors     no "sensors" slot, as if nothing could be read
 //!   --slots FILE     JSON object of extra slots, added to (or replacing) the others
 //!   --place NAME     place name for the weather slot (default Melbourne)
 //!   --time T         local time: "2026-11-28T09:00", seconds since 1970, "now", or "none"
@@ -67,6 +70,7 @@ use opentabula_script::{api_markdown, run_widget, scene, Context, Limits, Outcom
 
 const DEFAULT_WEATHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/open-meteo.json");
 const DEFAULT_CALENDAR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/calendar.ics");
+const DEFAULT_SENSORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/sensors.json");
 const DEFAULT_DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/data");
 const DEFAULT_LIB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/lib");
 /// Saturday 28 November 2026, 09:00, the time the fixture tests use.
@@ -78,6 +82,7 @@ struct Options {
     out: Option<PathBuf>,
     weather: Option<PathBuf>,
     calendar: Option<PathBuf>,
+    sensors: Option<PathBuf>,
     slots: Option<PathBuf>,
     place: String,
     time: i64,
@@ -150,6 +155,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         out: None,
         weather: Some(PathBuf::from(DEFAULT_WEATHER)),
         calendar: Some(PathBuf::from(DEFAULT_CALENDAR)),
+        sensors: Some(PathBuf::from(DEFAULT_SENSORS)),
         slots: None,
         place: "Melbourne".into(),
         time: DEFAULT_TIME,
@@ -179,6 +185,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--no-weather" => options.weather = None,
             "--calendar" => options.calendar = Some(value()?.into()),
             "--no-calendar" => options.calendar = None,
+            "--sensors" => options.sensors = Some(value()?.into()),
+            "--no-sensors" => options.sensors = None,
             "--slots" => options.slots = Some(value()?.into()),
             "--place" => options.place = value()?,
             "--time" => options.time = parse_time(&value()?).ok_or("bad --time")?,
@@ -294,6 +302,12 @@ fn slots(options: &Options) -> Result<Value, String> {
         let mut calendar = reader.finish().ok_or(format!("{}: not a complete calendar", path.display()))?;
         calendar.set("updated", "09:00").set("stale", options.stale);
         slots.set("cal", calendar);
+    }
+    // The board's own readings: battery, temperatures and their history.
+    if let Some(path) = &options.sensors {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let sensors = from_json(&text).ok_or(format!("{}: not JSON", path.display()))?;
+        slots.set("sensors", sensors);
     }
     if let Some(path) = &options.slots {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -535,13 +549,14 @@ type Case = (&'static str, fn(&mut Options));
 
 /// Runs the layout in the situations a device meets, and says which fail.
 fn check(options: &Options) -> Result<bool, String> {
-    let cases: [Case; 6] = [
+    let cases: [Case; 7] = [
         ("with a forecast", |_| {}),
         ("before the first update", |o| {
             o.weather = None;
             o.calendar = None;
         }),
         ("no calendar set", |o| o.calendar = None),
+        ("no sensor readings", |o| o.sensors = None),
         ("out of date", |o| o.stale = true),
         ("clock not set", |o| o.time = 0),
         ("battery unknown", |o| o.battery = -1),

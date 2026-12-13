@@ -7,6 +7,7 @@ use std::ffi::CString;
 
 use esp_idf_svc::sys;
 use opentabula_core::json::{from_json, to_json};
+use opentabula_core::dailylog::{self, Day};
 use opentabula_core::sensorlog::{self, Reading};
 use opentabula_core::slots::Value;
 
@@ -184,6 +185,44 @@ pub fn readings() -> Vec<Reading> {
     let number = head(&handle);
     let first = number.saturating_sub(sensorlog::CHUNKS - 1);
     (first..=number).filter_map(|n| read(&handle, &chunk_key(n))).flat_map(|bytes| sensorlog::decode(&bytes)).collect()
+}
+
+/// The daily summary (`opentabula_core::dailylog`), in the sensor log's namespace: chunks of
+/// days, the one being filled numbered by "dhead", the oldest reused.
+fn day_chunk_key(number: u32) -> CString {
+    CString::new(format!("d{}", number % dailylog::CHUNKS)).unwrap_or_default()
+}
+
+fn day_head(handle: &Handle) -> u32 {
+    read(handle, &CString::from(c"dhead")).and_then(|b| b.try_into().ok()).map_or(0, u32::from_le_bytes)
+}
+
+/// Adds days to the summary in flash; `false` if they could not be written.
+pub fn append_days(new: &[Day]) -> bool {
+    let Some(handle) = open_log(true) else { return false };
+    let mut number = day_head(&handle);
+    let mut chunk = read(&handle, &day_chunk_key(number)).unwrap_or_default();
+    for day in new {
+        if chunk.len() >= dailylog::CHUNK * dailylog::RECORD {
+            if !write(&handle, &day_chunk_key(number), &chunk) {
+                return false;
+            }
+            number = number.wrapping_add(1);
+            chunk.clear();
+        }
+        chunk.extend(dailylog::encode(core::slice::from_ref(day)));
+    }
+    write(&handle, &day_chunk_key(number), &chunk)
+        && write(&handle, c"dhead", &number.to_le_bytes())
+        && unsafe { sys::nvs_commit(handle.0) == sys::ESP_OK }
+}
+
+/// The daily summary in flash, oldest first.
+pub fn days() -> Vec<Day> {
+    let Some(handle) = open_log(false) else { return Vec::new() };
+    let number = day_head(&handle);
+    let first = number.saturating_sub(dailylog::CHUNKS - 1);
+    (first..=number).filter_map(|n| read(&handle, &day_chunk_key(n))).flat_map(|bytes| dailylog::decode(&bytes)).collect()
 }
 
 /// The key the package library is kept under: a `~` cannot start a source id.

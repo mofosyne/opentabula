@@ -1,6 +1,7 @@
--- Status widget: when the weather was updated, the battery, and the data credit.
+-- Status widget: when the weather was updated, the battery, the temperature indoors (setting
+-- indoor, on by default: the room sensor's, else the panel controller's) and the data credit.
 -- If the data is old, a black bar says so, so old numbers are not read as today's.
--- Data: slot("weather"). Draw API: docs/api.md
+-- Data: slot("weather"), slot("sensors"). Draw API: docs/api.md
 -- Made for a strip one cell high; works wider than 2 cells best.
 
 function render(ctx)
@@ -15,6 +16,8 @@ function render(ctx)
   if w and w.updated then parts[#parts + 1] = "Updated " .. w.updated end
   local percent = ctx.battery()
   if percent then parts[#parts + 1] = "Battery " .. percent .. "%" end
+  local inside = ctx.settings.indoor and slot("sensors")
+  if inside and inside.temp then parts[#parts + 1] = string.format("Inside %.0f°", inside.temp) end
   local y = HEIGHT // 2 - 9
   local credit = WIDTH >= 480
   text(24, y, table.concat(parts, "   "), { font = "sans18", max_w = credit and WIDTH // 2 or WIDTH - 48 })
