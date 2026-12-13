@@ -66,7 +66,10 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 #widgets li .grab { grid-row: span 2; align-self: center; color: var(--muted); font-size: 18px; line-height: 1; }
 #widgets li .add { grid-row: span 2; align-self: center; padding: 0; width: 28px; height: 28px; font-size: 18px; line-height: 1; cursor: pointer; }
 #widgets li b { display: block; }
-#widgets li .about { display: block; grid-column: 2; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+#widgets li .about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; grid-column: 2; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+/* A small picture of the widget at the size it is added at, drawn by the device with made-up data. */
+#widgets li .pic { grid-column: 2; display: block; position: relative; overflow: hidden; margin: 4px 0 2px; background: #fff; outline: 1px solid var(--line); border-radius: 2px; }
+#widgets li .pic img { position: absolute; left: 0; top: 0; image-rendering: auto; }
 .hint { color: var(--muted); font-size: 13px; margin-top: 12px; }
 #stage { position: relative; width: 100%; max-width: 800px; aspect-ratio: 800 / 480; background: #fff; outline: 1px solid var(--line); user-select: none; touch-action: none; }
 #stage img { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
@@ -213,6 +216,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 <script>
 "use strict";
 const COLUMNS = 20, ROWS = 20;  // cells of 40 x 24 pixels
+const CELL_W = 40, CELL_H = 24;
 const BLOCK = 5;                // a scene without "grid" counts blocks of 5 cells (200 x 120 pixels)
 const stage = document.getElementById("stage");
 const preview = document.getElementById("preview");
@@ -1179,6 +1183,58 @@ function showSlots() {
   strip.hidden = false;
 }
 
+// Pictures of the widgets in the list, with made-up data
+// (and the made-up calendar). Drawn as they scroll into view, one at a time, and kept for
+// the visit.
+const PIC_KEY = "opentabula-widget-pics-2";
+let pics = {};
+try { pics = JSON.parse(sessionStorage.getItem(PIC_KEY)) || {}; } catch {}
+const picQueue = [];
+let picBusy = false;
+// 10 x 10 cells (400 x 240 pixels): enough for most to show what they do.
+const picSize = name => { const min = minSize(name); return [Math.max(min[0], 10), Math.max(min[1], 10)]; };
+const picWatch = new IntersectionObserver(entries => {
+  for (const e of entries) if (e.isIntersecting) { picWatch.unobserve(e.target); picQueue.push(e.target); }
+  nextPic();
+});
+function showPic(li) {
+  const name = li.dataset.name, src = pics[name];
+  if (!src) return;
+  const [c, r] = picSize(name);
+  const img = Object.assign(document.createElement("img"), { src, alt: "" });
+  // The device draws the whole frame with the widget top left: scale the frame so the
+  // widget's part fills the box.
+  img.style.width = `${(800 / (c * CELL_W)) * 100}%`;
+  li.querySelector(".pic").replaceChildren(img);
+}
+async function nextPic() {
+  if (picBusy) return;
+  picBusy = true;
+  while (picQueue.length) {
+    const li = picQueue[0], name = li.dataset.name;
+    // A busy device may refuse one: tried again a moment later, three times.
+    for (let tries = 0; !pics[name] && tries < 3; tries++) {
+      if (tries) await new Promise(r => setTimeout(r, 1500));
+      const scene = { grid: [40, 24], widgets: [{ script: script(name), at: [0, 0], size: picSize(name) }], sample: true };
+      try {
+        const res = await fetch("/preview", { method: "POST", body: JSON.stringify(scene), headers: codeHeader() });
+        if (res.status === 401 || res.status === 403) {
+          // The code is needed: all waiting ones are tried again once it is typed.
+          for (const waiting of picQueue.splice(0)) picWatch.observe(waiting);
+          picBusy = false;
+          return;
+        }
+        if (!res.ok) continue;
+        pics[name] = (await res.json()).image;
+        try { sessionStorage.setItem(PIC_KEY, JSON.stringify(pics)); } catch {}
+      } catch (e) { /* tried again */ }
+    }
+    picQueue.shift();
+    if (pics[name]) showPic(li);
+  }
+  picBusy = false;
+}
+
 // One at a time: the device is small.
 async function drawThumbnails() {
   for (const [i, scene] of saved.scenes.entries()) {
@@ -1278,7 +1334,10 @@ function showScene(scene) {
 
 // On the device, saving needs the code shown on its screen (settings page), and
 // so does the preview once it holds private data. The emulator needs none.
-document.getElementById("code").addEventListener("change", () => { if (saved) drawThumbnails(); });
+document.getElementById("code").addEventListener("change", () => {
+  if (saved) drawThumbnails();
+  for (const li of document.querySelectorAll("#widgets li")) if (!pics[li.dataset.name]) { picWatch.unobserve(li); picWatch.observe(li); }
+});
 
 function codeHeader() {
   return { "X-Code": document.getElementById("code").value.replace(/[^A-Za-z0-9]/g, "") };
@@ -1304,10 +1363,14 @@ async function start() {
   for (const w of widgets.widgets) {
     info[w.name] = w;
     const li = document.createElement("li");
-    li.innerHTML = '<span class="grab" aria-hidden="true">&#10303;</span><b></b><button type="button" class="add">+</button><span class="about"></span>';
+    li.innerHTML = '<span class="grab" aria-hidden="true">&#10303;</span><b></b><button type="button" class="add">+</button><span class="pic" aria-hidden="true"></span><span class="about"></span>';
     li.querySelector("b").textContent = w.name;
     li.querySelector(".about").textContent = w.about;
-    li.title = "Drag onto the screen";
+    li.title = `${w.about}\nDrag onto the screen`;
+    const [c, r] = picSize(w.name);
+    li.querySelector(".pic").style.aspectRatio = `${c * CELL_W} / ${r * CELL_H}`;
+    li.dataset.name = w.name;
+    picWatch.observe(li);
     const add = li.querySelector(".add");
     add.title = add.ariaLabel = `Add ${w.name} to the screen`;
     add.addEventListener("pointerdown", e => e.stopPropagation()); // not the start of a drag
