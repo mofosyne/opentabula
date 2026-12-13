@@ -4,32 +4,62 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenTabula</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 800px; margin: 0 auto; padding: 16px; }
-  img { display: block; width: 100%; height: auto; aspect-ratio: 800 / 480; background: #fff; border: 1px solid #888; }
-  table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; vertical-align: top; padding: 4px 12px 4px 0; border-bottom: 1px solid #8884; }
+  /* The same look as the scene editor (rust/emulator/src/editor.html): its colours, header and controls. */
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f4f1; --panel: #ffffff; --fg: #1d1d1b; --muted: #66665f; --line: #d0d0ca;
+    --accent: #2a64a8; --accent-soft: rgba(42, 100, 168, 0.08); --bad: #b42318; --ok: #2f7a3e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a19; --panel: #242423; --fg: #ecece8; --muted: #a2a29b; --line: #42423e;
+      --accent: #7db0ea; --accent-soft: rgba(125, 176, 234, 0.12); --bad: #f97066; --ok: #6fcf86;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+  body > :not(header) { max-width: 832px; margin-left: auto; margin-right: auto; padding-left: 16px; padding-right: 16px; }
+  a { color: var(--accent); }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 24px 0 8px; }
+  img { display: block; width: 100%; height: auto; aspect-ratio: 800 / 480; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  tr:last-child th, tr:last-child td { border-bottom: 0; }
+  th { color: var(--muted); font-weight: normal; white-space: nowrap; }
   td { overflow-wrap: anywhere; }
-  fieldset { margin: 0 0 16px; border: 1px solid #8886; }
+  fieldset { margin: 0 0 14px; padding: 12px 16px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  legend { font-weight: bold; padding: 0 6px; }
+  fieldset p { color: var(--muted); font-size: 14px; }
   label { display: block; margin: 8px 0; }
-  input { display: block; box-sizing: border-box; width: 100%; max-width: 24em; font: inherit; padding: 4px; }
-  button { font: inherit; padding: 4px 16px; }
+  input, select { display: block; width: 100%; max-width: 24em; font: inherit; padding: 5px 8px; margin-top: 2px;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+  input[type=checkbox], input[type=radio] { display: inline-block; width: 18px; height: 18px; margin: 0 6px 0 0; vertical-align: -3px; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { font: inherit; padding: 6px 14px; margin: 4px 4px 0 0; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: 0.5; cursor: default; }
   .result { font-weight: bold; }
   [hidden] { display: none !important; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; border-bottom: 1px solid #8886; }
-  .bar h1 { font-size: 20px; margin: 0 auto 0 0; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .bar h1 { font-size: 17px; margin: 0; }
   .bar nav { display: flex; flex-wrap: wrap; gap: 2px; }
-  .bar nav a { color: inherit; text-decoration: none; padding: 10px 10px 7px; border-bottom: 3px solid transparent; }
-  .bar nav a:hover { background: #8882; }
-  .bar nav a[aria-current] { border-bottom-color: currentColor; font-weight: bold; }
+  .bar nav a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
+  .bar nav a:hover { background: rgba(136, 136, 136, 0.15); }
+  .bar nav a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
   @media (max-width: 440px) { .bar nav { gap: 0; } .bar nav a { padding-left: 5px; padding-right: 5px; } }
+  #access { margin-top: 12px; }
   #world { position: relative; min-height: 80px; cursor: crosshair; }
   #world img { display: block; width: 100%; height: auto; aspect-ratio: 2; border-radius: 4px; }
   #world-pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #d33; border: 2px solid #fff; pointer-events: none; }
   .day { display: inline-flex; gap: 4px; margin-right: 10px; align-items: center; }
   .day input { width: auto; display: inline-block; }
-  .rule { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .rule input, .rule select { width: auto; }
+  .rule { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .rule input, .rule select { width: auto; margin: 0; }
+  .rule button { margin: 0; }
+  /* The main action of a group of buttons, as the editor's Save. */
+  button.primary, form button:not([type]) { background: var(--accent); border-color: var(--accent); color: #fff; }
+  figure { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  figcaption { font-weight: bold; margin-bottom: 4px; }
 </style>
 <header class="bar">
   <h1>OpenTabula</h1>
@@ -68,7 +98,7 @@
 <p id="schedule-none">No rules: the scene changes only by the buttons.</p>
 <div id="schedule-rules"></div>
 <div class="locked" hidden>
-  <p><button type="button" id="schedule-add">Add a rule</button> <button type="button" id="schedule-save">Save schedule</button></p>
+  <p><button type="button" id="schedule-add">Add a rule</button> <button type="button" id="schedule-save" class="primary">Save schedule</button></p>
   <p class="result" role="status" id="schedule-result"></p>
 </div>
 </section>
@@ -615,7 +645,6 @@
       svg.append(dot);
     }
     const box = document.createElement("figure");
-    box.style.margin = "0 0 12px";
     const caption = document.createElement("figcaption");
     caption.textContent = title;
     box.append(caption, svg);
