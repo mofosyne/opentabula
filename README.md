@@ -23,6 +23,13 @@ or account. **Keep it on USB power for now:** deep sleep on battery is brand new
 not yet proven, and battery life is unmeasured. A sleeping device does not answer on the network;
 its middle button opens the settings page.
 
+**It fetches on a schedule; plugged in, you can also push.** The device fetches what it shows
+itself, the forecast every 30 minutes for example, so a change appears at the next fetch, not at
+once. On mains power, server mode adds pushes: a push source takes `POST /data/<source>` with its
+key, and page apps such as the sticky note take input from a phone. Server mode turns on only after
+the owner holds the device's top button. For pictures sent to a battery display the moment
+something changes, see OpenDisplay below.
+
 **With Home Assistant:** OpenTabula is a display that *polls*. Home Assistant has no built-in
 feature that serves a screen to a Wi-Fi e-paper display (its OpenDisplay integration is Bluetooth
 push, and its TRMNL integration is cloud monitoring only). So the device asks Home Assistant's normal
