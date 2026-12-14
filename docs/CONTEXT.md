@@ -72,7 +72,7 @@ What follows from this:
   (page apps, see the app contract). A home server (Nextcloud, Radicale) is the middle way
   for those who have one.
 
-Project name: **OpenTabula** (repo `opentabula`). Say in the README that it is independent of the OpenDisplay project.
+Project name: **OpenTabula** (repo `opentabula`).
 
 ## 2. Hardware (Seeed TRMNL 7.5" OG DIY Kit)
 

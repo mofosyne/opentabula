@@ -2,7 +2,7 @@
 
 Standalone e-paper firmware for the Seeed TRMNL 7.5" (OG) DIY Kit: connectors
 and sources fill named data, and Lua widgets draw them on a grid. No server,
-cloud or account. OpenTabula is independent of the OpenDisplay project.
+cloud or account.
 
 **Direction:** the firmware is Rust (`rust/firmware`), with Lua widgets, built-in
 modules for standard formats, packages and a grid editor; the browser installer
