@@ -27,6 +27,11 @@
         const shown = widget.settings.map(s => s.default === undefined ? s.label : `${s.label} (${s.default})`);
         section.append(make("p", "Settings: " + shown.join(", ") + ".", "muted"));
       }
+      const source = make("a", `layouts/widgets/${widget.id}.lua`);
+      source.href = `https://github.com/mofosyne/opentabula/blob/main/layouts/widgets/${widget.id}.lua`;
+      const sourceLine = make("p", "Source: ", "muted");
+      sourceLine.append(source);
+      section.append(sourceLine);
       const row = make("div", undefined, "pictures");
       for (const picture of widget.pictures) {
         const figure = make("figure");
