@@ -1,9 +1,9 @@
--- Date widget: the day and date, sized to its box. Draw API: docs/api.md
+-- Clock widget: the day and date, and the time if set, sized to its box. Draw API: docs/api.md
 -- A box of 360 x 240 pixels or more also shows the day of the month large:
 -- beside the weekday in a box 560 wide or more, above it in a narrower one.
 -- Setting: big_date (clock.json) turns the large number off. Setting time shows the time
--- above the date instead; the device then redraws it every few minutes, with a partial
--- refresh, and less often on a low battery. The time is 12-hour with AM or PM beside it, unless
+-- above the date instead; the device then redraws it with a partial refresh every minute on
+-- mains, and every few minutes or less often on battery. The time is 12-hour with AM or PM beside it, unless
 -- setting hours24 is on.
 -- Setting indoor (on by default) adds the temperature indoors to the date line where it fits: the
 -- room sensor's, else the panel controller's (slot("sensors").temp).

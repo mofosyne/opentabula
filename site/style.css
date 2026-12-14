@@ -46,6 +46,8 @@ table { border-collapse: collapse; width: 100%; margin: 10px 0; }
 th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
 th { font-weight: 600; }
 .note { background: var(--warn-bg); padding: 10px 14px; border-radius: 6px; }
+.next { border: 2px solid var(--ink); border-radius: 8px; padding: 12px 16px; margin: 14px 0; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.next[hidden] { display: none; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin: 18px 0; }
 .card { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; text-decoration: none; color: var(--ink); }
 .card strong { display: block; margin-bottom: 4px; }
