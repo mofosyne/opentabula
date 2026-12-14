@@ -1,13 +1,16 @@
 //! Scenes that show the time of day: how often they are redrawn, and when the panel may take a
 //! partial refresh instead of a full one. Times are local, in seconds since 1970-01-01.
 //!
-//! The intervals follow Waveshare's advice for a 7.5" panel (docs/CONTEXT.md, "Partial
+//! On battery the intervals follow Waveshare's advice for a 7.5" panel (docs/CONTEXT.md, "Partial
 //! refresh"): at least 180 s between refreshes, and a full refresh after several partial ones.
-//! The battery levels are a first guess, not yet measured.
+//! On mains power the owner chose every minute (2026-12-13), with partial refreshes; whether that
+//! wears the panel is not known. The battery levels are a first guess, not yet measured.
 
 use crate::canvas::{HEIGHT, WIDTH};
 
-/// The shortest time between clock redraws.
+/// Between clock redraws on mains power.
+pub const EVERY_MAINS: i64 = 60;
+/// The shortest on battery.
 pub const EVERY_SHORTEST: i64 = 180;
 /// On battery below [`HALF`] percent.
 pub const EVERY_SAVING: i64 = 15 * 60;
@@ -21,11 +24,11 @@ pub const MAX_PARTIALS: u32 = 30;
 /// A wake lands this long after the minute it is for.
 const AFTER: i64 = 5;
 
-/// Seconds between redraws of a scene that shows the time: every 3 minutes on mains power, and
-/// less often as the battery runs down.
+/// Seconds between redraws of a scene that shows the time: every minute on mains power, every
+/// 3 minutes on a battery at least half full, and less often as it runs down.
 pub fn every(on_battery: bool, percent: Option<i32>) -> i64 {
     if !on_battery {
-        return EVERY_SHORTEST;
+        return EVERY_MAINS;
     }
     match percent {
         Some(p) if p >= HALF => EVERY_SHORTEST,
@@ -101,11 +104,12 @@ mod tests {
 
     #[test]
     fn slower_as_the_battery_runs_down() {
-        assert_eq!(every(false, None), 180);
+        assert_eq!(every(false, None), 60);
         assert_eq!(every(true, Some(80)), 180);
         assert_eq!(every(true, Some(40)), 900);
         assert_eq!(every(true, Some(10)), 3600);
         assert_eq!(every(true, None), 3600);
+        assert_eq!(slowed_note(60), None);
         assert_eq!(slowed_note(180), None);
         assert_eq!(slowed_note(900).unwrap(), "Time shown every 15 min to save the battery");
         assert_eq!(slowed_note(3600).unwrap(), "Time shown hourly to save the battery");
@@ -117,6 +121,7 @@ mod tests {
         assert_eq!(next_tick(noon, 180), 185);
         assert_eq!(next_tick(noon + 100, 180), 85);
         assert_eq!(next_tick(noon + 7 * 60, 3600), 53 * 60 + 5);
+        assert_eq!(next_tick(noon + 30, 60), 35);
     }
 
     #[test]

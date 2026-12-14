@@ -4,6 +4,7 @@
 
 local text_ = require("text/1")
 local time = require("time/1")
+local hours = require("hours")
 
 local MARGIN = 8
 
@@ -47,9 +48,9 @@ function render(ctx)
   local headline = current and "BUSY" or "FREE"
   local detail
   if current then
-    detail = current.title .. " until " .. current.till
+    detail = current.title .. " until " .. hours.ampm(current.till)
   elseif upcoming[1] then
-    detail = "until " .. upcoming[1].start
+    detail = "until " .. hours.ampm(upcoming[1].start)
   else
     detail = "all day"
   end
@@ -80,7 +81,7 @@ function render(ctx)
     line(MARGIN, top - 4, WIDTH - MARGIN, top - 4)
     for i = 1, shown do
       local b = rows[i]
-      text(MARGIN, top + (i - 1) * row_h, b.start .. "–" .. b.till .. "  " .. b.title,
+      text(MARGIN, top + (i - 1) * row_h, hours.ampm(b.start) .. "–" .. hours.ampm(b.till) .. "  " .. b.title,
         { font = "sans18", max_w = WIDTH - 2 * MARGIN })
     end
     if shown < #rows then

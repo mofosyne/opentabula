@@ -4,6 +4,7 @@
 -- Data: slot("weather"), each day's `temps` (24 values, temps[1] at 00:00).
 -- Settings: hours, title (hourly.json). Libraries: layouts/lib. Draw API: docs/api.md
 
+local clock = require("hours")
 local chart = require("chart")
 
 -- The count + 1 temperatures from `hour` on `start` (an index into days), with
@@ -48,7 +49,7 @@ function render(ctx)
     if k == 1 and today then
       ticks[#ticks + 1] = { 1, "Now" }
     elseif hours[k] % every == 0 and (k > 3 or not today) then
-      ticks[#ticks + 1] = { k, string.format("%02d", hours[k]) }
+      ticks[#ticks + 1] = { k, clock.label(hours[k]) }
     end
   end
 

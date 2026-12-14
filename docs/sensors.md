@@ -37,7 +37,9 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
   stored before that are still read, with no panel temperature. If the log has to shrink, the
   chip's temperature is the one to drop (owner, 2026-12-13).
 - Readings wait in RTC memory and are written to flash six at a time (at once with a low battery).
-  A reset or power cut loses those waiting. Flash keeps the last 1500 or so: about 15 days at
+  A reset or power cut loses those waiting. `sensors save` on the USB console writes them now;
+  `flash.sh` sends it before flashing (an awake device only: a sleeping one has no console).
+  Flash keeps the last 1500 or so: about 15 days at
   one every 15 minutes, two months at one an hour. The daily summary keeps the days for longer.
 - Download: `http://opentabula.local/sensors.csv`, or `sensors log` on the USB console. Anyone on
   your network can read it, as they can `status.json`; button wakes in it show when someone was there.

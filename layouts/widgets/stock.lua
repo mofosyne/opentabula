@@ -2,6 +2,7 @@
 -- low first and marked. Input: stock, kind inventory/1 (items: name and count;
 -- low: names; updated; error). Setting: only_low (stock.json). Draw API: docs/api.md
 
+local hours = require("hours")
 local text_ = require("text/1")
 
 local MARGIN = 8
@@ -61,7 +62,7 @@ function render(ctx)
     text(MARGIN, top + shown * row_h, "+" .. (#rows - shown) .. " more", { font = "sans18" })
   end
   if roomy then
-    local note = stock.error and ("Out of date: " .. stock.error) or (stock.updated and ("Changed " .. stock.updated))
+    local note = stock.error and ("Out of date: " .. stock.error) or (stock.updated and ("Changed " .. hours.ampm(stock.updated)))
     if note then text(MARGIN, HEIGHT - 26, note, { font = "sans18", max_w = WIDTH - 2 * MARGIN }) end
   elseif stock.error then
     text(WIDTH - MARGIN, 30, "old", { font = "sans18", align = "right" })

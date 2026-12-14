@@ -81,7 +81,7 @@
   {
     "id": "clock",
     "name": "Clock",
-    "about": "The time, large, and the weather for the coming days. Redrawn every 3 minutes, less often on a low battery.",
+    "about": "The time, large, and the weather for the coming days. Redrawn every minute when plugged in, every 3 minutes or less often on battery.",
     "needs": ["location"],
     "scene": {
       "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],

@@ -56,6 +56,15 @@
   .rule { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
   .rule input, .rule select { width: auto; margin: 0; }
   .rule button { margin: 0; }
+  .set { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .set > summary { cursor: pointer; }
+  .set .facts { color: var(--muted); font-size: 14px; }
+  .set .bad { color: #d33; }
+  .tree { font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
+  .tree details { margin-left: 14px; }
+  .tree summary { cursor: pointer; margin-left: -14px; }
+  .tree .leaf { margin-left: 0; }
+  .tree .key { color: var(--muted); }
   /* The main action of a group of buttons, as the editor's Save. */
   button.primary, form button:not([type]) { background: var(--accent); border-color: var(--accent); color: #fff; }
   figure { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
@@ -70,6 +79,7 @@
     <a href="/editor">Scenes</a>
     <a href="#tab=schedule" data-link="schedule">Schedule</a>
     <a href="#tab=sensors" data-link="sensors">Sensors</a>
+    <a href="#tab=data" data-link="data">Data</a>
     <a href="/code" data-rust>Code</a>
     <a href="#tab=settings" data-link="settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a>
   </nav>
@@ -192,6 +202,14 @@
   </fieldset>
 </div>
 </section>
+<section data-tab="data" aria-label="Data" hidden>
+<h2>Data</h2>
+<p>What the scene's sources fetched, as the widgets see it, and the device's built-in data. Click one to see
+  inside it.</p>
+<p><button type="button" id="fetch-all">Fetch everything now</button> <span id="fetch-note"></span></p>
+<p id="data-closed" class="set" hidden></p>
+<div id="sets"></div>
+</section>
 <section data-tab="sensors" aria-label="Sensors" hidden>
 <h2>Sensors</h2>
 <p id="no-readings">No readings to draw yet.</p>
@@ -227,8 +245,8 @@
   let shown;
   // The tabs are '#tab=NAME'. Anything else after '#' is the access code, which the QR code
   // puts there: it moves into the field, out of the address, and the settings open.
-  const TABS = ["home", "schedule", "sensors", "settings"];
-  let tab = "home", usable;
+  const TABS = ["home", "schedule", "sensors", "data", "settings"];
+  let tab = "home", usable, dataNeedsCode = false;
   function showTab() {
     for (const section of document.querySelectorAll("section[data-tab]")) section.hidden = section.dataset.tab !== tab;
     for (const anchor of document.querySelectorAll("[data-link]")) {
@@ -237,7 +255,9 @@
     }
     // Settings change things, so they have the code field. Nothing is said before the device
     // has answered.
-    document.getElementById("access").hidden = usable === undefined || (tab !== "settings" && tab !== "schedule");
+    // The data tab asks for the code only when something there is private.
+    document.getElementById("access").hidden = usable === undefined ||
+      !(tab === "settings" || tab === "schedule" || (tab === "data" && dataNeedsCode));
     document.getElementById("closed").hidden = usable === true;
     document.getElementById("code-box").hidden = usable !== true;
     for (const part of document.querySelectorAll(".locked")) part.hidden = usable !== true;
@@ -253,6 +273,7 @@
     if (asked === "scenes") return location.replace("/editor");
     tab = TABS.includes(asked) ? asked : "home";
     showTab();
+    if (tab === "data") loadData();
   }
   addEventListener("hashchange", route);
   route();
@@ -622,20 +643,26 @@
     return node;
   }
   // points: [{x, y, warm}], or [{x, y, y2}] for a bar from y to y2; lines join neighbours closer
-  // than `gap` in x.
-  function chart(title, points, { digits, unit, xLabel, gap }) {
+  // than `gap` in x. `scale`: [low, high, step] for a fixed scale, with a line each step; a
+  // reading outside it widens it.
+  function chart(title, points, { digits, unit, xLabel, gap, scale }) {
     if (!points.length) return null;
     const W = 760, H = 180, L = 70, R = 10, T = 10, B = 28;
     const xs = points.map(p => p.x), ys = points.flatMap(p => p.y2 === undefined ? [p.y] : [p.y, p.y2]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1);
-    let lo = Math.min(...ys), hi = Math.max(...ys);
-    if (hi - lo < 10 ** -digits * 4) { const m = (hi + lo) / 2; lo = m - 10 ** -digits * 2; hi = m + 10 ** -digits * 2; }
+    let lo = Math.min(...ys), hi = Math.max(...ys), lines = [];
+    if (scale) {
+      const [low, high, step] = scale;
+      lo = Math.min(low, Math.floor(lo / step) * step);
+      hi = Math.max(high, Math.ceil(hi / step) * step);
+      for (let k = 1; lo + k * step < hi - step / 2; k++) lines.push(lo + k * step);
+    } else if (hi - lo < 10 ** -digits * 4) { const m = (hi + lo) / 2; lo = m - 10 ** -digits * 2; hi = m + 10 ** -digits * 2; }
     const px = x => L + (x - x0) / (x1 - x0) * (W - L - R), py = y => T + (hi - y) / (hi - lo) * (H - T - B);
     const svg = element("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": title,
       fill: "currentColor", "font-size": "13" });
-    for (const y of [hi, lo]) {
+    for (const y of [hi, ...lines, lo]) {
       svg.append(element("line", { x1: L, x2: W - R, y1: py(y), y2: py(y), stroke: "#8886" }),
-        element("text", { x: L - 6, y: py(y) + 4, "text-anchor": "end" }, y.toFixed(digits) + unit));
+        element("text", { x: L - 6, y: py(y) + 4, "text-anchor": "end" }, y.toFixed(scale ? Math.max(0, -Math.floor(Math.log10(scale[2]) + 1e-9)) : digits) + unit));
     }
     svg.append(element("text", { x: L, y: H - 8 }, xLabel(x0)),
       element("text", { x: W - R, y: H - 8, "text-anchor": "end" }, xLabel(x1)));
@@ -679,6 +706,10 @@
     return box;
   }
   let log = [], daily = null;
+  // Temperatures on one scale, so charts compare at a glance.
+  const CELSIUS = [0, 50, 10];
+  // A single LiPo cell: 3.0 V discharged, 4.2 V full. The device stops updating at 3.4 V.
+  const LIPO = [3.0, 4.2, 0.2];
   // The daily summary: one bar per day from low to high, and the battery at each day's end.
   async function drawDays() {
     if (!daily) {
@@ -697,9 +728,9 @@
     const step = { xLabel: day, gap: 1.5 * 86400000 };
     document.getElementById("charts").replaceChildren(...[
       chart("Temperature, each day's low to high", daily.filter(d => d.low !== null)
-        .map(d => ({ x: d.at, y: d.low, y2: d.high })), { xLabel: day, digits: 0, unit: " °C" }),
+        .map(d => ({ x: d.at, y: d.low, y2: d.high })), { xLabel: day, digits: 0, unit: " °C", scale: CELSIUS }),
       chart("Battery at the end of each day", daily.filter(d => d.volts !== null)
-        .map(d => ({ x: d.at, y: d.volts })), { ...step, digits: 2, unit: " V" }),
+        .map(d => ({ x: d.at, y: d.volts })), { ...step, digits: 2, unit: " V", scale: LIPO }),
       chart("Wakes each day", daily.filter(d => d.wakes !== null)
         .map(d => ({ x: d.at, y: d.wakes })), { ...step, digits: 0, unit: "" }),
     ].filter(Boolean));
@@ -715,10 +746,10 @@
     const series = (key, warm) => rows.filter(r => r[key] !== null).map(r => ({ x: r.at, y: r[key], warm: warm && r.wifiOff === 0 }));
     const time = { xLabel: when, gap: 3 * 3600000 };
     document.getElementById("charts").replaceChildren(...[
-      chart("Battery", series("volts"), { ...time, digits: 2, unit: " V" }),
-      chart("Panel temperature", series("panel"), { ...time, digits: 0, unit: " °C" }),
-      chart("Chip temperature", series("chip", true), { ...time, digits: 1, unit: " °C" }),
-      chart("Room temperature", series("room"), { ...time, digits: 1, unit: " °C" }),
+      chart("Battery", series("volts"), { ...time, digits: 2, unit: " V", scale: LIPO }),
+      chart("Panel temperature", series("panel"), { ...time, digits: 0, unit: " °C", scale: CELSIUS }),
+      chart("Chip temperature", series("chip", true), { ...time, digits: 1, unit: " °C", scale: CELSIUS }),
+      chart("Room temperature", series("room"), { ...time, digits: 1, unit: " °C", scale: CELSIUS }),
       chart("Room humidity", series("humidity"), { ...time, digits: 0, unit: " %" }),
     ].filter(Boolean));
   }
@@ -747,6 +778,125 @@
   }
   document.getElementById("range").addEventListener("change", drawGraphs);
   loadGraphs();
+
+  // The data tab: each source's data set, and the built-in slots.
+  const ago = unix => {
+    if (unix == null) return null;
+    const s = Math.round(unix - Date.now() / 1000), m = Math.round(Math.abs(s) / 60);
+    const span = m < 1 ? "under a minute" : m < 120 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`;
+    return s < 0 ? `${span} ago` : `in ${span}`;
+  };
+  const size = n => n < 1024 ? `${n} bytes` : `${(n / 1024).toFixed(1)} KB`;
+  // A value as a folding tree: maps and lists open into their entries, long lists cut at 100.
+  function tree(key, value, open) {
+    const label = Object.assign(document.createElement("span"), { className: "key", textContent: key === null ? "" : `${key}: ` });
+    if (value === null || typeof value !== "object") {
+      const leaf = document.createElement("div");
+      leaf.className = "leaf";
+      leaf.append(label, value === null ? "nil" : JSON.stringify(value));
+      return leaf;
+    }
+    const list = Array.isArray(value), keys = list ? value.map((_, i) => i + 1) : Object.keys(value).sort();
+    const box = document.createElement("details");
+    box.open = open;
+    const summary = document.createElement("summary");
+    summary.append(label, list ? `[${value.length}]` : `{${keys.length}}`);
+    box.append(summary);
+    const fill = () => {
+      for (const k of keys.slice(0, 100)) box.append(tree(k, list ? value[k - 1] : value[k], false));
+      if (keys.length > 100) box.append(Object.assign(document.createElement("div"), { className: "leaf", textContent: `... ${keys.length - 100} more` }));
+    };
+    // Filled when first opened, so a large set costs nothing until looked at.
+    if (open) fill(); else box.addEventListener("toggle", fill, { once: true });
+    return box;
+  }
+  function setCard(title, facts, value, extra) {
+    const card = document.createElement("details");
+    card.className = "set";
+    const summary = document.createElement("summary");
+    summary.append(Object.assign(document.createElement("b"), { textContent: title }), " ",
+      Object.assign(document.createElement("span"), { className: "facts" }, { textContent: facts.filter(Boolean).join(" · ") }));
+    card.append(summary, ...extra);
+    const inside = document.createElement("div");
+    inside.className = "tree";
+    card.append(inside);
+    card.addEventListener("toggle", () => {
+      if (card.open && !inside.childElementCount) {
+        inside.append(value === null || value === undefined ? "No data yet." : typeof value === "string" ? value : tree(null, value, true));
+      }
+    });
+    return card;
+  }
+  let dataOpen = new Set();
+  async function loadData() {
+    const holder = document.getElementById("sets");
+    const headers = { "X-Code": code() };
+    try {
+      const reply = await fetch("/data.json", { headers, signal: AbortSignal.timeout(15000) });
+      const note = document.getElementById("data-closed");
+      if (!reply.ok) {
+        // A wrong code, or too many tries.
+        note.textContent = (await reply.text()).trim();
+        note.hidden = false;
+        return;
+      }
+      const all = await reply.json();
+      const locked = all.sets.some(set => set.locked) || all.builtin.some(slot => slot.locked);
+      note.textContent = "Some of this is private. To see it, press the device's middle button and type the code it shows.";
+      note.hidden = !locked;
+      if (locked !== dataNeedsCode) { dataNeedsCode = locked; showTab(); }
+      const LOCKED = "Private: type the code shown on the device to see it.";
+      dataOpen = new Set([...holder.querySelectorAll(".set[open]")].map(card => card.dataset.id));
+      const cards = all.sets.map(set => {
+        const failed = set.status && set.status !== "ok";
+        const facts = [set.kind, set.private ? "private" : null,
+          set.last_ok ? `updated ${ago(set.last_ok)}` : set.data ? "kept from before" : "nothing fetched yet",
+          set.fetches && set.due ? (set.due <= Date.now() / 1000 + 30 ? "due now" : `next ${ago(set.due)}`) : null,
+          set.bytes ? size(set.bytes) : null,
+          set.widgets.length ? `drawn by ${set.widgets.join(", ")}` : "no widget shown reads it"];
+        const extra = [];
+        if (failed) extra.push(Object.assign(document.createElement("p"), { className: "bad", textContent: `Last run: ${set.status}` }));
+        if (set.hidden.length) extra.push(Object.assign(document.createElement("p"), { className: "facts",
+          textContent: `Kept by the source for itself, not shown here or to widgets: ${set.hidden.join(", ")}` }));
+        if (set.fetches) {
+          const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Fetch now" });
+          button.addEventListener("click", e => { e.preventDefault(); fetchNow(set.id, button); });
+          extra.push(button);
+        }
+        const card = setCard(set.id, facts, set.locked ? LOCKED : set.data, extra);
+        card.dataset.id = set.id;
+        return card;
+      });
+      // The device's own: sensors, the calendar, the page.
+      const ABOUT = { sensors: "the board's own readings", cal: "the calendar", page: "the page apps' data" };
+      for (const slot of all.builtin.sort((a, b) => a.name.localeCompare(b.name))) {
+        const facts = ["built in", ABOUT[slot.name] || null, slot.private ? "private" : null, size(slot.bytes)];
+        const card = setCard(slot.name, facts, slot.locked ? LOCKED : slot.data, []);
+        card.dataset.id = "slot:" + slot.name;
+        cards.push(card);
+      }
+      for (const card of cards) if (dataOpen.has(card.dataset.id)) card.open = true;
+      holder.replaceChildren(...cards);
+      for (const card of cards) if (card.open) card.dispatchEvent(new Event("toggle"));
+    } catch (error) {
+      holder.replaceChildren(Object.assign(document.createElement("p"), { textContent: "The device did not answer." }));
+    }
+  }
+  async function fetchNow(source, button) {
+    const note = document.getElementById("fetch-note");
+    if (button) button.disabled = true;
+    try {
+      const reply = await fetch("/settings/fetch", { method: "POST", body: JSON.stringify(source ? { source } : {}), signal: AbortSignal.timeout(15000) });
+      note.textContent = await reply.text();
+      // Look again once it has had time to run.
+      if (reply.ok) for (const wait of [5000, 15000]) setTimeout(() => { if (tab === "data") loadData(); }, wait);
+    } catch (error) {
+      note.textContent = "The device did not answer.";
+    }
+    if (button) setTimeout(() => { button.disabled = false; }, 60000);
+  }
+  document.getElementById("fetch-all").addEventListener("click", () => fetchNow(null, document.getElementById("fetch-all")));
+  document.getElementById("code").addEventListener("change", () => { if (tab === "data") loadData(); });
   // Found over mDNS by the device. Names come from the network: text only.
   // Firmware without the list answers 404, and the section stays hidden.
   async function findOthers() {

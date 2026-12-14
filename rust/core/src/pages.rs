@@ -187,7 +187,7 @@ pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo) {
     row(canvas, 374, "Battery", &battery, right);
 
     canvas.fill_rect(MARGIN, HEIGHT - 52, WIDTH - 2 * MARGIN, 1, Black);
-    let footer = "Middle button: back          Top button: start access point";
+    let footer = "Top button: access point     Middle: back     Bottom: fetch now";
     put(canvas, font::sans18(), MARGIN, HEIGHT - 40, footer, edge);
 }
 

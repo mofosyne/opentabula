@@ -6,6 +6,7 @@
 -- into two columns.
 
 local time = require("time/1")
+local hours = require("hours")
 local text_ = require("text/1")
 
 local MARGIN = 8
@@ -29,9 +30,9 @@ local function when(cal, event, with_day)
   if event.all_day then
     t = "all day"
   elseif event.start then
-    t = event.start
+    t = hours.ampm(event.start)
   elseif event["end"] then
-    t = "to " .. event["end"]
+    t = "to " .. hours.ampm(event["end"])
   else
     t = "all day"
   end

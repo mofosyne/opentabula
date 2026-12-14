@@ -1021,8 +1021,8 @@ pub fn api_markdown() -> String {
         (
             "ctx.time([format])",
             "Local time with strftime codes aAbBdeHIjmMpSyY%. Default \"%H:%M\". nil if the clock is not set. \
-             Reading the hour or minute (H I M p S) makes the screen a clock: the device redraws it every 3 \
-             minutes with a partial refresh, every 15 minutes or hourly on a low battery.",
+             Reading the hour or minute (H I M p S) makes the screen a clock: the device redraws it with a partial \
+             refresh every minute plugged in, every 3 minutes on battery, every 15 minutes or hourly on a low one.",
         ),
         ("ctx.battery()", "Returns percent, volts. nil if unknown."),
         (

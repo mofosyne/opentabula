@@ -3,7 +3,8 @@
 -- beside the weekday in a box 560 wide or more, above it in a narrower one.
 -- Setting: big_date (clock.json) turns the large number off. Setting time shows the time
 -- above the date instead; the device then redraws it every few minutes, with a partial
--- refresh, and less often on a low battery.
+-- refresh, and less often on a low battery. The time is 12-hour with AM or PM beside it, unless
+-- setting hours24 is on.
 -- Setting indoor (on by default) adds the temperature indoors to the date line where it fits: the
 -- room sensor's, else the panel controller's (slot("sensors").temp).
 -- Works in any box from 1 x 1 cells (200 x 120) up.
@@ -18,6 +19,12 @@ local function with_indoor(ctx, line, font, width)
   return text_width(longer, font) <= width and longer or line
 end
 
+-- The time as text, and "AM" or "PM" (nil on a 24-hour clock).
+local function clock_time(ctx)
+  if ctx.settings.hours24 then return ctx.time("%H:%M"), nil end
+  return (ctx.time("%I:%M"):gsub("^0", "")), ctx.time("%p")
+end
+
 function render(ctx)
   local day = ctx.time("%A")
   if not day then
@@ -26,17 +33,34 @@ function render(ctx)
   end
 
   if ctx.settings.time then
-    local now = ctx.time("%H:%M")
-    local date = ctx.time("%A %d %B")
-    local big = (WIDTH >= text_width(now, "digits128") + 16 and HEIGHT >= 190) and "digits128"
+    local now, ampm = clock_time(ctx)
+    -- AM or PM goes beside the time in a smaller font (digits128 has no letters).
+    local beside = { digits128 = "bold32", bold48 = "sans24", bold32 = "sans18" }
+    local function width(font)
+      return text_width(now, font) + (ampm and 8 + text_width(ampm, beside[font]) or 0)
+    end
+    local big = (WIDTH >= width("digits128") + 16 and HEIGHT >= 190) and "digits128"
       or (HEIGHT >= 110 and "bold48") or "bold32"
     local small = (HEIGHT >= 190 and WIDTH >= 360) and "sans24" or "sans18"
-    if text_width(date, small) > WIDTH - 16 then date = ctx.time("%a %d %b") end
+    local date
+    for _, form in ipairs({ "%A %d %B %Y", "%a %d %b %Y", "%a %d %b" }) do
+      date = ctx.time(form)
+      if text_width(date, small) <= WIDTH - 16 then break end
+    end
     date = with_indoor(ctx, date, small, WIDTH - 16)
     local gap = big == "digits128" and 0 or 4
     local block = text_.height(big) + gap + text_.height(small)
     local top = math.max(0, (HEIGHT - block) // 2)
-    text(WIDTH // 2, top, now, { font = big, align = "center", max_w = WIDTH - 8 })
+    if ampm and width(big) <= WIDTH - 8 then
+      local left = (WIDTH - width(big)) // 2
+      text(left, top, now, { font = big })
+      -- Level with the bottom of the digits.
+      local sink = big == "digits128" and 30 or 4
+      local y = top + text_.height(big) - text_.height(beside[big]) - sink
+      text(left + text_width(now, big) + 8, y, ampm, { font = beside[big] })
+    else
+      text(WIDTH // 2, top, now, { font = big, align = "center", max_w = WIDTH - 8 })
+    end
     text(WIDTH // 2, top + text_.height(big) + gap, date, { font = small, align = "center", max_w = WIDTH - 16 })
     return
   end
@@ -44,7 +68,9 @@ function render(ctx)
   if WIDTH < 360 or HEIGHT < 240 or not ctx.settings.big_date then
     local big = WIDTH >= 400 and "bold48" or "bold32"
     text(WIDTH // 2, HEIGHT // 2 - 52, day, { font = big, align = "center", max_w = WIDTH - 16 })
-    text(WIDTH // 2, HEIGHT // 2 + 8, with_indoor(ctx, ctx.time("%d %B"), "sans24", WIDTH - 16),
+    local date = ctx.time("%d %B %Y")
+    if text_width(date, "sans24") > WIDTH - 16 then date = ctx.time("%d %B") end
+    text(WIDTH // 2, HEIGHT // 2 + 8, with_indoor(ctx, date, "sans24", WIDTH - 16),
       { font = "sans24", align = "center", max_w = WIDTH - 16 })
     return
   end

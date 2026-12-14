@@ -69,14 +69,17 @@ the time") is a clock. The device wakes for it with Wi-Fi off and redraws it:
 
 | Power | Redrawn |
 |---|---|
-| USB, or battery at 50 % or more | every 3 minutes |
+| USB | every minute |
+| battery at 50 % or more | every 3 minutes |
 | battery 25 to 49 % | every 15 minutes |
 | battery under 25 %, or not known | hourly |
 
 - The redraws land on whole multiples (14:00, 14:03; 14:00, 14:15), five seconds after.
 - Each is a partial refresh (about a second) when it can be; a full one at least hourly and
-  after 30 partial ones. See docs/CONTEXT.md, "Partial refresh". Waveshare advises at least
-  180 s between refreshes, so 3 minutes is the shortest.
+  after 30 partial ones, so every half hour at one a minute. See docs/CONTEXT.md, "Partial
+  refresh". Waveshare advises at least 180 s between refreshes: the battery terms keep to it,
+  while every minute on USB is the owner's choice (2026-12-13), and its effect on the panel over
+  time is not known.
 - When the clock is slowed, the status line at the bottom of the screen says so.
 - **The battery levels are first guesses.** How long a battery lasts with a 3-minute clock has
   not been measured.

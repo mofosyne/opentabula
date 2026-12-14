@@ -2,6 +2,7 @@
   "min_size": [1, 1],
   "settings": [
     { "key": "time", "label": "Show the time", "type": "bool", "default": false },
+    { "key": "hours24", "label": "24-hour clock", "type": "bool", "default": false },
     { "key": "big_date", "label": "Large day number when roomy", "type": "bool", "default": true },
     { "key": "indoor", "label": "Show the indoor temperature", "type": "bool", "default": true }
   ]

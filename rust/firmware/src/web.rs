@@ -446,6 +446,40 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let csv = format!("{}{}", dailylog::CSV_HEADER, dailylog::csv(&days));
             reply(request, 200, route.content_type, csv.as_bytes())
         }
+        Endpoint::DataSets => {
+            let mut s = shared.lock().unwrap();
+            // Without a code the private sets come locked; a code given is checked, and a wrong
+            // one refused, as everywhere.
+            let private = s.private_data() || s.holds_private_source();
+            let unlocked = !private || !code.is_empty();
+            if let Err(refusal) = allow_reading(private && unlocked, &mut s.access, &code) {
+                drop(s);
+                return refuse(request, refusal);
+            }
+            let json = to_json(&data_sets(&s, unlocked));
+            drop(s);
+            reply(request, 200, route.content_type, json.as_bytes())
+        }
+        Endpoint::FetchNow => {
+            let Some(body) = read_body(&mut request)? else {
+                return refuse(request, Reply { status: 413, message: "Request too large." });
+            };
+            let asked = from_json(&body).and_then(|v| v.get("source").and_then(Value::as_str).map(String::from));
+            let mut s = shared.lock().unwrap();
+            let id = asked.unwrap_or_default();
+            if !id.is_empty() && !s.sources.iter().any(|spec| spec.id == id) {
+                drop(s);
+                return refuse(request, Reply { status: 404, message: "No such source in the scene." });
+            }
+            if s.fetch_asked_at.is_some_and(|at| at.elapsed().as_secs() < 60) {
+                drop(s);
+                return refuse(request, Reply { status: 429, message: "Fetched less than a minute ago: try again shortly." });
+            }
+            s.fetch_asked_at = Some(Instant::now());
+            s.fetch_asked = Some(id);
+            drop(s);
+            reply(request, 202, route.content_type, b"Fetching now. The page shows the result in a moment.")
+        }
         Endpoint::SlotData => {
             let mut s = shared.lock().unwrap();
             let private = s.private_data();
@@ -865,4 +899,73 @@ pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error
         server.fn_handler(path, Method::Get, move |request| connectivity_check(&s, request))?;
     }
     Ok(server)
+}
+
+/// What `/data.json` lists: each source of the scene with its data set and schedule.
+fn data_sets(s: &Shared, unlocked: bool) -> Value {
+    let mut sets = Vec::new();
+    for spec in &s.sources {
+        let manifest = crate::builtin::manifest(&spec.script).and_then(|text| opentabula_script::manifest::Manifest::parse(&text).ok());
+        let set = s.data.get(&spec.id).cloned().unwrap_or(Value::Nil);
+        let (mut shown, mut hidden) = (Value::map(), Vec::new());
+        if let Value::Map(entries) = &set {
+            for (key, value) in entries {
+                if key.starts_with('_') {
+                    hidden.push(Value::from(key.as_str()));
+                } else {
+                    shown.set(key, value.clone());
+                }
+            }
+        }
+        let widgets: Vec<Value> = s
+            .scene
+            .iter()
+            .filter(|p| p.inputs.iter().any(|(_, source)| *source == spec.id))
+            .map(|p| Value::from(opentabula_script::scene::widget_name(&p.script).unwrap_or(p.script.as_str())))
+            .collect();
+        let times = s.source_times.get(&spec.id).cloned().unwrap_or_else(Value::map);
+        let time = |key: &str| times.get(key).cloned().unwrap_or(Value::Nil);
+        let private = manifest.as_ref().is_some_and(|m| m.private);
+        let locked = private && !unlocked;
+        if locked {
+            shown = Value::Nil;
+            hidden.clear();
+        }
+        let mut entry = Value::map();
+        entry
+            .set("id", spec.id.as_str())
+            .set("script", spec.script.as_str())
+            .set("kind", manifest.as_ref().and_then(|m| m.provides.clone()).map_or(Value::Nil, Value::from))
+            .set("private", private)
+            .set("locked", locked)
+            .set("fetches", manifest.as_ref().is_some_and(|m| m.fetch))
+            .set("every_s", manifest.as_ref().map_or(Value::Nil, |m| Value::from(m.every_minutes as i64 * 60)))
+            .set("status", s.source_status.get(&spec.id).cloned().unwrap_or(Value::Nil))
+            .set("last_try", time("last_try"))
+            .set("last_ok", time("last_ok"))
+            .set("due", time("due"))
+            .set("bytes", if set == Value::Nil { 0 } else { to_json(&set).len() as i64 })
+            .set("data", if set == Value::Nil { Value::Nil } else { shown })
+            .set("hidden", hidden)
+            .set("widgets", widgets);
+        sets.push(entry);
+    }
+    // The device's own slots, as widgets read them: the calendar is private.
+    let mut builtin = Vec::new();
+    if let Value::Map(slots) = s.slots_for_drawing() {
+        for (name, value) in slots {
+            let locked = name == "cal" && !unlocked;
+            let mut entry = Value::map();
+            entry
+                .set("name", name.as_str())
+                .set("private", name == "cal")
+                .set("locked", locked)
+                .set("bytes", to_json(&value).len() as i64)
+                .set("data", if locked { Value::Nil } else { value });
+            builtin.push(entry);
+        }
+    }
+    let mut out = Value::map();
+    out.set("sets", sets).set("builtin", builtin);
+    out
 }

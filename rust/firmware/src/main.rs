@@ -169,6 +169,13 @@ pub struct Shared {
     pub data: Value,
     /// How each source's last run went, by id.
     pub source_status: Value,
+    /// When each source last ran, last worked and is next due, by id: `{last_try, last_ok,
+    /// due}` in Unix seconds, nil when not known. For `/data.json`.
+    pub source_times: Value,
+    /// A fetch asked for on the web page: a source's id, or "" for all. Taken by the main loop.
+    pub fetch_asked: Option<String>,
+    /// When the last one was asked, to allow one a minute.
+    pub fetch_asked_at: Option<Instant>,
     /// Hosts a source's `site` setting may use, approved on the device.
     pub approved_hosts: Vec<String>,
     /// The packages on the device, as `/packages.json` lists them, and what the
@@ -774,6 +781,9 @@ struct Device {
     /// A frame has reached the panel since the start: part of new firmware's trial.
     panel_ok: bool,
     show_settings: bool,
+    /// A fetch asked for with the bottom button on the settings page: it says "fetching now" there
+    /// until the sources have run.
+    fetching: bool,
     ap: Option<AccessPoint>,
     next_calendar: Instant,
     calendar_failures: u32,
@@ -826,6 +836,40 @@ impl Device {
             job.status = Default::default();
         }
         self.next_sources = (!self.jobs.is_empty()).then(Instant::now);
+        self.publish_jobs();
+    }
+
+    /// When each source last ran and is next due, for `/data.json`, in Unix seconds.
+    fn publish_jobs(&self) {
+        let (now, wall) = (self.clock(), wall_clock());
+        let unix = |at: Option<i64>| match at {
+            Some(at) if wall > 0 && at != i64::MIN => Value::from(wall - (now - at)),
+            _ => Value::Nil,
+        };
+        let mut times = Value::map();
+        for job in &self.jobs {
+            let mut entry = Value::map();
+            let due = job.due_at().max(now);
+            entry.set("last_try", unix(job.status.last_attempt)).set("last_ok", unix(job.status.last_success)).set("due", unix(Some(due)));
+            times.set(&job.id, entry);
+        }
+        self.shared().source_times = times;
+    }
+
+    /// A fetch asked for on the web page: that source now, or everything with "".
+    fn fetch_now(&mut self, id: &str) {
+        if id.is_empty() {
+            info!("web: fetch everything now");
+            return self.fetch_soon();
+        }
+        info!("web: fetch {id} now");
+        // Due at once; when it last worked is kept.
+        for job in self.jobs.iter_mut().filter(|job| job.id == id) {
+            job.status.last_attempt = None;
+            job.status.failures = 0;
+        }
+        self.next_sources = Some(Instant::now());
+        self.publish_jobs();
     }
 
     /// Fetches both now, whatever the screen shows: the owner asked, or what they are fetched
@@ -1159,7 +1203,7 @@ impl Device {
             },
             rssi: s.rssi,
             place: self.config.place.clone(),
-            last_update: s.last_update.clone(),
+            last_update: if self.fetching { "fetching now...".into() } else { s.last_update.clone() },
             battery: s.battery.map(|v| (battery::percent(v) as u8, v)),
             // The code goes after '#', which browsers do not send in requests.
             qr: match (s.ip.is_empty(), s.access.text()) {
@@ -1482,6 +1526,7 @@ impl Device {
         let was_ap = self.ap.is_some();
         self.lower_access_point();
         self.show_settings = false;
+        self.fetching = false;
         self.shared().access.close();
         if let Some(net) = &self.net {
             net.power_save(true);
@@ -2569,6 +2614,7 @@ impl Device {
         drop(kept_data);
         self.next_sources = (!jobs.is_empty()).then(Instant::now);
         self.jobs = jobs;
+        self.publish_jobs();
         self.take_time_zone();
     }
 
@@ -2603,6 +2649,7 @@ impl Device {
                     self.jobs[i].status.record(now, false);
                 }
                 self.next_sources = schedule::next_wake(&self.jobs, now).map(|at| self.instant_in(at - now));
+                self.publish_jobs();
             }
             return;
         }
@@ -2672,6 +2719,7 @@ impl Device {
             }
         }
         self.next_sources = next.map(|at| self.instant_in(at - now));
+        self.publish_jobs();
         self.take_time_zone();
         let failed: Vec<String> = reports
             .iter()
@@ -2680,6 +2728,9 @@ impl Device {
             .collect();
         self.shared().last_update =
             if failed.is_empty() { "ok".to_string() } else { format!("failed: {}", failed.join(", ")) };
+        if std::mem::take(&mut self.fetching) && self.show_settings {
+            self.show(); // the settings page said "fetching now"
+        }
         self.show_main_if_due(changed);
     }
 
@@ -2733,7 +2784,10 @@ impl Device {
             access_point: self.ap.is_some(),
             settings_open: self.show_settings,
             server_mode: s.server_mode,
-            work_waiting: s.pending.is_some() || s.redraw || self.injected.iter().any(Option::is_some),
+            work_waiting: s.pending.is_some()
+                || s.fetch_asked.is_some()
+                || s.redraw
+                || self.injected.iter().any(Option::is_some),
             awake: self.epoch.elapsed().as_secs(),
             fresh_start: self.fresh_start,
             since_press: self.pressed_at.map(|at| at.elapsed().as_secs()),
@@ -2793,6 +2847,7 @@ impl Device {
             self.shared().source_status.set(&job.id, text.to_string());
         }
         self.next_sources = schedule::next_wake(&self.jobs, now).map(|at| self.instant_in(at - now));
+        self.publish_jobs();
     }
 
     /// What goes across a sleep of `seconds`.
@@ -3043,6 +3098,13 @@ impl Device {
                 );
             }
             "days" => print!("{}{}", dailylog::CSV_HEADER, dailylog::csv(&keep::days())),
+            // Before a reset that would lose them, such as flashing (flash.sh sends it).
+            "save" => {
+                let mut s = self.shared();
+                let waiting = s.readings.len();
+                flush_readings(&mut s.readings);
+                println!("sensors: {waiting} reading(s) written, {} waiting", s.readings.len());
+            }
             "log" => {
                 let mut readings = keep::readings();
                 readings.extend_from_slice(&self.shared().readings);
@@ -3064,7 +3126,7 @@ impl Device {
                 let shown = every.map_or("off".into(), |e| format!("every {} min", e / 60));
                 println!("sensors: log {shown}{}", if chosen.is_empty() { " (the default)" } else { "" });
             }
-            _ => println!("usage: sensors | sensors log | sensors days | sensors every MINUTES|off|default"),
+            _ => println!("usage: sensors | sensors log | sensors days | sensors save | sensors every MINUTES|off|default"),
         }
     }
 
@@ -3954,6 +4016,9 @@ fn main() {
         sources: saved_scene.as_ref().and_then(|v| scene::parse_sources(v).ok()).unwrap_or_default(),
         data: Value::map(),
         source_status: Value::map(),
+        source_times: Value::map(),
+        fetch_asked: None,
+        fetch_asked_at: None,
         approved_hosts: config.hosts.clone(),
         packages_info: Value::from(Vec::<Value>::new()),
         secrets_info: Value::from(Vec::<Value>::new()),
@@ -4032,6 +4097,7 @@ fn main() {
         test_seconds: 0,
         panel_ok: false,
         show_settings: false,
+        fetching: false,
         ap: None,
         next_calendar: Instant::now(),
         calendar_failures: 0,
@@ -4109,6 +4175,10 @@ fn main() {
             device.run_command(&line);
         }
         device.apply_pending();
+        let asked = device.shared().fetch_asked.take();
+        if let Some(id) = asked {
+            device.fetch_now(&id);
+        }
         if device.shared().firmware_on_trial {
             device.judge_trial(services.is_some(), start.elapsed().as_secs());
         }
@@ -4162,6 +4232,16 @@ fn main() {
                 }
             }
             (Some(PressEvent::Short), _, _) if device.show_settings => device.open_access_point(),
+            // Bottom, on the settings page: fetch everything now.
+            (_, _, Some(PressEvent::Short)) if device.show_settings => {
+                if last_refresh.elapsed() >= REFRESH_AT_MOST && !device.jobs.is_empty() {
+                    info!("button: fetch now");
+                    last_refresh = Instant::now();
+                    device.fetch_soon();
+                    device.fetching = true;
+                    device.show();
+                }
+            }
             // Top: the saved scene before; bottom: the one after. With only one, refresh.
             (top @ Some(PressEvent::Short), _, _) | (top, _, Some(PressEvent::Short)) if !device.show_settings => {
                 let step = if top == Some(PressEvent::Short) { -1 } else { 1 };

@@ -12,6 +12,26 @@ cd "$(dirname "$0")"
 port=${PORT:-/dev/ttyACM0}
 idf=${IDF_PATH:-$HOME/.platformio/packages/framework-espidf}
 ./build.sh
+# Readings the device holds in memory are lost by the reset that flashing causes: ask it
+# to write them first. Best effort: a sleeping device has no console, and says nothing.
+if [ -e "$port" ]; then
+  python3 - "$port" <<'PY' || true
+import os, sys, termios, time
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+attrs = termios.tcgetattr(fd)
+attrs[3] &= ~(termios.ECHO | termios.ICANON)
+termios.tcsetattr(fd, termios.TCSANOW, attrs)
+os.write(fd, b"sensors save\n")
+out, start = b"", time.time()
+while time.time() - start < 3 and b"written" not in out:
+    try:
+        out += os.read(fd, 4096)
+    except BlockingIOError:
+        time.sleep(0.1)
+line = next((l for l in out.decode(errors="replace").splitlines() if "written" in l), None)
+print(line.strip() if line else "sensors: the device did not answer; readings it held may be lost")
+PY
+fi
 out=target/xtensa-esp32s3-espidf/release
 esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB -o target/opentabula.bin "$out/opentabula"
 if [ "${1:-}" = full ]; then

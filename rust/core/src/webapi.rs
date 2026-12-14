@@ -9,6 +9,8 @@ pub enum Endpoint {
     SlotData,
     SensorLog,
     SensorDays,
+    DataSets,
+    FetchNow,
     Api,
     Devices,
     Editor,
@@ -51,7 +53,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 38] = [
+pub const ROUTES: [Route; 40] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -93,6 +95,20 @@ pub const ROUTES: [Route; 38] = [
         path: "/sensors-daily.csv",
         content_type: "text/csv; charset=utf-8",
         doc: "The daily summary of the sensor log, oldest first, kept for about 15 months: the local date, the temperature's low, high and mean (the room sensor's, else the panel's; empty for days with neither), mean humidity with a room sensor, the last battery reading, and how many wakes. A day is added once it is over, from the readings still in the log.",
+    },
+    Route {
+        endpoint: Endpoint::DataSets,
+        post: false,
+        path: "/data.json",
+        content_type: "application/json",
+        doc: "The data sets the scene's sources hold, one per source, and the device's own slots: `{sets: [{id, script, kind, private, locked, fetches, every_s, status, last_try, last_ok, due, bytes, data, hidden, widgets}], builtin: [{name, private, locked, bytes, data}]}`. `data` is what widgets see; `hidden` names the source's own `_` values, without them. `last_try`, `last_ok` and `due` are Unix seconds, null when not known (or the clock is not set); `widgets` are the shown ones that read the set. Private sets (a private source's, the calendar) come `locked`, without their data, unless the code is in `X-Code`; a wrong code is refused.",
+    },
+    Route {
+        endpoint: Endpoint::FetchNow,
+        post: true,
+        path: "/settings/fetch",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Body `{source?: ID}`: runs that source now, or every source and the calendar without one. At most once a minute. Needs no code: it fetches only what the scene already fetches.",
     },
     Route {
         endpoint: Endpoint::Api,
@@ -232,7 +248,7 @@ pub const ROUTES: [Route; 38] = [
         post: true,
         path: "/preview",
         content_type: "application/json",
-        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status, clock}`; `clock` is true when it shows the time of day, so the device redraws it every 3 minutes (best plugged in). With `\"sample\": true` in it (the editor's ready-made screens), a source that has fetched nothing draws made-up data of its kind, and the calendar is a made-up one. Needs the code only while a calendar is set. Changes nothing.",
+        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status, clock}`; `clock` is true when it shows the time of day, so the device redraws it every minute plugged in, every 3 minutes or less often on battery. With `\"sample\": true` in it (the editor's ready-made screens), a source that has fetched nothing draws made-up data of its kind, and the calendar is a made-up one. Needs the code only while a calendar is set. Changes nothing.",
     },
     Route {
         endpoint: Endpoint::Scene,

@@ -8,6 +8,8 @@ cloud or account. OpenTabula is independent of the OpenDisplay project.
 modules for standard formats, packages and a grid editor; the browser installer
 offers it. The C++ firmware in `firmware/` is frozen; see [docs/plan.md](docs/plan.md).
 
+![An OpenTabula display showing the time, the date, the indoor temperature and six days of weather](site/photo.jpg)
+
 Website, browser installer and USB helper: https://mofosyne.github.io/opentabula/
 (published from `main` by GitHub Actions).
 
@@ -79,7 +81,8 @@ Console commands, over `pio device monitor`: `status`, `wifi SSID PASSWORD`,
 A short press of the middle button opens the settings page, which shows the IP
 address, network status and a QR code for the web page. Press it again to go
 back. Press the top button on that page, or hold the middle button for 3
-seconds, to start the access point.
+seconds, to start the access point. The bottom button on that page fetches
+everything now (at most once a minute). The page's last line says which button does what.
 
 If no update succeeds for 2 hours, a bar across the top of the weather screen
 says it is out of date and when it was last updated.
