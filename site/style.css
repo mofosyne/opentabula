@@ -67,6 +67,9 @@ legend { font-weight: 600; padding: 0 6px; }
 .muted { color: var(--muted); }
 footer { border-top: 1px solid var(--line); padding-top: 14px; padding-bottom: 30px; color: var(--muted); font-size: 0.92rem; }
 img.screen { width: 100%; max-width: 800px; border: 1px solid var(--line); border-radius: 4px; image-rendering: pixelated; background: #fff; }
+.photo { margin: 18px 0; }
+.photo img { width: 100%; max-width: 800px; height: auto; border-radius: 4px; display: block; }
+.photo figcaption { color: var(--muted); font-size: 0.9em; margin-top: 6px; }
 .screens { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 18px 0; }
 .screens figure { margin: 0; }
 
