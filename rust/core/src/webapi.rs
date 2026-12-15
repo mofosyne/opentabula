@@ -361,3 +361,14 @@ pub fn api_document(layout_api: &str) -> String {
     out.push_str(layout_api);
     out
 }
+
+/// The device page (`firmware/web/index.html`) holds the header every page shares, between
+/// `<!--header-->` and `<!--/header-->`. The editor and code pages have `<!--header-->` where
+/// it goes; `current` is the address of the link that names this page.
+pub fn with_header(page: &str, index: &str, current: &str) -> String {
+    const START: &str = "<!--header-->";
+    let header = index.split_once(START).and_then(|(_, rest)| rest.split_once("<!--/header-->")).map_or("", |(h, _)| h);
+    let link = format!("href=\"{current}\"");
+    let marked = header.replacen(&link, &format!("{link} aria-current=\"page\""), 1);
+    page.replacen(START, &marked, 1)
+}

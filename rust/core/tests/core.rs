@@ -75,6 +75,7 @@ fn buttons() {
     assert_eq!(presses(&format!("{up}{}..#.#{}{up}", held(350), held(40))), "H");
     assert_eq!(presses(&format!("{up}{h}{up}{h}{up}", h = held(25))), "SS");
     assert_eq!(presses(&format!("{}{up}{}{up}", held(500), held(25))), "HS"); // works after a hold
+
     // A busy loop missed the samples during a hold: it counts when the button is let go.
     let mut press = Press::default();
     let mut seen: Vec<_> = (1..=3).filter_map(|i| press.sample(true, i * 10)).collect();
@@ -691,4 +692,21 @@ fn a_hold_begun_before_a_question_does_not_answer_it() {
     assert_eq!(run(&mut press, false, 100), []);
     press.new_question(false);
     assert_eq!(run(&mut press, true, 3500), [PressEvent::Hold]);
+}
+
+/// The editor and code pages get the device page's header, with their own link marked.
+#[test]
+fn pages_share_one_header() {
+    let index = include_str!("../../../firmware/web/index.html");
+    for (page, current) in [
+        (include_str!("../../emulator/src/editor.html"), "/editor"),
+        (include_str!("../../emulator/src/code.html"), "/code"),
+    ] {
+        let html = opentabula_core::webapi::with_header(page, index, current);
+        assert!(!html.contains("<!--header-->"), "{current}: the header went in");
+        assert!(html.contains("<h1><a href=\"/\">OpenTabula</a></h1>"), "{current}");
+        assert!(html.contains("/#tab=log"), "{current}: every tab");
+        assert_eq!(html.matches("aria-current=\"page\"").count(), 1, "{current}");
+        assert!(html.contains(&format!("href=\"{current}\" aria-current=\"page\"")), "{current}");
+    }
 }

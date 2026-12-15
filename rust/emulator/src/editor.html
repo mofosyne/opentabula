@@ -18,8 +18,7 @@
 * { box-sizing: border-box; }
 #settings a { color: var(--accent); }
 body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
-header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-header h1 { font-size: 17px; margin: 0; }
+#tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 #file { color: var(--muted); font-size: 13px; }
 .spacer { flex: 1; }
 button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
@@ -137,18 +136,12 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
 #saved { font-size: 13px; color: var(--muted); }
 #saved.dirty { color: var(--bad); }
 #file { overflow-wrap: anywhere; min-width: 0; }
-.sections { display: flex; flex-wrap: wrap; gap: 2px; }
-.sections a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
-.sections a:hover { background: rgba(136, 136, 136, 0.15); }
-.sections a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
-@media (max-width: 440px) { .sections { gap: 0; } .sections a { padding-left: 5px; padding-right: 5px; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Scene editor</h1>
+<!--header-->
+<div id="tools">
   <span id="file"></span>
-  <nav class="sections" aria-label="Sections"><a href="/">Home</a><a href="/editor" aria-current="true">Scenes</a><a href="/#tab=schedule">Schedule</a><a href="/#tab=sensors">Sensors</a><a href="/#tab=data">Data</a><a href="/code">Code</a><a href="/#tab=settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a></nav>
   <span class="spacer"></span>
   <label id="code-box" hidden>Code <input id="code" size="10" maxlength="12" autocomplete="off"
     autocapitalize="characters" spellcheck="false" placeholder="on the screen"></label>
@@ -156,7 +149,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
   <span id="saved">Saved</span>
   <button id="revert">Revert</button>
   <button id="save" class="primary">Save</button>
-</header>
+</div>
 <div id="strip" role="group" aria-label="Saved scenes" hidden></div>
 <dialog id="picker" aria-labelledby="picker-title">
   <h2 id="picker-title">Add a scene</h2>

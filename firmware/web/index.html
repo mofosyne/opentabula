@@ -40,13 +40,6 @@
   button:disabled { opacity: 0.5; cursor: default; }
   .result { font-weight: bold; }
   [hidden] { display: none !important; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  .bar h1 { font-size: 17px; margin: 0; }
-  .bar nav { display: flex; flex-wrap: wrap; gap: 2px; }
-  .bar nav a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
-  .bar nav a:hover { background: rgba(136, 136, 136, 0.15); }
-  .bar nav a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
-  @media (max-width: 440px) { .bar nav { gap: 0; } .bar nav a { padding-left: 5px; padding-right: 5px; } }
   /* The code box stays in view while the settings scroll: every change needs it. */
   #access { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: 12px; padding-bottom: 4px; }
   #access p { margin: 0 0 4px; }
@@ -83,19 +76,33 @@
   figcaption .reading { float: right; font-weight: normal; color: var(--accent); }
   figure svg { touch-action: pan-y; cursor: crosshair; }
 </style>
+<!--header-->
+<!-- The header every page of the device shares: the editor and code pages take it from here
+     (opentabula_core::webapi::with_header), so change it only here. -->
+<style>
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .bar h1 { font-size: 17px; margin: 0; }
+  .bar h1 a { color: inherit; text-decoration: none; }
+  .bar nav { display: flex; flex-wrap: wrap; gap: 2px; }
+  .bar nav a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
+  .bar nav a:hover { background: rgba(136, 136, 136, 0.15); }
+  .bar nav a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
+  @media (max-width: 440px) { .bar nav { gap: 0; } .bar nav a { padding-left: 5px; padding-right: 5px; } }
+</style>
 <header class="bar">
-  <h1>OpenTabula</h1>
+  <h1><a href="/">OpenTabula</a></h1>
   <nav aria-label="Sections">
-    <a href="#tab=home" data-link="home">Home</a>
+    <a href="/#tab=home" data-link="home">Home</a>
     <a href="/editor">Scenes</a>
-    <a href="#tab=schedule" data-link="schedule">Schedule</a>
-    <a href="#tab=sensors" data-link="sensors">Sensors</a>
-    <a href="#tab=data" data-link="data">Data</a>
-    <a href="#tab=log" data-link="log" data-rust>Log</a>
+    <a href="/#tab=schedule" data-link="schedule">Schedule</a>
+    <a href="/#tab=sensors" data-link="sensors">Sensors</a>
+    <a href="/#tab=data" data-link="data">Data</a>
+    <a href="/#tab=log" data-link="log" data-rust>Log</a>
     <a href="/code" data-rust>Code</a>
-    <a href="#tab=settings" data-link="settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a>
+    <a href="/#tab=settings" data-link="settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a>
   </nav>
 </header>
+<!--/header-->
 <noscript><p>This page needs JavaScript. The picture on the panel is at <a href="/screen.png">screen.png</a>.</p></noscript>
 <div id="access" hidden>
   <p id="closed">Settings are locked. Press the middle button on the device: it shows a code to type here.</p>

@@ -11,7 +11,9 @@ use opentabula_script::package::{self, Package};
 
 use crate::{context, slots, Options};
 
-pub const PAGE: &str = include_str!("code.html");
+const PAGE: &str = include_str!("code.html");
+/// The device page, whose header every page shares.
+const INDEX: &str = include_str!("../../../firmware/web/index.html");
 
 const LAYOUTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts");
 
@@ -171,7 +173,7 @@ pub fn handle(
     has_code: bool,
 ) -> Option<Answer> {
     if (method, path) == ("GET", "/code") {
-        return Some(answer("200 OK", "text/html; charset=utf-8", PAGE));
+        return Some(answer("200 OK", "text/html; charset=utf-8", opentabula_core::webapi::with_header(PAGE, INDEX, "/code")));
     }
     if method != "POST" || !["/code/open", "/code/preview", "/code/package", "/settings/code"].contains(&path) {
         return None;

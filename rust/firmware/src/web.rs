@@ -2,7 +2,7 @@
 //! server and the API document cannot drift apart.
 
 use opentabula_script::scene::SCENE_SLOTS;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use esp_idf_svc::http::server::{Configuration, EspHttpConnection, EspHttpServer, Request};
@@ -20,7 +20,7 @@ use opentabula_core::settings::{
     accept_change, allow_reading, approved_reply, check_code, Change, Form, PackageChange, Reply,
 };
 use opentabula_core::slots::Value;
-use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
+use opentabula_core::webapi::{self, api_document, Endpoint, Route, ROUTES};
 use opentabula_script::authoring;
 
 use crate::{apps, render_main, update, Secrets, Shared};
@@ -498,8 +498,17 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 }
             }
         }
-        Endpoint::Editor => reply(request, 200, route.content_type, EDITOR.as_bytes()),
-        Endpoint::Code => reply(request, 200, route.content_type, CODE_PAGE.as_bytes()),
+        // With the device page's header, put in once.
+        Endpoint::Editor => {
+            static PAGE_WITH_HEADER: OnceLock<String> = OnceLock::new();
+            let html = PAGE_WITH_HEADER.get_or_init(|| webapi::with_header(EDITOR, PAGE, "/editor"));
+            reply(request, 200, route.content_type, html.as_bytes())
+        }
+        Endpoint::Code => {
+            static PAGE_WITH_HEADER: OnceLock<String> = OnceLock::new();
+            let html = PAGE_WITH_HEADER.get_or_init(|| webapi::with_header(CODE_PAGE, PAGE, "/code"));
+            reply(request, 200, route.content_type, html.as_bytes())
+        }
         Endpoint::CodeOpen | Endpoint::CodePreview | Endpoint::CodePackage | Endpoint::CodeInstall => {
             authoring_request(shared, route, request, &code)
         }
@@ -581,7 +590,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             out.set("widgets", Value::from(list))
                 .set("sources", Value::from(sources))
                 .set("builtin", Value::from(builtin))
-                .set("scene", "on this device")
+                .set("scene", "")
                 .set("needs_code", true);
             // The tree is thousands of small allocations in internal memory, which sending
             // needs too: let it go first, or the reply stalls after the first segments.

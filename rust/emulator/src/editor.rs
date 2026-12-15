@@ -18,6 +18,8 @@ use opentabula_script::scene::{self, source_name, widget_name, Placed, SourceSpe
 use super::{draw_scene_sampled, respond, slots, Options};
 
 const PAGE: &str = include_str!("editor.html");
+/// The device page, whose header every page shares.
+const INDEX: &str = include_str!("../../../firmware/web/index.html");
 const BODY_LIMIT: usize = 64 * 1024;
 
 struct Request {
@@ -169,7 +171,10 @@ pub fn edit(options: &Options) -> Result<bool, String> {
         let source_names: Vec<String> = known_sources.iter().map(|(n, _)| n.clone()).collect();
         let scene_path = &scene_path;
         match (request.method.as_str(), request.path.as_str()) {
-            ("GET", "/" | "/editor") => respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE.as_bytes()),
+            ("GET", "/" | "/editor") => {
+                let html = opentabula_core::webapi::with_header(PAGE, INDEX, "/editor");
+                respond(&mut stream, "200 OK", "text/html; charset=utf-8", html.as_bytes())
+            }
             ("GET", "/widgets.json") => {
                 let list = known
                     .iter()
