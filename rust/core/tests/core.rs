@@ -69,7 +69,7 @@ fn buttons() {
     assert_eq!(presses(&format!("{up}#.#.####################.#.#.{up}")), "S"); // bounce at both ends
     assert_eq!(presses(&format!("{up}{}..#..{up}", held(25))), "S"); // chatter on release
     assert_eq!(presses(&format!("{up}##{up}")), ""); // glitch
-    assert_eq!(presses(&format!("{up}{}{up}", held(200))), ""); // neither short nor held
+    assert_eq!(presses(&format!("{up}{}{up}", held(110))), ""); // neither short nor held
     assert_eq!(presses(&format!("{up}{}", held(500))), "H"); // reported while held, once
     assert_eq!(presses(&format!("{up}{}{up}", held(500))), "H"); // and nothing on release
     assert_eq!(presses(&format!("{up}{}..#.#{}{up}", held(350), held(40))), "H");
@@ -682,7 +682,7 @@ fn a_hold_begun_before_a_question_does_not_answer_it() {
         }
         events
     };
-    assert_eq!(run(&mut press, true, 2000), []);
+    assert_eq!(run(&mut press, true, 1000), []);
     press.new_question(true);
     assert_eq!(run(&mut press, true, 5000), [], "the old press");
     assert_eq!(run(&mut press, false, 100), [], "nor its release");

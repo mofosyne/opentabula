@@ -179,8 +179,8 @@ pub struct WakePress {
 }
 
 /// Held this long from the start counts as a hold, as `press` has it.
-const HOLD_MS: u32 = 3000;
-const MAX_SHORT_MS: u32 = 1500;
+const HOLD_MS: u32 = 1500;
+const MAX_SHORT_MS: u32 = 800;
 
 impl WakePress {
     /// Takes a look at the button `ms` after the start. `None`: look again. `Some(None)`:
@@ -558,14 +558,14 @@ mod tests {
         // Already released, however long the start took.
         assert_eq!(WakePress::default().look(false, 2500), Some(Some(PressEvent::Short)));
         let mut quick = WakePress::default();
-        assert_eq!(quick.look(true, 800), None);
-        assert_eq!(quick.look(false, 1200), Some(Some(PressEvent::Short)));
+        assert_eq!(quick.look(true, 500), None);
+        assert_eq!(quick.look(false, 700), Some(Some(PressEvent::Short)));
         let mut between = WakePress::default();
-        assert_eq!(between.look(true, 800), None);
-        assert_eq!(between.look(false, 2000), Some(None));
+        assert_eq!(between.look(true, 500), None);
+        assert_eq!(between.look(false, 1200), Some(None));
         let mut held = WakePress::default();
         assert_eq!(held.look(true, 800), None);
-        assert_eq!(held.look(true, 3000), Some(Some(PressEvent::Hold)));
+        assert_eq!(held.look(true, 1500), Some(Some(PressEvent::Hold)));
     }
 
     fn carried() -> Carried {

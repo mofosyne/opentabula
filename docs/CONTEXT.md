@@ -251,7 +251,7 @@ No select/up/down convention found for this kit (searched 2026-11-28; Printables
 
 Physical order, confirmed on hardware: top to bottom is button 1, 2, 3.
 
-Button map (agreed 2026-11-28; hold is 3 s, chosen while implementing):
+Button map (agreed 2026-11-28; hold was 3 s, chosen while implementing, and 1.5 s since 2026-12-15 at the owner's request, after a 1.7 s hold on an approval came to nothing; screens say "2 s", to leave room):
 
 | Position | Button | GPIO | Short press | Hold |
 |---|---|---|---|---|

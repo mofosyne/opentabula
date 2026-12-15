@@ -766,6 +766,10 @@ struct Device {
     picture: Option<u64>,
     /// The web copy of the panel has been drawn since this start or wake.
     web_copy: bool,
+    /// What `frame` holds that the web copy must hide. It reaches `Shared` only with the
+    /// frame itself: set at once, it unhid the settings page's code in the old copy while
+    /// the next page was being drawn (seen 2026-12-15).
+    frame_secrets: Secrets,
     /// When the panel was last refreshed, and how long ago that was then.
     refreshed: Option<(Instant, Duration)>,
     /// The same for its last full refresh, and the partial ones since.
@@ -1155,7 +1159,8 @@ impl Device {
         let mut s = self.shared();
         s.script = summary;
         s.page = "weather";
-        s.secrets = Secrets::None;
+        drop(s);
+        self.frame_secrets = Secrets::None;
     }
 
     /// What the firmware adds over a scene: the low-battery mark, and the status line when
@@ -1233,7 +1238,8 @@ impl Device {
         draw_settings(&mut Canvas::new(&mut self.frame), &info);
         let mut s = self.shared();
         s.page = "settings";
-        s.secrets = Secrets::Settings;
+        drop(s);
+        self.frame_secrets = Secrets::Settings;
     }
 
     fn draw_access_point_page(&mut self) {
@@ -1255,7 +1261,8 @@ impl Device {
         draw_access_point(&mut Canvas::new(&mut self.frame), &info);
         let mut s = self.shared();
         s.page = "settings";
-        s.secrets = Secrets::AccessPoint;
+        drop(s);
+        self.frame_secrets = Secrets::AccessPoint;
     }
 
     /// Draws the current page and refreshes the panel if the picture changed.
@@ -1284,6 +1291,7 @@ impl Device {
             if s.shown != self.frame {
                 // Just woken: the panel still shows it, the web copy does not yet.
                 s.shown.copy_from_slice(&self.frame);
+                s.secrets = self.frame_secrets;
                 s.screen_version = s.screen_version.wrapping_add(1);
             }
             drop(s);
@@ -1324,6 +1332,7 @@ impl Device {
         }
         let mut s = self.shared();
         s.shown.copy_from_slice(&self.frame);
+        s.secrets = self.frame_secrets;
         s.screen_version = s.screen_version.wrapping_add(1);
         drop(s);
         self.plan_redraw();
@@ -1334,7 +1343,8 @@ impl Device {
         draw_battery_empty(&mut Canvas::new(&mut self.frame), volts);
         let mut s = self.shared();
         s.page = "battery";
-        s.secrets = Secrets::None;
+        drop(s);
+        self.frame_secrets = Secrets::None;
     }
 
     /// The local time, once the clock and the place are known.
@@ -2331,14 +2341,15 @@ impl Device {
             font("sans18"),
             32,
             416,
-            "Hold the top button to allow it. Any other button says no.",
+            "Hold the top button 2 s to allow it. Any other button says no.",
             Black,
             Align::Left,
             736,
         );
         let mut s = self.shared();
         s.page = "settings";
-        s.secrets = Secrets::None;
+        drop(s);
+        self.frame_secrets = Secrets::None;
     }
 
     // ------------------------------------------------------------ packages
@@ -4139,6 +4150,7 @@ fn main() {
         drawn_once: false,
         picture: None,
         web_copy: false,
+        frame_secrets: Secrets::None,
         refreshed: None,
         full_at: None,
         partials: 0,
@@ -4299,7 +4311,7 @@ fn main() {
                 device.cancel_approval("another button was pressed")
             }
             (Some(PressEvent::Short), _, _) if device.approval.is_some() => {
-                info!("button: top pressed briefly; hold it for 3 seconds to allow");
+                info!("button: top pressed briefly; hold it 2 s to allow");
             }
             (_, Some(PressEvent::Hold), _) => device.open_access_point(),
             (_, Some(PressEvent::Short), _) => {

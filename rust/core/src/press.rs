@@ -10,9 +10,11 @@ pub enum PressEvent {
 
 /// A change must repeat this often.
 const STABLE_SAMPLES: u32 = 3;
-/// Between this and `HOLD_MS` nothing happens.
-const MAX_SHORT_MS: u32 = 1500;
-const HOLD_MS: u32 = 3000;
+/// Between this and `HOLD_MS` nothing happens. A hold was 3 s until 2026-12-15, when the
+/// owner's 1.7 s hold on an approval came to nothing: the screens never said how long, and
+/// 1.5 s is a common long press. Screens say "2 s", to leave room.
+const MAX_SHORT_MS: u32 = 800;
+const HOLD_MS: u32 = 1500;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Press {
