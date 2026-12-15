@@ -122,7 +122,17 @@ fn open(folders: &Folders, body: &str) -> Result<Value, String> {
                 widgets.iter().map(String::as_str),
                 sources.iter().map(String::as_str),
                 editable.map(|(name, _)| name.as_str()),
+                lua_names(&folders.libraries).iter().map(String::as_str),
             ))
+        }
+        // Only names found in the folder are read: a request cannot name a path.
+        Open::Library(name) => {
+            if !lua_names(&folders.libraries).contains(&name) {
+                return Err("there is no such library".into());
+            }
+            let path = folders.libraries.join(format!("{name}.lua"));
+            let lua = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok(authoring::library_reply(&name, &lua))
         }
         // Only names found in the folders are read: a request cannot name a path.
         Open::Widget(name) => {
@@ -242,5 +252,9 @@ mod tests {
         assert!(open(&folders, r#"{"widget":"../lib/chart"}"#).is_err());
         let list = from_json(&to_json(&open(&folders, "{}").unwrap())).unwrap();
         assert!(!list.get("widgets").unwrap().items().is_empty());
+        // Libraries, to read: by name, never a path.
+        assert!(list.get("libraries").unwrap().items().iter().any(|n| n.as_str() == Some("chart")));
+        assert!(to_json(&open(&folders, r#"{"library":"chart"}"#).unwrap()).contains("chart.lua"));
+        assert!(open(&folders, r#"{"library":"../widgets/clock"}"#).is_err());
     }
 }

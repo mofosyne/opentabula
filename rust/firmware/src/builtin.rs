@@ -99,6 +99,11 @@ pub fn manifest(script: &str) -> Option<String> {
     source_name(script).and_then(|name| find(SOURCE_MANIFESTS, name)).map(String::from)
 }
 
+/// The names of the libraries built into the firmware, for `require`.
+pub fn library_names() -> impl Iterator<Item = &'static str> {
+    LIBRARIES.iter().map(|(name, _)| *name)
+}
+
 /// A library for `require(name)` in `script`: one built into the firmware, else, for
 /// a package's script, a library package it `uses` (`package::library_for`).
 pub fn library(script: &str, name: &str) -> Option<String> {

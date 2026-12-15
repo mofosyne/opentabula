@@ -500,32 +500,46 @@ pub enum Open {
     Source(String),
     /// `{"package": ID}`: an installed package.
     Package(String),
+    /// `{"library": NAME}`: a built-in library (`require(NAME)`), to read.
+    Library(String),
 }
 
 pub fn open_request(body: &str) -> Result<Open, String> {
     let request = request(body)?;
     let name = |key: &str| request.get(key).and_then(Value::as_str).map(str::to_string);
-    Ok(match (name("widget"), name("source"), name("package")) {
-        (Some(widget), None, None) => Open::Widget(widget),
-        (None, Some(source), None) => Open::Source(source),
-        (None, None, Some(package)) => Open::Package(package),
-        (None, None, None) => Open::List,
-        _ => return Err("ask for one \"widget\", \"source\" or \"package\"".into()),
+    let asked: Vec<_> = ["widget", "source", "package", "library"]
+        .into_iter()
+        .filter_map(|key| name(key).map(|value| (key, value)))
+        .collect();
+    Ok(match asked.as_slice() {
+        [] => Open::List,
+        [("widget", widget)] => Open::Widget(widget.clone()),
+        [("source", source)] => Open::Source(source.clone()),
+        [("package", package)] => Open::Package(package.clone()),
+        [("library", library)] => Open::Library(library.clone()),
+        _ => return Err("ask for one \"widget\", \"source\", \"package\" or \"library\"".into()),
     })
 }
 
-/// The reply to [`Open::List`]: `{widgets: [NAME], sources: [NAME], packages: [ID]}`.
-pub fn list_reply<'a>(
+/// The reply to [`Open::List`]: `{widgets: [NAME], sources: [NAME], packages: [ID], libraries: [NAME]}`.
+pub fn list_reply<'a, 'b, 'c, 'd>(
     widgets: impl Iterator<Item = &'a str>,
-    sources: impl Iterator<Item = &'a str>,
-    packages: impl Iterator<Item = &'a str>,
+    sources: impl Iterator<Item = &'b str>,
+    packages: impl Iterator<Item = &'c str>,
+    libraries: impl Iterator<Item = &'d str>,
 ) -> Value {
     fn names<'a>(it: impl Iterator<Item = &'a str>) -> Vec<Value> {
         it.map(Value::from).collect()
     }
     let mut out = Value::map();
     out.set("widgets", names(widgets)).set("sources", names(sources)).set("packages", names(packages));
+    out.set("libraries", names(libraries));
     out
+}
+
+/// The reply to [`Open::Library`]: `{files: {"NAME.lua": TEXT}}`, to read; it is no package.
+pub fn library_reply(name: &str, lua: &str) -> Value {
+    files_reply(vec![(format!("{name}.lua"), Value::from(lua))])
 }
 
 /// Whether a built-in source can be copied into a draft: it only fetches.
@@ -943,5 +957,9 @@ mod tests {
         assert_eq!(build(&to_json(&opened)).unwrap().1.hash, package.hash);
         assert_eq!(open_request("{}").unwrap(), Open::List);
         assert_eq!(open_request(r#"{"package":"a"}"#).unwrap(), Open::Package("a".into()));
+        assert_eq!(open_request(r#"{"library":"chart"}"#).unwrap(), Open::Library("chart".into()));
+        assert!(open_request(r#"{"library":"chart","widget":"b"}"#).is_err());
+        let reply = library_reply("chart", "return {}");
+        assert_eq!(reply.get("files").and_then(|f| f.get("chart.lua")).and_then(Value::as_str), Some("return {}"));
     }
 }

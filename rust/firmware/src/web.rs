@@ -362,7 +362,11 @@ fn authoring_request(
                         })
                         .map(|(name, _)| name),
                     installed.iter().filter(|p| authoring::writable(p).is_ok()).map(|p| p.id.as_str()),
+                    crate::builtin::library_names(),
                 )),
+                authoring::Open::Library(name) => crate::builtin::library("", &name)
+                    .map(|lua| authoring::library_reply(&name, &lua))
+                    .ok_or_else(|| "there is no such library".to_string()),
                 authoring::Open::Widget(name) => {
                     let (_, lua) =
                         crate::builtin::widget_names().find(|(n, _)| *n == name).ok_or("there is no such widget")?;

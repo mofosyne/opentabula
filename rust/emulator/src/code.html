@@ -215,7 +215,7 @@ function entriesOf(manifest) {
 // that is only looked at ({ view: { label, from, files } }).
 let drafts = [];
 let open = null;
-let lists = { packages: [], widgets: [], sources: [] };
+let lists = { packages: [], widgets: [], sources: [], libraries: [] };
 const looked = {};
 
 function draftOf(key) { return drafts.find(d => d.key === key); }
@@ -224,6 +224,8 @@ function current() { return open && open.key ? draftOf(open.key) : null; }
 function active() {
   const d = current();
   if (d) return { files: d.files, test: d.test, entries: d.entries, draft: d };
+  // A library is no package: nothing to preview.
+  if (open && open.view && open.view.from.startsWith("library:")) return null;
   if (open && open.view) return { files: open.view.files, test: "{}", entries: entriesOf(parse(open.view.files["manifest.json"])) };
   return null;
 }
@@ -274,7 +276,8 @@ const el = (name, props, ...kids) => {
 function fileOrder(files, entries) {
   const halves = HALVES.map(h => entries[h]).filter(n => n && n in files);
   const rest = Object.keys(files).filter(n => n !== "manifest.json" && !halves.includes(n)).sort();
-  return ["manifest.json", ...halves, ...rest];
+  // A library has no manifest.
+  return [...("manifest.json" in files ? ["manifest.json"] : []), ...halves, ...rest];
 }
 function what(name, entries) {
   if (name === "manifest.json") return "what it is, may do";
@@ -328,7 +331,7 @@ function lookItem(from, label) {
       const [kind, name] = from.split(":");
       const opened = await (await post("/code/open", { [kind]: name })).json();
       // A copy comes as one long line; a package's own manifest keeps its layout.
-      if (kind !== "package") opened.files["manifest.json"] = pretty(JSON.parse(opened.files["manifest.json"])) + "\n";
+      if (kind !== "package" && kind !== "library") opened.files["manifest.json"] = pretty(JSON.parse(opened.files["manifest.json"])) + "\n";
       looked[from] = opened.files;
       fill(opened.files);
     } catch (e) { list.replaceChildren(el("li", { className: "hint" }, e.message)); }
@@ -351,7 +354,9 @@ function drawTree() {
     group("On the device", openGroups[1] ?? false, el("ul", {}, ...lists.packages.map(id => lookItem(`package:${id}`, id))),
       lists.packages.length ? null : el("p", { className: "hint" }, "No packages installed.")),
     group("Built-in widgets", openGroups[2] ?? false, el("ul", {}, ...lists.widgets.map(n => lookItem(`widget:${n}`, n)))),
-    group("Built-in sources", openGroups[3] ?? false, el("ul", {}, ...lists.sources.map(n => lookItem(`source:${n}`, n)))));
+    group("Built-in sources", openGroups[3] ?? false, el("ul", {}, ...lists.sources.map(n => lookItem(`source:${n}`, n)))),
+    // What require() finds: to read, not to copy.
+    group("Built-in libraries", openGroups[4] ?? false, el("ul", {}, ...lists.libraries.map(n => lookItem(`library:${n}`, n)))));
 }
 
 function addFile(d, kind) {
@@ -417,7 +422,7 @@ function show(where) {
   $("path").textContent = `${d ? (parse(d.files["manifest.json"]) || {}).id || "draft" : open.view.label} / ${name}`;
   $("tag").hidden = !!d && name !== TEST;
   $("tag").textContent = d ? "not in the package" : open.view.from.startsWith("package:") ? "installed, read only" : "built in, read only";
-  $("edit").hidden = !!d;
+  $("edit").hidden = !!d || open.view.from.startsWith("library:");
   $("edit").textContent = !d && open.view.from.startsWith("package:") ? "Edit" : "Edit a copy";
   $("text").readOnly = !d;
   $("text").value = textOf();
@@ -502,6 +507,12 @@ function showFlow() {
   const svg = $("graph");
   const p = active();
   const m = p && parse(p.files["manifest.json"]);
+  if (!p && open && open.view && open.view.from.startsWith("library:")) {
+    const name = open.view.from.slice("library:".length);
+    svg.replaceChildren();
+    $("flow").textContent = `A library built into the firmware: a widget or source loads it with local ${name} = require("${name}").`;
+    return;
+  }
   if (!m) { svg.replaceChildren(); $("flow").textContent = "manifest.json does not read."; return; }
   const NS = "http://www.w3.org/2000/svg";
   const node = (name, attrs, text) => {
@@ -793,7 +804,7 @@ function colour(text, kind) {
 async function fillLists() {
   try {
     const found = await (await post("/code/open", {})).json();
-    lists = { packages: found.packages || [], widgets: found.widgets || [], sources: found.sources || [] };
+    lists = { packages: found.packages || [], widgets: found.widgets || [], sources: found.sources || [], libraries: found.libraries || [] };
     for (const key of Object.keys(looked)) if (key.startsWith("package:")) delete looked[key];
     drawTree();
   } catch (e) {
