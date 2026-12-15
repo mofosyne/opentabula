@@ -89,7 +89,9 @@ A short press of the middle button opens the settings page, which shows the IP
 address, network status and a QR code for the web page. Press it again to go
 back. Press the top button on that page, or hold the middle button for 3
 seconds, to start the access point. The bottom button on that page fetches
-everything now (at most once a minute). The page's last line says which button does what.
+everything now (at most once a minute); held for 3 seconds, it asks the project's website
+for newer firmware, downloads it, and installs it once you hold the top button. The page
+shows the firmware version, and its last line says which button does what.
 
 If no update succeeds for 2 hours, a bar across the top of the weather screen
 says it is out of date and when it was last updated.

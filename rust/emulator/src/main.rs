@@ -336,6 +336,7 @@ fn draw_live(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>,
             place: options.place.clone(),
             last_update: "ok".into(),
             battery: (options.battery >= 0).then_some((options.battery as u8, 4.0)),
+            firmware: "db2dd52, up to date".into(),
             // As the device draws it: its page, with a sample access code.
             qr: opentabula_core::qr::encode(b"http://192.168.1.50/#ABCDEFGH", opentabula_core::qr::Ecc::Medium)
                 .unwrap_or_default(),

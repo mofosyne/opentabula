@@ -1220,6 +1220,7 @@ impl Device {
             place: self.config.place.clone(),
             last_update: if self.fetching { "fetching now...".into() } else { s.last_update.clone() },
             battery: s.battery.map(|v| (battery::percent(v) as u8, v)),
+            firmware: firmware_line(&s.firmware.0, &s.firmware_note),
             // The code goes after '#', which browsers do not send in requests.
             qr: match (s.ip.is_empty(), s.access.text()) {
                 (false, Some(code)) => qr(&format!("http://{}/#{code}", s.ip)),
@@ -2074,6 +2075,18 @@ impl Device {
         }
         flush_readings(&mut self.shared().readings);
         update::restart();
+    }
+
+    /// Bottom button held on the settings page: asks the website, downloads what it has if it
+    /// is newer, and asks for the top button. The page says how it went.
+    fn update_by_button(&mut self) {
+        info!("button: update from the website");
+        self.firmware_note("Asking the website.");
+        self.show();
+        self.firmware_from_site(true);
+        if self.approval.is_none() && self.show_settings {
+            self.show();
+        }
     }
 
     fn firmware_note(&self, note: impl Into<String>) {
@@ -3893,6 +3906,25 @@ fn start_services(shared: &Arc<Mutex<Shared>>, suffix: &str) -> Option<EspHttpSe
     server
 }
 
+/// The settings page's firmware row: the version, and briefly how the last update went.
+fn firmware_line(version: &str, note: &str) -> String {
+    // Short: the row has room for about 24 characters.
+    let how = [
+        ("Up to date", ", up to date"),
+        ("Asking", ", checking..."),
+        ("Downloading", ", downloading..."),
+        ("Waiting", ", hold top button"),
+        ("The website has", ", newer online"),
+        ("Not installed", ", failed: see log"),
+        ("Could not", ", offline"),
+        ("Close the access point", ", close AP first"),
+    ]
+    .iter()
+    .find(|(start, _)| note.starts_with(start))
+    .map_or("", |(_, how)| how);
+    format!("{version}{how}")
+}
+
 fn main() {
     esp_idf_svc::sys::link_patches();
     logbook::init();
@@ -4260,6 +4292,7 @@ fn main() {
                 }
             }
             (Some(PressEvent::Short), _, _) if device.show_settings => device.open_access_point(),
+            (_, _, Some(PressEvent::Hold)) if device.show_settings => device.update_by_button(),
             // Bottom, on the settings page: fetch everything now.
             (_, _, Some(PressEvent::Short)) if device.show_settings => {
                 if last_refresh.elapsed() >= REFRESH_AT_MOST && !device.jobs.is_empty() {

@@ -26,6 +26,8 @@ pub struct SettingsInfo {
     pub last_update: String,
     /// Percent and volts.
     pub battery: Option<(u8, f32)>,
+    /// The running version, and briefly how the last update went.
+    pub firmware: String,
     pub qr: QrCode,
     /// Access code for changes; empty shows none.
     pub code: String,
@@ -175,19 +177,20 @@ pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo) {
         put(canvas, font::sans24(), MARGIN, 180, advice, edge);
     }
 
-    row(canvas, 230, "Wi-Fi", if info.ssid.is_empty() { "not set up" } else { &info.ssid }, right);
+    row(canvas, 226, "Wi-Fi", if info.ssid.is_empty() { "not set up" } else { &info.ssid }, right);
     let signal = if connected { format!("{} dBm", info.rssi) } else { "-".into() };
-    row(canvas, 266, "Signal", &signal, right);
-    row(canvas, 302, "Location", &info.place, right);
-    row(canvas, 338, "Last update", &info.last_update, right);
+    row(canvas, 258, "Signal", &signal, right);
+    row(canvas, 290, "Location", &info.place, right);
+    row(canvas, 322, "Last update", &info.last_update, right);
     let battery = match info.battery {
         Some((percent, volts)) => format!("{percent}%  ({volts:.2} V)"),
         None => "unknown".into(),
     };
-    row(canvas, 374, "Battery", &battery, right);
+    row(canvas, 354, "Battery", &battery, right);
+    row(canvas, 386, "Firmware", if info.firmware.is_empty() { "-" } else { &info.firmware }, right);
 
     canvas.fill_rect(MARGIN, HEIGHT - 52, WIDTH - 2 * MARGIN, 1, Black);
-    let footer = "Top button: access point     Middle: back     Bottom: fetch now";
+    let footer = "Top: access point     Middle: back     Bottom: fetch now, hold to update";
     put(canvas, font::sans18(), MARGIN, HEIGHT - 40, footer, edge);
 }
 
