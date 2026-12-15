@@ -52,8 +52,15 @@ impl Press {
                 self.held = false;
                 return None;
             }
-            let short = !self.held && now_ms.wrapping_sub(self.pressed_at) <= MAX_SHORT_MS;
-            return short.then_some(PressEvent::Short);
+            let length = now_ms.wrapping_sub(self.pressed_at);
+            if self.held {
+                return None;
+            }
+            // A hold the samples missed (the loop was busy) still counts when it ends.
+            if length >= HOLD_MS {
+                return Some(PressEvent::Hold);
+            }
+            return (length <= MAX_SHORT_MS).then_some(PressEvent::Short);
         }
         self.changed = 0;
         if self.down && !self.held && now_ms.wrapping_sub(self.pressed_at) >= HOLD_MS {

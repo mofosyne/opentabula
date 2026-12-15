@@ -9,6 +9,7 @@ pub enum Endpoint {
     SlotData,
     SensorLog,
     SensorDays,
+    Log,
     DataSets,
     FetchNow,
     Api,
@@ -53,7 +54,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 40] = [
+pub const ROUTES: [Route; 41] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -95,6 +96,13 @@ pub const ROUTES: [Route; 40] = [
         path: "/sensors-daily.csv",
         content_type: "text/csv; charset=utf-8",
         doc: "The daily summary of the sensor log, oldest first, kept for about 15 months: the local date, the temperature's low, high and mean (the room sensor's, else the panel's; empty for days with neither), mean humidity with a room sensor, the last battery reading, and how many wakes. A day is added once it is over, from the readings still in the log.",
+    },
+    Route {
+        endpoint: Endpoint::Log,
+        post: false,
+        path: "/log.txt",
+        content_type: "text/plain; charset=utf-8",
+        doc: "The console's last 300 lines, oldest first, each after the seconds since the device started. Kept in memory only: a reset or a sleep empties it. Push keys are not kept.",
     },
     Route {
         endpoint: Endpoint::DataSets,

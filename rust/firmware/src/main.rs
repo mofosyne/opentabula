@@ -9,12 +9,26 @@
 //! On battery it sleeps between runs, and wakes on a timer or a button
 //! (`sleep.rs`, rules in `opentabula_core::sleep`).
 
+/// Console lines are also kept for the device page's log (logbook.rs). `std::println!` prints
+/// without keeping.
+macro_rules! println {
+    () => {
+        ::std::println!()
+    };
+    ($($arg:tt)*) => {{
+        let line = format!($($arg)*);
+        ::std::println!("{line}");
+        $crate::logbook::keep(&line);
+    }};
+}
+
 mod apps;
 mod battery;
 mod builtin;
 mod captive;
 mod console;
 mod keep;
+mod logbook;
 mod mdns;
 mod net;
 mod panel;
@@ -1108,7 +1122,8 @@ impl Device {
             s.push_keys.clone()
         };
         match apps::save_keys(&keys) {
-            Ok(()) => println!("key for {id}: {key}\n(shown once; `key {id}` again makes a new one and ends this one)"),
+            // The key stays on the cable: not kept for the log page.
+            Ok(()) => ::std::println!("key for {id}: {key}\n(shown once; `key {id}` again makes a new one and ends this one)"),
             Err(e) => println!("key: cannot keep it: {e}"),
         }
     }
@@ -3880,10 +3895,23 @@ fn start_services(shared: &Arc<Mutex<Shared>>, suffix: &str) -> Option<EspHttpSe
 
 fn main() {
     esp_idf_svc::sys::link_patches();
-    esp_idf_svc::log::EspLogger::initialize_default();
+    logbook::init();
     net::keep_addresses_out_of_the_log();
     let mut console = console::Console::start();
     info!("opentabula: rust firmware starting");
+    // Why the last run ended: the log page is empty after a reset, so say it first.
+    let reason = match unsafe { esp_idf_svc::sys::esp_reset_reason() } {
+        1 => "power on",
+        2 => "the reset button",
+        3 => "a restart by the firmware",
+        4 => "a crash (panic)",
+        5..=7 => "a watchdog: something hung",
+        8 => "deep sleep",
+        9 => "brownout: the power dipped",
+        11 => "USB: flashing, or a serial console opened",
+        _ => "unknown",
+    };
+    info!("start: reset by {reason}");
     if !keep::init() {
         info!("keep: cannot open the kept data");
     }
@@ -4272,8 +4300,14 @@ fn main() {
             device.show();
         }
         let now = Instant::now();
+        // While a question waits, nothing slow runs: a fetch or a redraw stops the buttons being
+        // read for seconds, long enough to miss most of a hold. They wait for the answer (at most
+        // APPROVAL_LAPSES).
+        let asking = device.approval.is_some();
         let fetch_due = device.calendar_wanted() && now >= device.next_calendar;
-        if fetch_due && device.network_held().is_none() {
+        if asking {
+            // nothing: see above
+        } else if fetch_due && device.network_held().is_none() {
             device.update();
         } else {
             device.show_main_if_due(false);
@@ -4289,7 +4323,7 @@ fn main() {
                 device.show_main_if_due(true);
             }
         }
-        if device.next_sources.is_some_and(|at| Instant::now() >= at) && device.network_held().is_none() {
+        if device.next_sources.is_some_and(|at| Instant::now() >= at) && device.network_held().is_none() && !asking {
             device.run_sources(false);
         }
         let conditions = device.conditions();

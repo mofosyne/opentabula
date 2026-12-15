@@ -69,6 +69,8 @@
   .set > summary { cursor: pointer; }
   .set .facts { color: var(--muted); font-size: 14px; }
   .set .bad { color: #d33; }
+  .log { font: 12px/1.45 ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; max-height: 70vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   .tree { font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
   .tree details { margin-left: 14px; }
   .tree summary { cursor: pointer; margin-left: -14px; }
@@ -89,6 +91,7 @@
     <a href="#tab=schedule" data-link="schedule">Schedule</a>
     <a href="#tab=sensors" data-link="sensors">Sensors</a>
     <a href="#tab=data" data-link="data">Data</a>
+    <a href="#tab=log" data-link="log" data-rust>Log</a>
     <a href="/code" data-rust>Code</a>
     <a href="#tab=settings" data-link="settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a>
   </nav>
@@ -221,6 +224,13 @@
 <p id="data-closed" class="set" hidden></p>
 <div id="sets"></div>
 </section>
+<section data-tab="log" aria-label="Log" hidden>
+<h2>Log</h2>
+<p>What the device printed lately, newest last, with this browser's clock. Kept in the device's memory only:
+  a restart or a sleep empties it. Also at <a href="/log.txt">log.txt</a>.</p>
+<p><label><input type="checkbox" id="log-follow" checked> Follow new lines</label></p>
+<pre id="log" class="log">Loading...</pre>
+</section>
 <section data-tab="sensors" aria-label="Sensors" hidden>
 <h2>Sensors</h2>
 <p id="no-readings">No readings to draw yet.</p>
@@ -256,7 +266,7 @@
   let shown;
   // The tabs are '#tab=NAME'. Anything else after '#' is the access code, which the QR code
   // puts there: it moves into the field, out of the address, and the settings open.
-  const TABS = ["home", "schedule", "sensors", "data", "settings"];
+  const TABS = ["home", "schedule", "sensors", "data", "log", "settings"];
   let tab = "home", usable, dataNeedsCode = false;
   function showTab() {
     for (const section of document.querySelectorAll("section[data-tab]")) section.hidden = section.dataset.tab !== tab;
@@ -286,6 +296,7 @@
     tab = TABS.includes(asked) ? asked : "home";
     showTab();
     if (tab === "data") loadData();
+    if (tab === "log") loadLog();
   }
   addEventListener("hashchange", route);
   route();
@@ -902,6 +913,34 @@
     return card;
   }
   let dataOpen = new Set();
+  // The log's lines start with the seconds since the device started; the status's uptime turns
+  // them into this browser's clock. Reloaded every 5 seconds while the tab is open.
+  var logTimer; // var: route() may run loadLog before this line is reached
+  async function loadLog() {
+    clearTimeout(logTimer);
+    const box = document.getElementById("log");
+    try {
+      const [text, status] = await Promise.all([
+        fetch("/log.txt", { signal: AbortSignal.timeout(8000) }).then(reply => reply.text()),
+        fetch("/status.json", { signal: AbortSignal.timeout(8000) }).then(reply => reply.json()),
+      ]);
+      const started = Date.now() - status.uptime_s * 1000;
+      const lines = text.split("\n").filter(Boolean).map(line => {
+        const space = line.indexOf(" ");
+        const at = new Date(started + parseFloat(line.slice(0, space)) * 1000);
+        return at.toLocaleTimeString() + "  " + line.slice(space + 1);
+      });
+      const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+      box.textContent = lines.length ? lines.join("\n") : "Nothing yet.";
+      if (document.getElementById("log-follow").checked && atEnd || box.dataset.first !== "no") {
+        box.scrollTop = box.scrollHeight;
+        box.dataset.first = "no";
+      }
+    } catch (error) {
+      box.textContent = "Cannot reach the device. It may be restarting; trying again.";
+    }
+    if (tab === "log") logTimer = setTimeout(loadLog, 5000);
+  }
   async function loadData() {
     const holder = document.getElementById("sets");
     const headers = { "X-Code": code() };

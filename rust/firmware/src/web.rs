@@ -420,8 +420,9 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
     let code = request.header(CODE_HEADER).unwrap_or("").to_string();
     let approve = request.header(APPROVE_HEADER) == Some("1");
     // Which requests arrive, never their contents: helps when a phone cannot
-    // reach the page. The status page polls every 10 s, so it is left out.
-    if route.endpoint != Endpoint::Status {
+    // reach the page. The status page polls every 10 s and the Log tab every 5 s, so those are
+    // left out, as are the pictures the home tab reloads.
+    if !matches!(route.endpoint, Endpoint::Status | Endpoint::Log | Endpoint::Screen) {
         log::info!("web: {}", route.path);
     }
     match route.endpoint {
@@ -446,6 +447,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let csv = format!("{}{}", dailylog::CSV_HEADER, dailylog::csv(&days));
             reply(request, 200, route.content_type, csv.as_bytes())
         }
+        Endpoint::Log => reply(request, 200, route.content_type, crate::logbook::text().as_bytes()),
         Endpoint::DataSets => {
             let mut s = shared.lock().unwrap();
             // Without a code the private sets come locked; a code given is checked, and a wrong

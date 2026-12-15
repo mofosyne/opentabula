@@ -75,6 +75,11 @@ fn buttons() {
     assert_eq!(presses(&format!("{up}{}..#.#{}{up}", held(350), held(40))), "H");
     assert_eq!(presses(&format!("{up}{h}{up}{h}{up}", h = held(25))), "SS");
     assert_eq!(presses(&format!("{}{up}{}{up}", held(500), held(25))), "HS"); // works after a hold
+    // A busy loop missed the samples during a hold: it counts when the button is let go.
+    let mut press = Press::default();
+    let mut seen: Vec<_> = (1..=3).filter_map(|i| press.sample(true, i * 10)).collect();
+    seen.extend((0..3).filter_map(|i| press.sample(false, 3500 + i * 10)));
+    assert_eq!(seen, [PressEvent::Hold]);
 }
 
 #[test]
