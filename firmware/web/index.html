@@ -47,7 +47,16 @@
   .bar nav a:hover { background: rgba(136, 136, 136, 0.15); }
   .bar nav a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
   @media (max-width: 440px) { .bar nav { gap: 0; } .bar nav a { padding-left: 5px; padding-right: 5px; } }
-  #access { margin-top: 12px; }
+  /* The code box stays in view while the settings scroll: every change needs it. */
+  #access { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: 12px; padding-bottom: 4px; }
+  #access p { margin: 0 0 4px; }
+  #code-need { color: var(--bad); font-weight: bold; }
+  /* Each group of settings folds; its summary says what is set now. */
+  .group { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .group > summary { padding: 10px 16px; cursor: pointer; }
+  .group > summary .now { color: var(--muted); margin-left: 6px; }
+  .group fieldset { border: 0; margin: 0; padding: 0 16px 14px; background: none; }
+  .group legend { display: none; }
   #world { position: relative; min-height: 80px; cursor: crosshair; }
   #world img { display: block; width: 100%; height: auto; aspect-ratio: 2; border-radius: 4px; }
   #world-pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #d33; border: 2px solid #fff; pointer-events: none; }
@@ -86,9 +95,10 @@
 </header>
 <noscript><p>This page needs JavaScript. The picture on the panel is at <a href="/screen.png">screen.png</a>.</p></noscript>
 <div id="access" hidden>
-  <p id="closed">To change anything here, press the middle button on the device.</p>
+  <p id="closed">Settings are locked. Press the middle button on the device: it shows a code to type here.</p>
   <label id="code-box" hidden><span id="code-label">Code shown on the device</span>
     <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"></label>
+  <p id="code-need" role="status" hidden>Type the code shown on the device's screen first.</p>
 </div>
 <section data-tab="home" aria-label="Home">
 <h2>On the screen now</h2>
@@ -117,6 +127,7 @@
 <section data-tab="settings" aria-label="Settings" hidden>
 <h2>Settings</h2>
 <div class="locked" hidden>
+  <p>Open a group to change it. Every change needs the code above.</p>
   <form data-path="/settings/location" id="location-form">
     <fieldset><legend>Location</legend>
       <p>Blank fields stay as they are. The forecast follows latitude and longitude; the name is only a label.</p>
@@ -260,6 +271,7 @@
       !(tab === "settings" || tab === "schedule" || (tab === "data" && dataNeedsCode));
     document.getElementById("closed").hidden = usable === true;
     document.getElementById("code-box").hidden = usable !== true;
+    if (usable !== true) document.getElementById("code-need").hidden = true;
     for (const part of document.querySelectorAll(".locked")) part.hidden = usable !== true;
   }
   function route() {
@@ -409,6 +421,66 @@
   // The code from the screen, or the admin password, as typed: the device ignores
   // the code's dashes and case itself.
   function code() { return document.getElementById("code").value.trim(); }
+  // Each group of settings folds into a line with what is set now, so the page is a short list.
+  // A group hidden because this firmware lacks it stays hidden: syncGroups copies that.
+  const groups = [];
+  for (const fieldset of document.querySelectorAll('section[data-tab="settings"] fieldset')) {
+    const outer = fieldset.parentElement.tagName === "FORM" ? fieldset.parentElement : fieldset;
+    const details = document.createElement("details");
+    details.className = "group";
+    const summary = document.createElement("summary");
+    const title = document.createElement("strong");
+    title.textContent = fieldset.querySelector("legend").textContent;
+    const now = document.createElement("span");
+    now.className = "now";
+    summary.append(title, now);
+    outer.replaceWith(details);
+    details.append(summary, outer);
+    groups.push({ details, outer, now, name: title.textContent });
+  }
+  function syncGroups(status) {
+    const NOW = {
+      "Location": s => s.place,
+      "Calendar": s => s.calendar_set ? "set" : "none",
+      "Device name": s => s.name ? s.name + ".local" : s.hostname + ".local",
+      "Wi-Fi": s => s.access_point ? "own access point" : s.ssid,
+      "Firmware": s => s.firmware_version,
+    };
+    for (const group of groups) {
+      group.details.hidden = group.outer.hidden;
+      const value = NOW[group.name] && status ? NOW[group.name](status) : "";
+      group.now.textContent = value ? "· " + value : "";
+    }
+  }
+  // Every change needs the code: without one, say so by the box instead of sending a request
+  // the device can only refuse.
+  function guard(event) {
+    if (!event.target.closest('section[data-tab="settings"] .locked, #schedule-save') || code()) return;
+    if (event.type === "click" && !event.target.closest("button")) return;
+    if (event.type === "click" && event.target.closest("form") && !event.target.closest("button[type=button]")) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const need = document.getElementById("code-need");
+    need.hidden = false;
+    document.getElementById("code").focus();
+  }
+  document.addEventListener("click", guard, true);
+  document.addEventListener("submit", guard, true);
+  document.getElementById("code").addEventListener("input", () => { document.getElementById("code-need").hidden = true; });
+  // Asking the website runs on the device after the reply; its answer is the status's firmware
+  // note, so follow that here until it settles.
+  async function followFirmwareNote() {
+    for (let i = 0; i < 60; i++) {
+      await new Promise(done => setTimeout(done, 2000));
+      try {
+        const status = await (await fetch("/status.json", { signal: AbortSignal.timeout(5000) })).json();
+        const note = status.firmware_note;
+        if (note) firmwareResult.textContent = note;
+        // The first look may come before the device has started; later ones see its answer.
+        if (note && i >= 1 && !/^(Asking|Downloading)/.test(note)) return;
+      } catch (error) { /* busy fetching: try again */ }
+    }
+  }
   document.getElementById("calendar-remove").addEventListener("click", async () => {
     const form = document.getElementById("calendar-form");
     if (!confirm("Remove the saved calendar address?")) return;
@@ -582,6 +654,7 @@
           body: new URLSearchParams({ action: button.dataset.update }),
         });
         firmwareResult.textContent = await reply.text();
+        if (reply.ok) followFirmwareNote();
       } catch (error) {
         firmwareResult.textContent = "No answer from the device. Try again.";
       }
@@ -614,6 +687,7 @@
       document.getElementById("calendar-keep-row").hidden = !("calendar_keep" in status);
       if ("calendar_keep" in status) document.getElementById("calendar-keep").checked = status.calendar_keep;
       showSchedule(status.schedule ?? "");
+      syncGroups(status);
       document.querySelector("[name=place]").placeholder = status.place;
       document.getElementById("status").replaceChildren(...ROWS.map(([label, value]) => {
         const row = document.createElement("tr");
