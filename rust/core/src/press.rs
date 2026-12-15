@@ -20,6 +20,8 @@ pub struct Press {
     held: bool,
     changed: u32,
     pressed_at: u32,
+    /// How long the last press lasted, in ms, for the log.
+    length: u32,
 }
 
 impl Press {
@@ -27,6 +29,15 @@ impl Press {
     /// device): nothing comes of it until it is released and pressed again.
     pub fn already_down() -> Press {
         Press { down: true, held: true, ..Default::default() }
+    }
+
+    pub fn is_down(&self) -> bool {
+        self.down
+    }
+
+    /// How long the last finished press lasted, in ms.
+    pub fn last_ms(&self) -> u32 {
+        self.length
     }
 
     /// A question has just come up on the screen. A button that is down now was pressed
@@ -53,6 +64,7 @@ impl Press {
                 return None;
             }
             let length = now_ms.wrapping_sub(self.pressed_at);
+            self.length = length;
             if self.held {
                 return None;
             }

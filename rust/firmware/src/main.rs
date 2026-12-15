@@ -4255,7 +4255,21 @@ fn main() {
                 press.new_question(down);
             }
         }
+        let was_down: Vec<_> = presses.iter().map(Press::is_down).collect();
         let mut events: Vec<_> = (0..3).map(|i| presses[i].sample(down[i], now_ms)).collect();
+        // Every press of a real button, for the log page: which, how long, and what it meant.
+        for (i, name) in ["top", "middle", "bottom"].into_iter().enumerate() {
+            if was_down[i] && !presses[i].is_down() {
+                let meant = match events[i] {
+                    Some(PressEvent::Short) => "short",
+                    Some(PressEvent::Hold) => "hold",
+                    None => "nothing",
+                };
+                info!("button: {name} pressed {} ms: {meant}", presses[i].last_ms());
+            } else if events[i] == Some(PressEvent::Hold) {
+                info!("button: {name} held");
+            }
+        }
         for (event, injected) in events.iter_mut().zip(device.injected.iter_mut()) {
             if let Some(press) = injected.take() {
                 *event = Some(press);
@@ -4278,10 +4292,14 @@ fn main() {
         // While a new address waits to be allowed, the buttons answer only that.
         match (events[0], events[1], events[2]) {
             (Some(PressEvent::Hold), _, _) if device.approval.is_some() => device.approve(),
-            (_, Some(PressEvent::Short), _) | (_, _, Some(PressEvent::Short)) | (Some(PressEvent::Short), _, _)
-                if device.approval.is_some() =>
-            {
+            // As the screen says, another button says no. A short press of the top button does
+            // not: a hold that was let go too soon, or bounced, tries again instead of losing the
+            // question.
+            (_, Some(PressEvent::Short), _) | (_, _, Some(PressEvent::Short)) if device.approval.is_some() => {
                 device.cancel_approval("another button was pressed")
+            }
+            (Some(PressEvent::Short), _, _) if device.approval.is_some() => {
+                info!("button: top pressed briefly; hold it for 3 seconds to allow");
             }
             (_, Some(PressEvent::Hold), _) => device.open_access_point(),
             (_, Some(PressEvent::Short), _) => {
