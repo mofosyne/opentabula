@@ -4,10 +4,12 @@
 -- Best in 2 x 2 cells or more; smaller boxes show the icon and a smaller number.
 
 local icons = require("icons")
+local forecast = require("forecast")
 
 function render(ctx)
   local w = slot("weather")
-  local today = w and w.days and w.days[1]
+  local days = forecast.days(w, ctx)
+  local today = days and days[1]
   if not today then
     text(WIDTH // 2, HEIGHT // 2 - 12, "No forecast yet", { align = "center", max_w = WIDTH - 8 })
     return

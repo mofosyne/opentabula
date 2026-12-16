@@ -3,12 +3,13 @@
 -- Two items to a row; as many as fit the box.
 
 local clothing = require("clothing")
+local forecast = require("forecast")
 
 local function degrees(v) return v and (v .. "°") or "-" end
 
 function render(ctx)
-  local w = slot("weather")
-  local today = w and w.days and w.days[1]
+  local days = forecast.days(slot("weather"), ctx)
+  local today = days and days[1]
   if not today then
     text(WIDTH // 2, HEIGHT // 2 - 12, "No forecast yet", { align = "center", max_w = WIDTH - 8 })
     return

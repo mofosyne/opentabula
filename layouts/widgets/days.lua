@@ -7,16 +7,17 @@
 
 local time = require("time/1")
 local icons = require("icons")
+local forecast = require("forecast")
 
 function render(ctx)
-  local w = slot("weather")
+  local days = forecast.days(slot("weather"), ctx)
   -- The first day shown: today (days[1]) or tomorrow.
   local skip = ctx.settings.today and 0 or 1
-  if not w or not w.days or #w.days < skip + 1 then
+  if not days or #days < skip + 1 then
     text(WIDTH // 2, HEIGHT // 2 - 12, "No forecast yet", { align = "center" })
     return
   end
-  local shown = math.min(#w.days - skip, WIDTH // 100, ctx.settings.days)
+  local shown = math.min(#days - skip, WIDTH // 100, ctx.settings.days)
   local column = WIDTH // shown
   -- Room for an icon: the text takes about 110 pixels of height.
   local size = math.min(column * 6 // 10, HEIGHT - 134)
@@ -26,10 +27,10 @@ function render(ctx)
   -- One font for every column: the larger one if every column's high fits.
   local font = "bold32"
   for i = 1, shown do
-    if text_width(degrees(w.days[i + skip].max), "bold32") > column - 8 or HEIGHT < 130 then font = "bold24" end
+    if text_width(degrees(days[i + skip].max), "bold32") > column - 8 or HEIGHT < 130 then font = "bold24" end
   end
   for i = 1, shown do
-    local day = w.days[i + skip]
+    local day = days[i + skip]
     local cx = column * (i - 1) + column // 2
     if i > 1 then line(column * (i - 1), 8, column * (i - 1), HEIGHT - 8) end
     local y = top

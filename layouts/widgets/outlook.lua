@@ -5,6 +5,7 @@
 
 local chart = require("chart")
 local time = require("time/1")
+local forecast = require("forecast")
 
 -- One row: low to high bars on one scale, with the weekday under each. As many
 -- days as fit with room for their names and numbers.
@@ -22,8 +23,7 @@ local function compact(days)
 end
 
 function render(ctx)
-  local w = slot("weather")
-  local days = w and w.days
+  local days = forecast.days(slot("weather"), ctx)
   if not days or #days == 0 then
     text(WIDTH // 2, HEIGHT // 2 - 12, "No forecast yet", { align = "center", max_w = WIDTH - 8 })
     return

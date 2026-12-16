@@ -5,6 +5,7 @@
 local hours = require("hours")
 local icons = require("icons")
 local clothing = require("clothing")
+local forecast = require("forecast")
 
 local WEEKDAYS = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
 
@@ -32,13 +33,14 @@ function render(ctx)
     line(24, 62, 776, 62, { width = 2 })
   end
 
-  if not w or not w.days or not w.days[1] then
+  local days = forecast.days(w, ctx)
+  if not days or not days[1] then
     text(400, 180, "No forecast yet", { font = "bold48", align = "center" })
     text(400, 260, "To set up Wi-Fi: press the middle button, then the top one", { align = "center", max_w = 752 })
     return
   end
 
-  local today = w.days[1]
+  local today = days[1]
   local now = w.now or { temp = today.max, code = today.code }
 
   -- now
@@ -68,11 +70,11 @@ function render(ctx)
 
   -- the days after today
   line(24, 276, 776, 276, { width = 2 })
-  local shown = math.min(#w.days - 1, 4)
+  local shown = math.min(#days - 1, 4)
   if shown > 0 then
     local column = 752 // shown
     for i = 1, shown do
-      local day = w.days[i + 1]
+      local day = days[i + 1]
       local cx = 24 + column * (i - 1) + column // 2
       text(cx, 288, weekday(day.date), { font = "bold24", align = "center" })
       icons.weather(day.code, cx - 32, 314, 64)
