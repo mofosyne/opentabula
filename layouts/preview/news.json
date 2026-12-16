@@ -6,6 +6,6 @@
     { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
     { "script": "../widgets/headlines.lua", "at": [0, 1], "size": [2, 3], "inputs": { "news": "news" } },
     { "script": "../widgets/latest.lua", "at": [2, 0], "size": [2, 2], "inputs": { "news": "news" } },
-    { "script": "../widgets/days.lua", "at": [2, 2], "size": [2, 2] }
+    { "script": "../widgets/days.lua", "at": [2, 2], "size": [2, 2], "settings": { "today": true } }
   ]
 }

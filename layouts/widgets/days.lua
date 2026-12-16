@@ -1,7 +1,8 @@
--- Forecast widget: one column per coming day, as many as fit the box, with an
--- icon for each day when the box is two rows high or more. Each day shows its high as one
--- large number, the low under it, then the chance of rain.
--- Data: slot("weather"). Settings: days, icons (days.json). Libraries: layouts/lib;
+-- Forecast widget: one column per day, as many as fit the box, with an icon for each
+-- day when the box is two rows high or more. Each day shows its high as one large
+-- number, the low under it, then the chance of rain. It starts tomorrow, for a scene
+-- with the today widget beside it, or today with the setting today.
+-- Data: slot("weather"). Settings: days, icons, today (days.json). Libraries: layouts/lib;
 -- module time/1. Draw API: docs/api.md
 
 local time = require("time/1")
@@ -9,11 +10,13 @@ local icons = require("icons")
 
 function render(ctx)
   local w = slot("weather")
-  if not w or not w.days or #w.days < 2 then
+  -- The first day shown: today (days[1]) or tomorrow.
+  local skip = ctx.settings.today and 0 or 1
+  if not w or not w.days or #w.days < skip + 1 then
     text(WIDTH // 2, HEIGHT // 2 - 12, "No forecast yet", { align = "center" })
     return
   end
-  local shown = math.min(#w.days - 1, WIDTH // 100, ctx.settings.days)
+  local shown = math.min(#w.days - skip, WIDTH // 100, ctx.settings.days)
   local column = WIDTH // shown
   -- Room for an icon: the text takes about 110 pixels of height.
   local size = math.min(column * 6 // 10, HEIGHT - 134)
@@ -23,14 +26,15 @@ function render(ctx)
   -- One font for every column: the larger one if every column's high fits.
   local font = "bold32"
   for i = 1, shown do
-    if text_width(degrees(w.days[i + 1].max), "bold32") > column - 8 or HEIGHT < 130 then font = "bold24" end
+    if text_width(degrees(w.days[i + skip].max), "bold32") > column - 8 or HEIGHT < 130 then font = "bold24" end
   end
   for i = 1, shown do
-    local day = w.days[i + 1]
+    local day = w.days[i + skip]
     local cx = column * (i - 1) + column // 2
     if i > 1 then line(column * (i - 1), 8, column * (i - 1), HEIGHT - 8) end
     local y = top
-    text(cx, y, (time.weekday(day.date) or ""), { font = "bold24", align = "center" })
+    local name = (i + skip == 1 and column >= 90) and "Today" or (time.weekday(day.date) or "")
+    text(cx, y, name, { font = "bold24", align = "center" })
     y = y + 36
     if tall then
       icons.weather(day.code, cx - size // 2, y, size)
