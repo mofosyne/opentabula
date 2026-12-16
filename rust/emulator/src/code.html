@@ -49,6 +49,7 @@ body.shut #work { grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) 40p
 #tree select { font-size: 13px; padding: 2px 4px; margin: 2px 0 6px 6px; }
 
 #editor .path { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 6px; font: 13px ui-monospace, monospace; }
+#editor .path #uses { font: 13px system-ui, sans-serif; margin: 0; }
 #editor .path .tag { font: 12px system-ui, sans-serif; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; }
 #editor textarea { height: calc(100vh - 230px); min-height: 18em; }
 #about { margin: 6px 0 0; }
@@ -106,7 +107,8 @@ body.shut #panebody { display: none; }
 
 <section id="editor" aria-label="File">
   <div class="path"><span id="path"></span><span id="tag" class="tag" hidden></span>
-    <button type="button" id="edit" class="small" hidden>Edit a copy</button></div>
+    <button type="button" id="edit" class="small" hidden>Edit a copy</button>
+    <button type="button" id="back" class="small" hidden>Back</button><span id="uses" class="hint"></span></div>
   <textarea id="text" spellcheck="false" autocapitalize="none" autocorrect="off" aria-labelledby="path"></textarea>
   <p class="hint" id="about"></p>
 </section>
@@ -212,21 +214,24 @@ function entriesOf(manifest) {
 }
 
 // Drafts: { key, files, test, entries }. `open` is the file shown: a draft's, or one of a package
-// that is only looked at ({ view: { label, from, files } }).
+// that is only looked at ({ view: { label, from, files } }). While a built-in library is read,
+// the preview stays on `behind`, the package open before it.
 let drafts = [];
 let open = null;
+let behind = null;
 let lists = { packages: [], widgets: [], sources: [], libraries: [] };
 const looked = {};
 
 function draftOf(key) { return drafts.find(d => d.key === key); }
 function current() { return open && open.key ? draftOf(open.key) : null; }
 // The package the preview, download and install act on.
+const isLibrary = at => !!(at && at.view && at.view.from.startsWith("library:"));
 function active() {
-  const d = current();
+  // A library is no package: the preview stays on the one it was opened from, if any.
+  const at = isLibrary(open) ? behind : open;
+  const d = at && at.key ? draftOf(at.key) : null;
   if (d) return { files: d.files, test: d.test, entries: d.entries, draft: d };
-  // A library is no package: nothing to preview.
-  if (open && open.view && open.view.from.startsWith("library:")) return null;
-  if (open && open.view) return { files: open.view.files, test: "{}", entries: entriesOf(parse(open.view.files["manifest.json"])) };
+  if (at && at.view) return { files: at.view.files, test: "{}", entries: entriesOf(parse(at.view.files["manifest.json"])) };
   return null;
 }
 
@@ -356,7 +361,42 @@ function drawTree() {
     group("Built-in widgets", openGroups[2] ?? false, el("ul", {}, ...lists.widgets.map(n => lookItem(`widget:${n}`, n)))),
     group("Built-in sources", openGroups[3] ?? false, el("ul", {}, ...lists.sources.map(n => lookItem(`source:${n}`, n)))),
     // What require() finds: to read, not to copy.
-    group("Built-in libraries", openGroups[4] ?? false, el("ul", {}, ...lists.libraries.map(n => lookItem(`library:${n}`, n)))));
+    group("Built-in libraries", isLibrary(open) || (openGroups[4] ?? false), el("ul", {}, ...lists.libraries.map(n => lookItem(`library:${n}`, n)))));
+}
+
+// Opens a built-in library to read, as from the tree.
+async function openLibrary(name) {
+  const from = `library:${name}`;
+  try {
+    if (!looked[from]) looked[from] = (await (await post("/code/open", { library: name })).json()).files;
+    show({ view: { label: name, from, files: looked[from] }, file: `${name}.lua` });
+  } catch (e) { say(e.message, true); }
+}
+
+// The names a Lua text loads with require("NAME"), outside comments; not the file itself.
+function requires(text, self) {
+  const code = text.replace(/--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*/g, "");
+  const names = [...code.matchAll(/\brequire\s*\(?\s*["']([\w.-]+)["']/g)].map(m => m[1]);
+  return [...new Set(names)].filter(name => name !== self);
+}
+
+// Beside a Lua file: each library it requires, a link to read a built-in one.
+function usesLine(text) {
+  const names = requires(text, isLibrary(open) ? open.view.label : null);
+  if (!names.length) return null;
+  const line = el("span", {}, "Uses ");
+  names.forEach((name, i) => {
+    if (i) line.append(", ");
+    line.append(lists.libraries.includes(name)
+      ? el("a", { href: "#", title: `Read the built-in library ${name}`, onclick: e => { e.preventDefault(); openLibrary(name); } }, name)
+      : el("span", { title: "Not built in: a library package that manifest.json lists in \"uses\"" }, name));
+  });
+  line.append(".");
+  return line;
+}
+// After typing, or once the list of libraries has come: the line again.
+function refreshUses() {
+  $("uses").replaceChildren((open && /\.lua$/.test(open.file) && usesLine(textOf())) || "");
 }
 
 function addFile(d, kind) {
@@ -414,6 +454,7 @@ function textOf() {
 }
 
 function show(where) {
+  if (!isLibrary(open)) behind = open;
   open = where;
   const d = current();
   const name = open.file;
@@ -426,7 +467,12 @@ function show(where) {
   $("edit").textContent = !d && open.view.from.startsWith("package:") ? "Edit" : "Edit a copy";
   $("text").readOnly = !d;
   $("text").value = textOf();
-  $("about").textContent = ABOUT[half || name] || (d && name !== "manifest.json" && name !== TEST ? "" : "");
+  refreshUses();
+  $("back").hidden = !(isLibrary(open) && behind);
+  if (behind) $("back").textContent = `Back to ${behind.file}`;
+  $("about").textContent = isLibrary(open)
+    ? `A library built into the firmware, read only: a widget or source loads it with local ${open.view.label} = require("${open.view.label}").${behind ? " The preview stays on the package you came from." : ""}`
+    : ABOUT[half || name] || (d && name !== "manifest.json" && name !== TEST ? "" : "");
   if (d && name !== "manifest.json" && name !== TEST) {
     $("about").append(" ", el("button", { type: "button", className: "small", onclick: () => removeFile(d, name) }, `Remove ${name}`));
   }
@@ -443,11 +489,14 @@ $("edit").addEventListener("click", () => {
   say(from.startsWith("package:") ? "A draft of the installed package: installing it replaces that one." : "A copy to edit. Nothing is saved on the device until you install it.");
 });
 
+$("back").addEventListener("click", () => { if (behind) show(behind); });
+
 $("text").addEventListener("input", () => {
   const d = current();
   if (!d) return;
   if (open.file === TEST) d.test = $("text").value;
   else d.files[open.file] = $("text").value;
+  refreshUses();
   if (open.file === "manifest.json") {
     const before = JSON.stringify(d.entries);
     follow(d);
@@ -807,6 +856,7 @@ async function fillLists() {
     lists = { packages: found.packages || [], widgets: found.widgets || [], sources: found.sources || [], libraries: found.libraries || [] };
     for (const key of Object.keys(looked)) if (key.startsWith("package:")) delete looked[key];
     drawTree();
+    refreshUses();
   } catch (e) {
     say(e.message, true);
   }
