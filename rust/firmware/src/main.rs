@@ -1154,11 +1154,9 @@ impl Device {
                 s.scene.clone(),
             )
         };
-        // The status bar, over the scene's bottom row; not over the full-screen layout.
-        let bar = self.bar_shown() && !placed.is_empty();
-        let placed = if bar {
-            let bar = scene::status_bar(&self.shared().sources, &builtin::manifest);
-            placed.into_iter().chain([bar]).collect()
+        // The status bar takes the scene's bottom row; not over the full-screen layout.
+        let placed = if self.bar_shown() && !placed.is_empty() {
+            scene::with_status_bar(&placed, &self.shared().sources, &builtin::manifest)
         } else {
             placed
         };

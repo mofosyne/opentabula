@@ -285,6 +285,24 @@ pub fn status_bar(sources: &[SourceSpec], manifests: Manifests) -> Placed {
     }
 }
 
+/// A scene with the status bar: each widget that reaches the bottom row ends a row higher,
+/// drawn again to its smaller box, and the bar takes that row. A widget only one row high
+/// there keeps its box, and the bar covers it.
+pub fn with_status_bar(placed: &[Placed], sources: &[SourceSpec], manifests: Manifests) -> Vec<Placed> {
+    let mut out: Vec<Placed> = placed
+        .iter()
+        .map(|p| {
+            let mut p = p.clone();
+            if p.at.1 + p.size.1 == ROWS && p.size.1 > 1 {
+                p.size.1 -= 1;
+            }
+            p
+        })
+        .collect();
+    out.push(status_bar(sources, manifests));
+    out
+}
+
 /// Checks the widgets against their manifests: at least the smallest size, and
 /// only settings the widget has, with values that fit. Returns them as the
 /// scene file keeps them (settings equal to their default are dropped). A widget
@@ -922,6 +940,20 @@ mod tests {
         assert_eq!((bar.at, bar.size), ((0, ROWS - 1), (COLUMNS, 1)));
         assert_eq!(bar.inputs, vec![("weather".to_string(), "forecast".to_string())]);
         assert!(status_bar(&sources[..1], &kinds).inputs.is_empty(), "no weather: nothing linked");
+    }
+
+    #[test]
+    fn the_status_bar_shortens_what_reaches_the_bottom() {
+        let scene = placed(
+            r#"{ "grid": [40, 24], "widgets": [
+            { "script": "../widgets/clock.lua", "at": [0, 0], "size": [20, 10] },
+            { "script": "../widgets/days.lua", "at": [0, 10], "size": [10, 10] },
+            { "script": "../widgets/status.lua", "at": [10, 19], "size": [10, 1] } ] }"#,
+        );
+        let with = with_status_bar(&scene, &[], &manifests);
+        let sizes: Vec<_> = with.iter().map(|p| p.size).collect();
+        assert_eq!(sizes, [(20, 10), (10, 9), (10, 1), (COLUMNS, 1)], "one row high: kept, and covered");
+        assert_eq!(with.last().unwrap().script, STATUS_BAR_SCRIPT);
     }
 
     #[test]

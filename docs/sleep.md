@@ -100,8 +100,12 @@ console, the settings page, or `/settings/status-bar`:
 - `press` (the default): a short press of the top or bottom button on the main screen shows it.
   On USB power it goes after 60 s; on battery at the next redraw, so hiding it costs no refresh
   of its own.
-- `always`: lay the scene out with its bottom row free, or the bar covers what is there.
+- `always`: shown all the time.
 - `off`: only the status line, for a low or empty battery or a slowed clock.
+
+While the bar shows, each widget that reaches the bottom row ends a row higher and is drawn
+again to that smaller box, so the scene needs no room left for it. A widget only one row high
+there is covered instead.
 
 The status line is drawn over the bar when it has something to say.
 
