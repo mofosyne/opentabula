@@ -305,6 +305,9 @@ impl Shared {
             // Wi-Fi warms the chip.
             .set("wifi_on", self.wifi_off == Some(0))
             .set("wifi_off_s", self.wifi_off.map(i64::from))
+            // The last connection's signal, and how the last fetch went ("ok", or "failed: ...").
+            .set("wifi_rssi", (self.rssi != 0).then_some(i64::from(self.rssi)))
+            .set("last_fetch", self.last_update.as_str())
             .set("read_at", read_at.as_str())
             .set("history", self.history.clone())
             .set("days", self.days.clone());
@@ -1413,7 +1416,10 @@ impl Device {
         let (ip, rssi) = self.net.as_ref().map(|n| (n.ip(), n.rssi())).unwrap_or_default();
         let mut s = self.shared();
         s.ip = ip;
-        s.rssi = rssi;
+        // The last connection's, kept while Wi-Fi is off.
+        if rssi != 0 {
+            s.rssi = rssi;
+        }
         s.ssid = self.config.ssid.clone();
     }
 
@@ -2875,6 +2881,7 @@ impl Device {
             let mut s = shared.lock().unwrap();
             s.zone = carried.zone.clone();
             s.last_update = carried.last_update.clone();
+            s.rssi = carried.rssi.unwrap_or(0) as i32;
             s.last_calendar = carried.last_calendar.clone();
             if let (Some(calendar), false) = (&carried.calendar, self.config.calendar.is_empty()) {
                 s.slots.set("cal", calendar.clone());
@@ -2919,6 +2926,7 @@ impl Device {
             drawn_stale: self.drawn_stale,
             zone: self.zone.clone(),
             last_update: s.last_update.clone(),
+            rssi: (s.rssi != 0).then_some(i64::from(s.rssi)),
             calendar,
             calendar_age: self.calendar_got.map(|(at, age)| secs(at.elapsed() + age)),
             last_calendar: s.last_calendar.clone(),

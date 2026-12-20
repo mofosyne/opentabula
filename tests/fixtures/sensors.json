@@ -7,6 +7,8 @@
  "temp_from": "panel",
  "wifi_on": false,
  "wifi_off_s": 3600,
+ "wifi_rssi": -62,
+ "last_fetch": "ok",
  "history": {
   "volts": [
    4.12,

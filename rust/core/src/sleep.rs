@@ -268,6 +268,8 @@ pub struct Carried {
     pub high_power: bool,
     pub zone: String,
     pub last_update: String,
+    /// The Wi-Fi signal at the last connection, in dBm.
+    pub rssi: Option<i64>,
     /// Seconds since the panel was last refreshed.
     pub refreshed_age: Option<i64>,
     /// Seconds since its last full refresh, and partial refreshes since then.
@@ -339,6 +341,7 @@ impl Carried {
             .set("sensor_wakes", self.counts.sensor_wakes)
             .set("zone", self.zone.as_str())
             .set("last_update", self.last_update.as_str())
+            .set("rssi", self.rssi)
             .set("refreshed_age", self.refreshed_age)
             .set("charge", self.charge.charge.name())
             .set("empty_readings", i64::from(self.charge.empty_readings))
@@ -405,6 +408,7 @@ impl Carried {
             wifi_age: int(v, "wifi_age"),
             zone: text("zone"),
             last_update: text("last_update"),
+            rssi: int(v, "rssi"),
             refreshed_age: int(v, "refreshed_age"),
             full_age: int(v, "full_age"),
             partials: count(v, "partials"),
@@ -601,6 +605,7 @@ mod tests {
             other_due: 7000,
             high_power: true,
             wifi_age: Some(40),
+            rssi: Some(-62),
             zone: "Australia/Melbourne".into(),
             last_update: "ok".into(),
             refreshed_age: Some(4000),
