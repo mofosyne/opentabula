@@ -81,8 +81,7 @@ impl Charge {
     }
 }
 
-/// First guesses, not measured on this battery: about 29 % and 12 % on the rough scale the
-/// firmware shows.
+/// First guesses, not measured on this battery: about 8 % and 3 % on [`percent`]'s curve.
 pub const LOW_VOLTS: f32 = 3.55;
 pub const EMPTY_VOLTS: f32 = 3.40;
 /// A state is left only this far above where it was entered.
@@ -94,6 +93,36 @@ pub const EMPTY_READINGS: u8 = 2;
 pub const EMPTY_APART: i64 = 60;
 /// How often an empty device looks whether it has been charged.
 pub const EMPTY_CHECK: i64 = 3600;
+
+/// Resting volts and the charge left, for a lithium polymer cell: flat in the middle, steeper
+/// near full and near empty. Typical figures, not measured on this battery; they shift with the
+/// cell, the load and the temperature. Full is 4.15 V, where this board's charger stops (4.16 V
+/// seen plugged in), not the 4.20 V a cell can reach.
+const CURVE: [(f32, i32); 8] =
+    [(3.30, 0), (3.60, 10), (3.70, 30), (3.80, 50), (3.90, 65), (4.00, 80), (4.08, 90), (4.15, 100)];
+
+/// The charge left, in percent, from resting volts: between the points of [`CURVE`], a straight
+/// line. A reading while the device draws hard is low; one while charging, high.
+pub fn percent(volts: f32) -> i32 {
+    let (first, last) = (CURVE[0], CURVE[CURVE.len() - 1]);
+    if volts <= first.0 {
+        return first.1;
+    }
+    if volts >= last.0 {
+        return last.1;
+    }
+    let i = CURVE.iter().position(|&(v, _)| v > volts).unwrap_or(CURVE.len() - 1);
+    let ((v0, p0), (v1, p1)) = (CURVE[i - 1], CURVE[i]);
+    (p0 as f32 + (volts - v0) / (v1 - v0) * (p1 - p0) as f32).round() as i32
+}
+
+/// The resting volts for a charge in percent: [`percent`] turned round, for the emulator.
+pub fn volts(percent: i32) -> f32 {
+    let p = percent.clamp(0, 100);
+    let i = CURVE.iter().position(|&(_, q)| q >= p).unwrap_or(CURVE.len() - 1).max(1);
+    let ((v0, p0), (v1, p1)) = (CURVE[i - 1], CURVE[i]);
+    v0 + (p - p0) as f32 / (p1 - p0) as f32 * (v1 - v0)
+}
 
 /// The charge as judged over readings; carried across sleep.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -134,6 +163,26 @@ impl ChargeWatch {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn percent_follows_the_curve() {
+        assert_eq!(percent(3.0), 0);
+        assert_eq!(percent(3.30), 0);
+        assert_eq!(percent(3.80), 50);
+        assert_eq!(percent(3.75), 40);
+        assert_eq!(percent(4.05), 86);
+        assert_eq!(percent(4.15), 100);
+        assert_eq!(percent(4.30), 100);
+        let mut last = -1;
+        for mv in 3200..4300 {
+            let p = percent(mv as f32 / 1000.0);
+            assert!(p >= last, "{mv} mV");
+            last = p;
+        }
+        for p in [0, 5, 10, 33, 50, 87, 100] {
+            assert_eq!(percent(volts(p)), p, "{p} %");
+        }
+    }
+
     use super::*;
 
     const H: i64 = 3600;

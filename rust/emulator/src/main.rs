@@ -335,7 +335,7 @@ fn draw_live(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>,
             rssi: -55,
             place: options.place.clone(),
             last_update: "ok".into(),
-            battery: (options.battery >= 0).then_some((options.battery as u8, 4.0)),
+            battery: (options.battery >= 0).then_some((options.battery as u8, opentabula_core::power::volts(options.battery))),
             firmware: "db2dd52, up to date".into(),
             // As the device draws it: its page, with a sample access code.
             qr: opentabula_core::qr::encode(b"http://192.168.1.50/#ABCDEFGH", opentabula_core::qr::Ecc::Medium)
@@ -412,7 +412,7 @@ fn context(options: &Options, width: i32, height: i32) -> Context {
         local_time: options.time,
         utc_offset,
         zone: ZoneName::new(&zone),
-        battery_volts: if options.battery >= 0 { 3.3 + 0.009 * options.battery as f32 } else { 0.0 },
+        battery_volts: if options.battery >= 0 { opentabula_core::power::volts(options.battery) } else { 0.0 },
         battery_percent: options.battery,
         width,
         height,

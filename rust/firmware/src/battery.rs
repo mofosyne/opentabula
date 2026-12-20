@@ -44,7 +44,7 @@ impl Battery {
     }
 }
 
-/// Rough: linear from 3.30 V (empty) to 4.15 V (full), as the C++ firmware.
+/// The charge left, on a lithium cell's curve (`power::percent`); rough.
 pub fn percent(volts: f32) -> i32 {
-    (((volts - 3.30) / 0.85) * 100.0).round().clamp(0.0, 100.0) as i32
+    opentabula_core::power::percent(volts)
 }
