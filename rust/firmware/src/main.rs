@@ -2830,6 +2830,7 @@ impl Device {
             awake: self.epoch.elapsed().as_secs(),
             fresh_start: self.fresh_start,
             since_press: self.pressed_at.map(|at| at.elapsed().as_secs()),
+            battery_empty: self.charge.charge == Charge::Empty,
         }
     }
 

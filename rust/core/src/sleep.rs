@@ -81,6 +81,9 @@ pub struct Conditions {
     pub fresh_start: bool,
     /// Seconds since a button was last pressed, if one was since this start.
     pub since_press: Option<u64>,
+    /// The battery reads empty: sleep, whatever the setting or the pages open, so as not to
+    /// run the cell down further. Not with a computer on USB, which powers it.
+    pub battery_empty: bool,
 }
 
 impl Conditions {
@@ -106,6 +109,8 @@ pub fn may_sleep(c: &Conditions) -> Result<(), &'static str> {
         Err("a firmware update is under way")
     } else if c.approval_waiting {
         Err("a question waits on the screen")
+    } else if c.battery_empty && !c.usb_host {
+        Ok(())
     } else if c.access_point {
         Err("the access point is on")
     } else if c.settings_open {
@@ -514,6 +519,10 @@ mod tests {
         assert!(!with(Policy::Auto, false, true, false));
         assert!(with(Policy::Always, false, true, false));
         assert!(!with(Policy::Never, false, false, false));
+        let empty = Conditions { policy: Policy::Never, settings_open: true, battery_empty: true, ..battery() };
+        assert!(may_sleep(&empty).is_ok(), "an empty battery sleeps even when set to never");
+        assert!(may_sleep(&Conditions { usb_host: true, ..empty }).is_err(), "unless USB powers it");
+        assert!(may_sleep(&Conditions { on_trial: true, ..empty }).is_err(), "or new firmware is on trial");
         for policy in [Policy::Auto, Policy::Always, Policy::Never] {
             assert!(!with(policy, true, false, false), "a computer on USB keeps it awake");
             assert!(with(policy, true, true, true), "unless testing");
