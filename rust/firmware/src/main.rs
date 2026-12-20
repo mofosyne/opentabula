@@ -73,7 +73,7 @@ use opentabula_core::dailylog;
 use opentabula_core::sensorlog::{self, Reading, Why};
 use opentabula_core::servermode;
 use opentabula_core::settings::{
-    normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange,
+    normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange, StatusBar,
 };
 use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy};
 use opentabula_core::slots::Value;
@@ -160,6 +160,8 @@ pub struct Shared {
     pub calendar_set: bool,
     /// The calendar's events are kept in flash too.
     pub calendar_keep: bool,
+    /// When the status bar shows.
+    pub status_bar: StatusBar,
     /// The panel's last refresh: "full" or "partial", and how long BUSY was held.
     pub last_refresh: String,
     pub last_calendar: String,
@@ -367,6 +369,7 @@ impl Shared {
             .set("calendar", self.last_calendar.as_str())
             .set("calendar_set", self.calendar_set)
             .set("calendar_keep", self.calendar_keep)
+            .set("status_bar", self.status_bar.name())
             .set("last_refresh", self.last_refresh.as_str())
             .set("sources", self.source_status.clone())
             .set("package", self.package_note.as_str())
@@ -779,6 +782,8 @@ struct Device {
     drawn_with: Option<(i64, Option<i64>)>,
     /// When time alone next changes the screen.
     redraw_at: Option<Instant>,
+    /// Until when the status bar shows after a press; gone after a sleep.
+    bar_until: Option<Instant>,
     /// This start was a wake on the timer.
     timer_woke: bool,
     charge: ChargeWatch,
@@ -1149,6 +1154,14 @@ impl Device {
                 s.scene.clone(),
             )
         };
+        // The status bar, over the scene's bottom row; not over the full-screen layout.
+        let bar = self.bar_shown() && !placed.is_empty();
+        let placed = if bar {
+            let bar = scene::status_bar(&self.shared().sources, &builtin::manifest);
+            placed.into_iter().chain([bar]).collect()
+        } else {
+            placed
+        };
         self.drawn_with = Some((context.local_time, millivolts));
         let (summary, uses) = render_main(&mut self.frame, &slots, &data, context, &placed);
         self.note_uses(uses);
@@ -1357,6 +1370,11 @@ impl Device {
             if self.uses.clock {
                 due.push(clock::next_tick(local, self.clock_every()));
             }
+        }
+        // Hidden again when its time is up, where the device stays awake; on battery terms at
+        // the next redraw, so as not to spend a refresh on it.
+        if let Some(until) = self.bar_until.filter(|_| !self.conditions().on_battery_terms()) {
+            due.push(until.saturating_duration_since(Instant::now()).as_secs() as i64 + 1);
         }
         if let Some((at, age)) = self.refreshed {
             due.push(redraw::REFRESH_AT_LEAST - (at.elapsed() + age).as_secs() as i64);
@@ -3231,6 +3249,31 @@ impl Device {
         }
     }
 
+    fn set_status_bar(&mut self, mode: StatusBar) {
+        self.config.status_bar = mode.name().into();
+        self.save();
+        self.shared().status_bar = mode;
+        println!("status bar: {}", mode.name());
+        self.bar_until = None;
+        self.show_main_if_due(true);
+    }
+
+    /// Whether the status bar is drawn now.
+    fn bar_shown(&self) -> bool {
+        match self.shared().status_bar {
+            StatusBar::Always => true,
+            StatusBar::Off => false,
+            StatusBar::Press => self.bar_until.is_some_and(|until| Instant::now() < until),
+        }
+    }
+
+    /// A press on the main screen: the status bar shows for a while, if it shows on a press.
+    fn bar_for_press(&mut self) {
+        if self.shared().status_bar == StatusBar::Press {
+            self.bar_until = Some(Instant::now() + Duration::from_secs(opentabula_core::settings::STATUS_BAR_SECONDS));
+        }
+    }
+
     /// Keeps the calendar's events in flash from now on, or stops and erases them.
     fn set_calendar_keep(&mut self, on: bool) {
         self.config.calendar_keep = on;
@@ -3551,6 +3594,7 @@ impl Device {
             Change::Location { position, place } => self.set_location(position, &place),
             Change::Calendar(url) => self.set_calendar(url),
             Change::CalendarKeep(on) => self.set_calendar_keep(on),
+            Change::StatusBar(mode) => self.set_status_bar(mode),
             Change::Secret { source, key, address } => self.set_secret(&source, &key, address),
             Change::Relink { source, key } => self.ask_relink(&source, &key),
             Change::Password(password) => self.set_admin_password(password),
@@ -3814,6 +3858,11 @@ impl Device {
                     Err(e) => println!("panel temp: {e}"),
                 }
             }
+            "statusbar" => match StatusBar::parse(rest).filter(|_| !rest.is_empty()) {
+                Some(mode) => self.set_status_bar(mode),
+                None if rest.is_empty() => println!("status bar: {}", self.shared().status_bar.name()),
+                None => println!("usage: statusbar press|always|off"),
+            },
             "sleep" => self.sleep_command(rest, separator),
             "quiet" => self.quiet_command(rest),
             "schedule" => match rest.trim() {
@@ -4066,6 +4115,7 @@ fn main() {
         ap_used_at: Instant::now(),
         calendar_set: !config.calendar.is_empty(),
         calendar_keep: config.calendar_keep,
+        status_bar: StatusBar::parse(&config.status_bar).unwrap_or_default(),
         last_refresh: String::new(),
         last_calendar: if config.calendar.is_empty() { "not set" } else { "not yet" }.into(),
         wifi_change: None,
@@ -4154,6 +4204,7 @@ fn main() {
         partials: 0,
         drawn_with: None,
         redraw_at: None,
+        bar_until: None,
         timer_woke: cause == sleep::Cause::Timer,
         charge: Default::default(),
         charge_changed: false,
@@ -4332,12 +4383,20 @@ fn main() {
                 }
             }
             // Top: the saved scene before; bottom: the one after. With only one, refresh.
+            // Either also shows the status bar for a while.
             (top @ Some(PressEvent::Short), _, _) | (top, _, Some(PressEvent::Short)) if !device.show_settings => {
                 let step = if top == Some(PressEvent::Short) { -1 } else { 1 };
-                if !device.switch_scene(step) && last_refresh.elapsed() >= REFRESH_AT_MOST {
-                    info!("button: refresh");
-                    last_refresh = Instant::now();
-                    device.fetch_soon();
+                let was_shown = device.bar_shown();
+                device.bar_for_press();
+                if !device.switch_scene(step) {
+                    if last_refresh.elapsed() >= REFRESH_AT_MOST {
+                        info!("button: refresh");
+                        last_refresh = Instant::now();
+                        device.fetch_soon();
+                    }
+                    if device.bar_shown() && !was_shown {
+                        device.show_main_if_due(true);
+                    }
                 }
             }
             _ => {}

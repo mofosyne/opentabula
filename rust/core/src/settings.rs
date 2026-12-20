@@ -168,7 +168,43 @@ pub struct Form {
     pub schedule: String,
     /// Keep the calendar in flash: "1" or "0".
     pub keep: String,
+    /// When the status bar shows: "off", "press" or "always".
+    pub mode: String,
 }
+
+/// When the firmware's status bar shows, as saved: on a button press for a while (the
+/// default), always, or never. A low or empty battery says so on the status line whatever
+/// this is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StatusBar {
+    #[default]
+    Press,
+    Always,
+    Off,
+}
+
+impl StatusBar {
+    pub fn parse(text: &str) -> Option<StatusBar> {
+        match text {
+            "" | "press" => Some(StatusBar::Press),
+            "always" => Some(StatusBar::Always),
+            "off" => Some(StatusBar::Off),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            StatusBar::Press => "press",
+            StatusBar::Always => "always",
+            StatusBar::Off => "off",
+        }
+    }
+}
+
+/// Seconds the status bar stays after a press, where the device stays awake; on battery it
+/// goes at the next redraw instead, so as not to spend a refresh on hiding it.
+pub const STATUS_BAR_SECONDS: u64 = 60;
 
 #[derive(Debug, PartialEq)]
 pub enum Change {
@@ -204,6 +240,8 @@ pub enum Change {
     Password(Option<String>),
     /// The device's chosen name, or `None` to go back to its own name only.
     Name(Option<String>),
+    /// When the status bar shows.
+    StatusBar(StatusBar),
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
     /// layout. Checked by the caller, which knows the widgets.
     Scene(String),
@@ -533,6 +571,17 @@ pub fn accept_change(
                     "Saved. The device first checks that nothing else on the network uses the name; see the status.",
                 ),
             ))
+        }
+        Endpoint::StatusBar => {
+            let mode = StatusBar::parse(&form.mode)
+                .filter(|_| !form.mode.is_empty())
+                .ok_or(reply(400, "mode is off, press or always."))?;
+            let message = match mode {
+                StatusBar::Press => "Saved. The status bar shows for a while after a button press.",
+                StatusBar::Always => "Saved. The status bar always shows, across the bottom row.",
+                StatusBar::Off => "Saved. The status bar shows only for a low or empty battery.",
+            };
+            Ok((Change::StatusBar(mode), reply(202, message)))
         }
         Endpoint::Package => {
             let id_ok = |id: &str| {

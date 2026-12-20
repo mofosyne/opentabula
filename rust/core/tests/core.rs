@@ -710,3 +710,13 @@ fn pages_share_one_header() {
         assert!(html.contains(&format!("href=\"{current}\" aria-current=\"page\"")), "{current}");
     }
 }
+
+#[test]
+fn status_bar_modes_read_back() {
+    use opentabula_core::settings::StatusBar;
+    assert_eq!(StatusBar::parse(""), Some(StatusBar::Press), "the default");
+    for mode in [StatusBar::Press, StatusBar::Always, StatusBar::Off] {
+        assert_eq!(StatusBar::parse(mode.name()), Some(mode));
+    }
+    assert_eq!(StatusBar::parse("sometimes"), None);
+}

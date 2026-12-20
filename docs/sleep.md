@@ -90,6 +90,21 @@ One line of text across the bottom of the screen, drawn by the firmware over any
 when there is something to say: a low or empty battery, or a clock slowed to save it. Nothing is drawn
 otherwise, so a scene keeps its whole screen.
 
+## The status bar
+
+The status widget (`layouts/widgets/status.lua`), drawn by the firmware across the bottom row
+over the scene: OpenTabula, when the scene's first weather source last updated, the battery,
+and the credit that source's data asks for. Set with `statusbar press|always|off` on the
+console, the settings page, or `/settings/status-bar`:
+
+- `press` (the default): a short press of the top or bottom button on the main screen shows it.
+  On USB power it goes after 60 s; on battery at the next redraw, so hiding it costs no refresh
+  of its own.
+- `always`: lay the scene out with its bottom row free, or the bar covers what is there.
+- `off`: only the status line, for a low or empty battery or a slowed clock.
+
+The status line is drawn over the bar when it has something to say.
+
 ## Low and empty battery
 
 | Charge | Entered | What happens |

@@ -106,6 +106,7 @@ fn parse_form(body: &str) -> Form {
             "relink" => form.relink = value,
             "schedule" => form.schedule = value,
             "keep" => form.keep = value,
+            "mode" => form.mode = value,
             "remove" => form.remove = value,
             "name" => form.name = value,
             "action" => form.action = value,
@@ -790,6 +791,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::Secret
         | Endpoint::Password
         | Endpoint::Name
+        | Endpoint::StatusBar
         | Endpoint::Schedule
         | Endpoint::Update
         | Endpoint::Package

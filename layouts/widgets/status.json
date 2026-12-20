@@ -5,6 +5,7 @@
   ],
   "min_cells": [10, 1],
   "settings": [
+    { "key": "name", "label": "Show OpenTabula", "type": "bool", "default": true },
     { "key": "indoor", "label": "Show the indoor temperature", "type": "bool", "default": true }
   ]
 }

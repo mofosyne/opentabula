@@ -178,6 +178,19 @@
       <p class="result" role="status"></p>
     </fieldset>
   </form>
+  <form data-path="/settings/status-bar" id="status-bar-form" hidden>
+    <fieldset><legend>Status bar</legend>
+      <p>A line across the bottom of the screen, over the scene: OpenTabula, when the data was updated, the
+        battery, and the credit the data asks for. A low or empty battery is said there whatever this is.</p>
+      <label>Show it <select name="mode" id="status-bar">
+        <option value="press">for a minute after a button press</option>
+        <option value="always">always</option>
+        <option value="off">only for a low battery</option>
+      </select></label>
+      <button>Save</button>
+      <p class="result" role="status"></p>
+    </fieldset>
+  </form>
   <form data-path="/settings/wifi">
     <fieldset><legend>Wi-Fi</legend>
       <p>This page is not encrypted: others on your current network could read what you send.</p>
@@ -461,6 +474,7 @@
       "Location": s => s.place,
       "Calendar": s => s.calendar_set ? "set" : "none",
       "Device name": s => s.name ? s.name + ".local" : s.hostname + ".local",
+      "Status bar": s => ({ press: "after a press", always: "always", off: "off" })[s.status_bar],
       "Wi-Fi": s => s.access_point ? "own access point" : s.ssid,
       "Firmware": s => s.firmware_version,
     };
@@ -704,6 +718,9 @@
       document.getElementById("calendar-form").hidden = !("calendar_set" in status);
       document.getElementById("calendar-keep-row").hidden = !("calendar_keep" in status);
       if ("calendar_keep" in status) document.getElementById("calendar-keep").checked = status.calendar_keep;
+      const bar = document.getElementById("status-bar-form");
+      if (bar.hidden && "status_bar" in status) document.getElementById("status-bar").value = status.status_bar;
+      bar.hidden = !("status_bar" in status);
       showSchedule(status.schedule ?? "");
       syncGroups(status);
       document.querySelector("[name=place]").placeholder = status.place;

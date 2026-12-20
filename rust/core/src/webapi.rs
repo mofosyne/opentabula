@@ -30,6 +30,7 @@ pub enum Endpoint {
     Secrets,
     Password,
     Name,
+    StatusBar,
     Export,
     Import,
     Firmware,
@@ -54,7 +55,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 41] = [
+pub const ROUTES: [Route; 42] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -250,6 +251,13 @@ pub const ROUTES: [Route; 41] = [
         path: "/settings/name",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `name`: the device's chosen name, so it also answers to `<name>.local` (1 to 63 letters, digits and hyphens; not `opentabula`). Empty removes it. Its own `opentabula-XXXX.local` always answers too. `status.json` says whether the name is in use: `name_state`.",
+    },
+    Route {
+        endpoint: Endpoint::StatusBar,
+        post: true,
+        path: "/settings/status-bar",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Field `mode`: when the status bar shows across the bottom row of the screen, over the scene: `press` (for a while after a button press on the main screen; the default), `always`, or `off`. A low or empty battery says so there whatever the mode. Read back as `status_bar` in `status.json`.",
     },
     Route {
         endpoint: Endpoint::Preview,

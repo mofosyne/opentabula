@@ -47,6 +47,9 @@ pub struct Config {
     pub calendar_every: String,
     /// Keep the calendar's events in flash (off by default: flash can be read by anyone with the board).
     pub calendar_keep: bool,
+    /// When the status bar shows, as `opentabula_core::settings::StatusBar` names it; empty
+    /// for the default (after a press).
+    pub status_bar: String,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -117,6 +120,7 @@ pub fn load() -> Config {
         room: get(c"rm").as_deref() == Some("1"),
         calendar_every: get(c"ce").unwrap_or_default(),
         calendar_keep: get(c"ck").as_deref() == Some("1"),
+        status_bar: get(c"sb").unwrap_or_default(),
     }
 }
 
@@ -154,5 +158,6 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"rm", if config.room { "1" } else { "" })?;
     text(c"ce", &config.calendar_every)?;
     text(c"ck", if config.calendar_keep { "1" } else { "" })?;
+    text(c"sb", &config.status_bar)?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

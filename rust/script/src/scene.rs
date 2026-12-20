@@ -262,6 +262,29 @@ fn manifest_of(manifests: Manifests, script: &str, name: &str) -> Result<Manifes
     }
 }
 
+/// The status widget, as the host's status bar places it: across the bottom row, drawn last,
+/// over whatever the scene drew there. Its weather input is the scene's first source that
+/// provides weather/1, if there is one; without, it shows no update time and no credit. The
+/// indoor temperature is left out.
+pub const STATUS_BAR_SCRIPT: &str = "../widgets/status.lua";
+
+pub fn status_bar(sources: &[SourceSpec], manifests: Manifests) -> Placed {
+    let weather = sources
+        .iter()
+        .find(|s| manifest_of(manifests, &s.script, &s.id).is_ok_and(|m| m.provides.as_deref() == Some("weather/1")));
+    // The device's state, not readings: the scene shows those.
+    let mut settings = Value::map();
+    settings.set("indoor", false);
+    Placed {
+        script: STATUS_BAR_SCRIPT.into(),
+        at: (0, ROWS - 1),
+        size: (COLUMNS, 1),
+        settings,
+        inputs: weather.map(|s| vec![("weather".to_string(), s.id.clone())]).unwrap_or_default(),
+        border: String::new(),
+    }
+}
+
 /// Checks the widgets against their manifests: at least the smallest size, and
 /// only settings the widget has, with values that fit. Returns them as the
 /// scene file keeps them (settings equal to their default are dropped). A widget
@@ -884,6 +907,21 @@ mod tests {
 
     fn placed(text: &str) -> Vec<Placed> {
         parse(&from_json(text).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_status_bar_takes_the_bottom_row_and_the_first_weather_source() {
+        let kinds = |script: &str| match script {
+            "../sources/feed.lua" => Some(r#"{ "provides": "feed-items/1" }"#.to_string()),
+            "../sources/open-meteo.lua" => Some(r#"{ "provides": "weather/1" }"#.to_string()),
+            _ => None,
+        };
+        let source = |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+        let sources = [source("news", "../sources/feed.lua"), source("forecast", "../sources/open-meteo.lua")];
+        let bar = status_bar(&sources, &kinds);
+        assert_eq!((bar.at, bar.size), ((0, ROWS - 1), (COLUMNS, 1)));
+        assert_eq!(bar.inputs, vec![("weather".to_string(), "forecast".to_string())]);
+        assert!(status_bar(&sources[..1], &kinds).inputs.is_empty(), "no weather: nothing linked");
     }
 
     #[test]

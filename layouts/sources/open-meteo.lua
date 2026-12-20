@@ -2,7 +2,8 @@
 -- "weather" slot has. Kind weather/1. Fills: place, now (temp, code), days (date, code,
 -- max, min, rain, uv, morning/midday/afternoon, temps: 24 hourly values, temps[1] at
 -- 00:00), updated ("HH:MM") and updated_day ("Sun 6 Dec"); error is set when the last
--- fetch failed (the earlier forecast stays). Data: Open-Meteo, CC BY 4.0.
+-- fetch failed (the earlier forecast stays); credit, the attribution to show with it.
+-- Data: Open-Meteo, CC BY 4.0.
 -- Settings: latitude, longitude (decimal degrees; sent to two decimals, about 1 km),
 -- place (the name shown), days (open-meteo.json). Left blank, the first three are the
 -- device's own location. Also keeps utc_offset (seconds) and zone (such as
@@ -111,5 +112,6 @@ function fetch(ctx)
   end
   data.set("updated", updated)
   data.set("updated_day", updated_day and (updated_day:gsub("%s+", " ")))
+  data.set("credit", "Weather: Open-Meteo.com")
   data.set("error", nil)
 end
