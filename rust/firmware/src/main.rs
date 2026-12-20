@@ -239,6 +239,8 @@ pub struct Shared {
     pub panel_temp: Option<i16>,
     pub room: Option<Climate>,
     pub read_at: i64,
+    /// When a source last fetched, UTC seconds; 0 if not yet or without a clock.
+    pub fetched_at: i64,
     /// Seconds since Wi-Fi was last on at that time, 0 if it was.
     pub wifi_off: Option<u16>,
     /// Readings not yet written to flash.
@@ -292,6 +294,10 @@ impl Shared {
             Some(offset) if self.read_at > 0 => updated_strings(self.read_at + offset).0,
             _ => String::new(),
         };
+        let fetched_at = match self.utc_offset {
+            Some(offset) if self.fetched_at > 0 => updated_strings(self.fetched_at + offset).0,
+            _ => String::new(),
+        };
         let best = sensorlog::best_temperature(self.room, self.panel_temp);
         let mut sensors = Value::map();
         sensors
@@ -308,6 +314,7 @@ impl Shared {
             // The last connection's signal, and how the last fetch went ("ok", or "failed: ...").
             .set("wifi_rssi", (self.rssi != 0).then_some(i64::from(self.rssi)))
             .set("last_fetch", self.last_update.as_str())
+            .set("fetched_at", fetched_at.as_str())
             .set("read_at", read_at.as_str())
             .set("history", self.history.clone())
             .set("days", self.days.clone());
@@ -2699,6 +2706,7 @@ impl Device {
         })();
         if let Err(e) = online {
             info!("sources: no network ({e})");
+            self.shared().last_update = format!("failed: no network ({e})");
             self.next_sources = retry;
             if self.conditions().on_battery_terms() {
                 // Counted as failed runs, so that they back off rather than wake every 2 minutes.
@@ -2784,8 +2792,12 @@ impl Device {
             .filter(|r| !matches!(r.outcome, schedule::Outcome::Fetched { .. }))
             .map(|r| r.id.clone())
             .collect();
-        self.shared().last_update =
-            if failed.is_empty() { "ok".to_string() } else { format!("failed: {}", failed.join(", ")) };
+        let mut s = self.shared();
+        s.last_update = if failed.is_empty() { "ok".to_string() } else { format!("failed: {}", failed.join(", ")) };
+        if reports.iter().any(|r| matches!(r.outcome, schedule::Outcome::Fetched { .. })) {
+            s.fetched_at = wall_clock();
+        }
+        drop(s);
         if std::mem::take(&mut self.fetching) && self.show_settings {
             self.show(); // the settings page said "fetching now"
         }
@@ -2882,6 +2894,7 @@ impl Device {
             s.zone = carried.zone.clone();
             s.last_update = carried.last_update.clone();
             s.rssi = carried.rssi.unwrap_or(0) as i32;
+            s.fetched_at = carried.fetched_at;
             s.last_calendar = carried.last_calendar.clone();
             if let (Some(calendar), false) = (&carried.calendar, self.config.calendar.is_empty()) {
                 s.slots.set("cal", calendar.clone());
@@ -2927,6 +2940,7 @@ impl Device {
             zone: self.zone.clone(),
             last_update: s.last_update.clone(),
             rssi: (s.rssi != 0).then_some(i64::from(s.rssi)),
+            fetched_at: s.fetched_at,
             calendar,
             calendar_age: self.calendar_got.map(|(at, age)| secs(at.elapsed() + age)),
             last_calendar: s.last_calendar.clone(),
@@ -4180,6 +4194,7 @@ fn main() {
         panel_temp: None,
         room: None,
         read_at: 0,
+        fetched_at: 0,
         wifi_off: None,
         readings: Vec::new(),
         history: Value::Nil,

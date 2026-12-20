@@ -1,5 +1,5 @@
--- Status widget: OpenTabula (setting name), when the weather was updated, the battery, the
--- Wi-Fi signal at the last connection (or that the last fetch failed), the
+-- Status widget: OpenTabula (setting name), when a source last fetched (or that the last
+-- fetch failed), the battery, the Wi-Fi signal at the last connection, the
 -- temperature indoors (setting indoor, on by default: the room sensor's, else the panel
 -- controller's) and the credit the linked data asks for, if any. The firmware's status bar
 -- draws it across the bottom row.
@@ -20,17 +20,22 @@ function render(ctx)
   line(0, 0, WIDTH - 1, 0)
   local parts = {}
   if ctx.settings.name then parts[#parts + 1] = "OpenTabula" end
-  if w and w.updated then parts[#parts + 1] = "Updated " .. hours.ampm(w.updated) end
+  local board = slot("sensors")
+  -- When a source last fetched: the device's, else the forecast's own.
+  local fetched = board and board.fetched_at ~= "" and board.fetched_at or (w and w.updated)
+  local failed = board and type(board.last_fetch) == "string" and board.last_fetch:sub(1, 6) == "failed"
+  if failed then
+    parts[#parts + 1] = "Fetch failed" .. (fetched and (", last " .. hours.ampm(fetched)) or "")
+  elseif fetched then
+    parts[#parts + 1] = "Fetched " .. hours.ampm(fetched)
+  end
   local percent = ctx.battery()
   if percent then parts[#parts + 1] = "Battery " .. percent .. "%" end
-  local board = slot("sensors")
   local inside = ctx.settings.indoor and board
   if inside and inside.temp then parts[#parts + 1] = string.format("Inside %.0f°", inside.temp) end
-  -- Last, as the first to go when the strip is short of room; a failed fetch stays.
+  -- Last, as the first to go when the strip is short of room.
   local wifi
-  if board and type(board.last_fetch) == "string" and board.last_fetch:sub(1, 6) == "failed" then
-    parts[#parts + 1] = "Fetch failed"
-  elseif board and board.wifi_rssi then
+  if board and board.wifi_rssi then
     wifi = "Wi-Fi " .. board.wifi_rssi .. " dBm"
     parts[#parts + 1] = wifi
   end

@@ -9,6 +9,7 @@
  "wifi_off_s": 3600,
  "wifi_rssi": -62,
  "last_fetch": "ok",
+ "fetched_at": "09:00",
  "history": {
   "volts": [
    4.12,
