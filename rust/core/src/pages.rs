@@ -130,29 +130,12 @@ pub fn mark_low_battery(canvas: &mut Canvas) {
 pub const STATUS_LINE: i32 = 26;
 
 /// The firmware's status line: one line of text across the bottom of any scene, drawn over it,
-/// only when there is something to say (a low battery, a clock slowed to save it).
+/// only when there is something to say (a low or empty battery, a clock slowed to save it).
 pub fn draw_status_line(canvas: &mut Canvas, text: &str) {
     let top = HEIGHT - STATUS_LINE;
     canvas.fill_rect(0, top, WIDTH, STATUS_LINE, White);
     canvas.fill_rect(0, top, WIDTH, 1, Black);
     canvas.text(font::sans18(), WIDTH / 2, top + 3, text, Black, Align::Center, WIDTH - 2 * MARGIN);
-}
-
-/// The screen of a device that has stopped for want of charge.
-pub fn draw_battery_empty(canvas: &mut Canvas, volts: Option<f32>) {
-    canvas.clear(White);
-    // A battery, empty but for a sliver.
-    canvas.fill_rect(300, 90, 180, 90, Black);
-    canvas.fill_rect(308, 98, 164, 74, White);
-    canvas.fill_rect(480, 115, 20, 40, Black);
-    canvas.fill_rect(314, 104, 14, 62, Black);
-    let mut line = |font: &Font, y: i32, text: &str| centred_at(canvas, font, WIDTH / 2, y, text, WIDTH - 2 * MARGIN);
-    line(font::bold32(), 220, "Please charge");
-    line(font::sans18(), 290, "The battery is nearly empty, so updates have stopped.");
-    line(font::sans18(), 320, "Connect USB power. Updates start again within an hour, or press reset.");
-    if let Some(v) = volts {
-        line(font::sans18(), 380, &format!("{v:.2} V"));
-    }
 }
 
 pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo) {

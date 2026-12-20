@@ -60,7 +60,7 @@ use opentabula_core::font::find_font;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::json::{from_json, to_json};
 use opentabula_core::pages::{
-    draw_access_point, draw_battery_empty, draw_settings, draw_status_line, mark_low_battery, AccessPointInfo,
+    draw_access_point, draw_settings, draw_status_line, mark_low_battery, AccessPointInfo,
     SettingsInfo,
 };
 use opentabula_core::power::{self, Charge, ChargeWatch, Quiet};
@@ -1168,11 +1168,18 @@ impl Device {
     fn mark_main(&self, frame: &mut [u8]) {
         let mut canvas = Canvas::new(frame);
         let mut notes = Vec::new();
-        if self.charge.charge == Charge::Low {
-            mark_low_battery(&mut canvas);
-            notes.push("Battery low: please charge".to_string());
+        match self.charge.charge {
+            Charge::Low => {
+                mark_low_battery(&mut canvas);
+                notes.push("Battery low: please charge".to_string());
+            }
+            Charge::Empty => {
+                mark_low_battery(&mut canvas);
+                notes.push("Battery empty: please charge. Updates have stopped".to_string());
+            }
+            Charge::Fine => {}
         }
-        if self.uses.clock {
+        if self.uses.clock && self.charge.charge != Charge::Empty {
             notes.extend(clock::slowed_note(self.clock_every()));
         }
         if !notes.is_empty() {
@@ -1276,9 +1283,8 @@ impl Device {
             self.draw_access_point_page();
         } else if self.show_settings {
             self.draw_settings_page();
-        } else if self.charge.charge == Charge::Empty {
-            self.draw_empty_page();
         } else {
+            // An empty battery keeps the scene, with a note on the status line.
             self.draw_main();
         }
         self.drawn_once = true;
@@ -1336,15 +1342,6 @@ impl Device {
         s.screen_version = s.screen_version.wrapping_add(1);
         drop(s);
         self.plan_redraw();
-    }
-
-    fn draw_empty_page(&mut self) {
-        let volts = self.shared().battery;
-        draw_battery_empty(&mut Canvas::new(&mut self.frame), volts);
-        let mut s = self.shared();
-        s.page = "battery";
-        drop(s);
-        self.frame_secrets = Secrets::None;
     }
 
     /// The local time, once the clock and the place are known.

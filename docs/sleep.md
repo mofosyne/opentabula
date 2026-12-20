@@ -87,7 +87,7 @@ the time") is a clock. The device wakes for it with Wi-Fi off and redraws it:
 ## The status line
 
 One line of text across the bottom of the screen, drawn by the firmware over any scene, only
-when there is something to say: a low battery, or a clock slowed to save it. Nothing is drawn
+when there is something to say: a low or empty battery, or a clock slowed to save it. Nothing is drawn
 otherwise, so a scene keeps its whole screen.
 
 ## Low and empty battery
@@ -95,7 +95,7 @@ otherwise, so a scene keeps its whole screen.
 | Charge | Entered | What happens |
 |---|---|---|
 | low | 3.55 V or less | a small battery mark in the top right corner, and "Battery low: please charge" on the status line |
-| empty | 3.40 V or less, twice, at least 60 s apart | a "Please charge" screen; no scheduled Wi-Fi or refresh by button; it looks again every hour |
+| empty | 3.40 V or less, twice, at least 60 s apart | the scene stays, with the battery mark and "Battery empty: please charge. Updates have stopped" on the status line; no scheduled Wi-Fi or refresh by button; it sleeps even when sleep is set to never, and looks again every hour |
 
 - Each state is left only 0.08 V above where it was entered. A computer on USB, or 4.10 V or more,
   ends both.
