@@ -13,6 +13,9 @@ battery, and to check the low and empty voltages.
 **How:** the device was kept awake the whole time, so the load was roughly constant and the share of
 run time gone is about the share of charge used.
 
+- Firmware: reported as `78c13d3-dirty`, built from 78c13d3 with changes not yet committed:
+  almost certainly those committed next as 8e3115e (the "Fetched" status bar), not checked
+  byte for byte. Both use the old typical curve; the voltages in the log do not depend on it.
 - Battery: the kit's LiPo cell, rated 2000 mAh (the capacity itself was not measured).
 - Settings: `sleep never` (awake, clock scene redrawn every minute, Wi-Fi on), `sensors every 5`
   (a reading about every 4.5 minutes), status bar always on.
