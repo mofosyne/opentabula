@@ -1,6 +1,6 @@
 # Grey levels: plan
 
-**Status, 2026-12-22:** steps 1 to 3 done: the canvas, Lua (`LIGHT`, `DARK`), the emulator and the device draw grey; the inside graph is filled light grey. Steps 4 and 5 to do. The panel shows 4 levels with our own waveforms (`panel grey`
+**Status, 2026-12-22:** steps 1 to 4 done: the canvas, Lua (`LIGHT`, `DARK`), the emulator and the device draw grey; charts, weather icons and the week use it. Step 5 (longer checks on the board) to do. The panel shows 4 levels with our own waveforms (`panel grey`
 on the USB console; [CONTEXT.md](CONTEXT.md#grey-levels-trial-2026-12-22)).
 
 ## The idea: keep the 1-bit frame, add a second plane
@@ -29,7 +29,8 @@ A picture with no grey has a tone plane equal to the frame, and is shown as now.
 3. **Firmware:**
    - A second 48 KB plane (PSRAM).
    - Refresh: no grey in the picture, as now. Grey, a full refresh with our waveform. A partial
-     refresh only if the changed window has no grey before or after.
+     refresh only if the window holding every change (in either plane) has no grey before or
+     after, so a clock beside a grey graph still changes with a partial refresh.
    - A DC-balanced waveform: as much push toward black as toward white in each table. The trial's
      is not. Plan: an extra black phase before the clear, of 20 frames less the grey push.
    - `/screen.png` in 2 bits.

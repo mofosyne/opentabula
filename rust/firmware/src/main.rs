@@ -1386,15 +1386,23 @@ impl Device {
             return;
         }
         let since_full = self.full_at.map(|(at, age)| (at.elapsed() + age).as_secs() as i64);
-        // Grey, before or after, takes a grey refresh of the whole screen (docs/grey.md).
+        // The partial refresh is black and white (docs/grey.md): only if the window that holds
+        // every change, in either plane, had and has no grey in it. Grey elsewhere stays as it
+        // is. Otherwise grey takes a grey refresh.
         let grey = has_grey(&self.frame);
-        let partial = (!daily && !grey && clock::may_partial(since_full, self.partials))
+        let partial = (!daily && clock::may_partial(since_full, self.partials))
             .then(|| self.previous_picture(drawn_before))
             .flatten()
-            .filter(|old| !has_grey(old))
+            .filter(|old| old.len() == PLANES)
             .and_then(|old| {
-                let window = clock::changed_window(&old[..FRAME_BYTES], &self.frame[..FRAME_BYTES])?;
-                clock::worth_partial(window).then_some((old, window))
+                let (frame, tone) = self.frame.split_at(FRAME_BYTES);
+                let changed = [
+                    clock::changed_window(&old[..FRAME_BYTES], frame),
+                    clock::changed_window(&old[FRAME_BYTES..], tone),
+                ];
+                let window = changed.into_iter().flatten().reduce(clock::Window::union)?;
+                let clean = !clock::grey_in(&old, window) && !clock::grey_in(&self.frame, window);
+                (clean && clock::worth_partial(window)).then_some((old, window))
             });
         self.picture = None;
         let started = Instant::now();

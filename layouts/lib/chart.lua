@@ -53,14 +53,10 @@ local function empty(x, y, w, h, opts)
   end
 end
 
--- A dotted line, for grid lines and markers that should not compete with data.
+-- A light grey line, for grid lines and markers that should not compete with data. (It was
+-- dotted before grey; `gap` is kept for widgets that pass it.)
 function chart.dotted(x1, y1, x2, y2, gap)
-  gap = gap or 4
-  local steps = math.max(math.abs(x2 - x1), math.abs(y2 - y1)) // gap
-  for s = 0, steps do
-    local t = steps > 0 and s / steps or 0
-    rect(math.floor(x1 + (x2 - x1) * t + 0.5), math.floor(y1 + (y2 - y1) * t + 0.5), 1, 1, { fill = true })
-  end
+  line(x1, y1, x2, y2, { color = LIGHT })
 end
 
 -- Pixel positions of point i of n, and of value v, inside the plot area.

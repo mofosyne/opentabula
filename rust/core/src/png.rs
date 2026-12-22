@@ -26,23 +26,34 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 /// hold one screen, or two: the frame and its tone plane (docs/grey.md). With grey
 /// in them, the PNG has 2 bits a pixel: 0 black, 1 dark, 2 light, 3 white.
 pub fn encode_png(frame: &[u8]) -> Vec<u8> {
-    if frame.len() == 2 * FRAME_BYTES {
-        let (base, tone) = frame.split_at(FRAME_BYTES);
-        if crate::canvas::has_grey(base, tone) {
-            return encode_grey(base, tone);
-        }
-        return encode_region(base, 0, 0, WIDTH as u32, HEIGHT as u32);
-    }
-    encode_region(frame, 0, 0, WIDTH as u32, HEIGHT as u32)
+    encode_planes(frame, 0, 0, WIDTH as u32, HEIGHT as u32)
 }
 
-/// The whole screen with 2 bits a pixel: the frame's bit high, the tone plane's low.
-fn encode_grey(frame: &[u8], tone: &[u8]) -> Vec<u8> {
+/// As [`encode_region`], for one screen or two (the frame and its tone plane): 2 bits a
+/// pixel if the box has grey in it, else 1.
+pub fn encode_planes(planes: &[u8], x: u32, y: u32, width: u32, height: u32) -> Vec<u8> {
+    if planes.len() == 2 * FRAME_BYTES {
+        let (base, tone) = planes.split_at(FRAME_BYTES);
+        let window = crate::clock::Window { x: x as i32, y: y as i32, w: width as i32, h: height as i32 };
+        if crate::clock::grey_in(planes, window) {
+            return encode_grey(base, tone, x, y, width, height);
+        }
+        return encode_region(base, x, y, width, height);
+    }
+    encode_region(planes, x, y, width, height)
+}
+
+/// A box with 2 bits a pixel: the frame's bit high, the tone plane's low.
+fn encode_grey(frame: &[u8], tone: &[u8], x: u32, y: u32, width: u32, height: u32) -> Vec<u8> {
+    assert!(x.is_multiple_of(8) && width.is_multiple_of(8) && width > 0 && height > 0, "a region is whole bytes wide");
+    assert!(x + width <= WIDTH as u32 && y + height <= HEIGHT as u32, "a region is inside the screen");
     let row = (WIDTH / 8) as usize;
-    let mut raw = Vec::with_capacity((2 * row + 1) * HEIGHT as usize);
-    for (line, tones) in frame.chunks_exact(row).zip(tone.chunks_exact(row)) {
+    let (first, bytes) = ((x / 8) as usize, (width / 8) as usize);
+    let mut raw = Vec::with_capacity((2 * bytes + 1) * height as usize);
+    let rows = frame.chunks_exact(row).zip(tone.chunks_exact(row)).skip(y as usize).take(height as usize);
+    for (line, tones) in rows {
         raw.push(0);
-        for (&f, &t) in line.iter().zip(tones) {
+        for (&f, &t) in line[first..first + bytes].iter().zip(&tones[first..first + bytes]) {
             // Each byte of 8 pixels becomes two of 4, MSB leftmost.
             for half in [4, 0] {
                 let mut out = 0u8;
@@ -54,7 +65,7 @@ fn encode_grey(frame: &[u8], tone: &[u8]) -> Vec<u8> {
             }
         }
     }
-    png_of(&raw, WIDTH as u32, HEIGHT as u32, 2)
+    png_of(&raw, width, height, 2)
 }
 
 /// A box of the screen as a PNG, in the same format: `x` and `width` in pixels, both multiples of

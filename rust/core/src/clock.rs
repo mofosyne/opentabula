@@ -68,6 +68,16 @@ pub struct Window {
     pub h: i32,
 }
 
+impl Window {
+    /// The smallest window that holds both.
+    pub fn union(self, other: Window) -> Window {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let right = (self.x + self.w).max(other.x + other.w);
+        let bottom = (self.y + self.h).max(other.y + other.h);
+        Window { x, y, w: right - x, h: bottom - y }
+    }
+}
+
 /// The smallest window that holds every changed pixel between two whole frames (1 bit a pixel,
 /// rows of 100 bytes), or `None` if they are the same or not frames.
 pub fn changed_window(old: &[u8], new: &[u8]) -> Option<Window> {
@@ -92,6 +102,23 @@ pub fn changed_window(old: &[u8], new: &[u8]) -> Option<Window> {
     })
 }
 
+/// Whether any pixel in `window` is grey: its bit in the frame and in the tone plane differ
+/// (docs/grey.md). `planes` is the frame then its tone plane; with one plane, never.
+pub fn grey_in(planes: &[u8], window: Window) -> bool {
+    let stride = (WIDTH / 8) as usize;
+    let size = stride * HEIGHT as usize;
+    if planes.len() != 2 * size {
+        return false;
+    }
+    let (frame, tone) = planes.split_at(size);
+    let first = (window.x.max(0) / 8) as usize;
+    let last = (((window.x + window.w).min(WIDTH) + 7) / 8) as usize;
+    (window.y.max(0)..(window.y + window.h).min(HEIGHT)).any(|row| {
+        let at = row as usize * stride;
+        frame[at + first..at + last] != tone[at + first..at + last]
+    })
+}
+
 /// Whether a change is small enough for a partial refresh: at most half the screen. A larger
 /// one gets a full refresh, which leaves no ghost of the old picture.
 pub fn worth_partial(window: Window) -> bool {
@@ -101,6 +128,21 @@ pub fn worth_partial(window: Window) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grey_in_a_window() {
+        let size = (WIDTH / 8 * HEIGHT) as usize;
+        let mut planes = vec![0xFF; 2 * size];
+        let window = Window { x: 16, y: 10, w: 16, h: 2 };
+        assert!(!grey_in(&planes, window));
+        planes[size + 11 * 100 + 3] = 0x7F; // one light pixel inside: row 11, x 24
+        assert!(grey_in(&planes, window));
+        assert!(!grey_in(&planes, Window { x: 40, y: 10, w: 16, h: 2 }), "beside it");
+        assert!(!grey_in(&planes, Window { x: 16, y: 12, w: 16, h: 2 }), "below it");
+        assert!(!grey_in(&planes[..size], window), "one plane has no grey");
+        let other = Window { x: 40, y: 0, w: 8, h: 4 };
+        assert_eq!(window.union(other), Window { x: 16, y: 0, w: 32, h: 12 });
+    }
 
     #[test]
     fn slower_as_the_battery_runs_down() {

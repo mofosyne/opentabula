@@ -32,7 +32,7 @@ function render(ctx)
   for i = 1, shown do
     local day = days[i + skip]
     local cx = column * (i - 1) + column // 2
-    if i > 1 then line(column * (i - 1), 8, column * (i - 1), HEIGHT - 8) end
+    if i > 1 then line(column * (i - 1), 8, column * (i - 1), HEIGHT - 8, { color = LIGHT }) end
     local y = top
     local name = (i + skip == 1 and column >= 90) and "Today" or (time.weekday(day.date) or "")
     text(cx, y, name, { font = "bold24", align = "center" })
@@ -44,9 +44,11 @@ function render(ctx)
     text(cx, y, degrees(day.max), { font = font, align = "center", max_w = column - 8 })
     y = y + (font == "bold32" and 38 or 30)
     if day.min then
-      text(cx, y, "low " .. degrees(day.min), { font = "sans18", align = "center", max_w = column - 8 })
+      text(cx, y, "low " .. degrees(day.min), { font = "sans18", align = "center", max_w = column - 8, color = DARK })
       y = y + 22
     end
-    if day.rain then text(cx, y, day.rain .. "% rain", { font = "sans18", align = "center", max_w = column - 8 }) end
+    if day.rain then
+      text(cx, y, day.rain .. "% rain", { font = "sans18", align = "center", max_w = column - 8, color = DARK })
+    end
   end
 end

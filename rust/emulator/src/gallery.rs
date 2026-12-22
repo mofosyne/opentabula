@@ -4,9 +4,8 @@
 
 use std::path::Path;
 
-use opentabula_core::canvas::FRAME_BYTES;
 use opentabula_core::json::{from_json, to_json};
-use opentabula_core::png::encode_region;
+use opentabula_core::png::encode_planes;
 use opentabula_core::slots::Value;
 use opentabula_script::scene;
 
@@ -65,8 +64,8 @@ fn write(options: &Options, out: &Path) -> Result<usize, String> {
                 return Err(format!("{id} at {w} x {h}: {}", outcome.error));
             }
             let (width, height) = (w as u32 * CELL.0, h as u32 * CELL.1);
-            // The gallery's pictures are black and white, as the device draws now.
-            let png = encode_region(&frame[..FRAME_BYTES], 0, 0, width, height);
+            // 2 bits a pixel where the widget draws grey.
+            let png = encode_planes(&frame, 0, 0, width, height);
             let file = format!("{id}-{w}x{h}.png");
             std::fs::write(out.join(&file), png).map_err(|e| format!("{file}: {e}"))?;
             let mut picture = Value::map();

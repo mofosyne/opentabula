@@ -68,24 +68,24 @@ function icons.weather(code, x, y, s)
   elseif k == "partly" then
     sun(x + s * 62 // 100, y + s * 36 // 100, s * 17 // 100, 8, w)
     cloud(x, y, s, s * 6 // 100, math.max(2, s // 18), WHITE) -- a white margin round the cloud
-    cloud(x, y, s, s * 6 // 100, 0, BLACK)
+    cloud(x, y, s, s * 6 // 100, 0, DARK)
   elseif k == "cloud" then
-    cloud(x, y, s, 0, 0, BLACK)
+    cloud(x, y, s, 0, 0, DARK)
   elseif k == "fog" then
-    cloud(x, y, s, -s * 8 // 100, 0, BLACK)
+    cloud(x, y, s, -s * 8 // 100, 0, DARK)
     stroke(18, 78, 80, 78)
     stroke(28, 90, 90, 90)
   elseif k == "rain" then
-    cloud(x, y, s, -s * 8 // 100, 0, BLACK)
+    cloud(x, y, s, -s * 8 // 100, 0, DARK)
     for i = 0, 2 do stroke(37 + 18 * i, 74, 29 + 18 * i, 94) end
   elseif k == "snow" then
-    cloud(x, y, s, -s * 8 // 100, 0, BLACK)
+    cloud(x, y, s, -s * 8 // 100, 0, DARK)
     for i = 0, 2 do
       local cx, cy = at(34 + 17 * i, 82 + (i % 2) * 8)
       circle(cx, cy, math.max(2, s // 18), { fill = true })
     end
   else
-    cloud(x, y, s, -s * 10 // 100, 0, BLACK)
+    cloud(x, y, s, -s * 10 // 100, 0, DARK)
     shape(x, y, s, { 54, 60, 38, 84, 50, 84, 44, 100, 66, 74, 54, 74, 62, 60 })
   end
 end
