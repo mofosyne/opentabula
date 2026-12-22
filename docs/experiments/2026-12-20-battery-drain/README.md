@@ -29,7 +29,7 @@ a little below the resting voltage.
 
 ## Results
 
-![Volts over the 33 hours; the panel and chip temperatures over the same hours; below, every reading as charge left against volts, with the lookup table power::CURVE made from them](curve.svg)
+![Volts over the 33 hours; the panel and chip temperatures over the same hours; the volts minus a smooth fit; below, every reading as charge left against volts, with the lookup table power::CURVE made from them](curve.svg)
 
 The picture is drawn from the log by `python3 plot.py log.csv curve.svg` (no other packages).
 
@@ -56,12 +56,17 @@ Share of run time left at each voltage (hourly medians, about 13 readings each):
 | 3.40 | 0 |
 
 The voltage stayed between 3.89 and 3.91 V for about four hours (9 to 14 hours in),
-then fell faster than before. Over those hours the panel's temperature rose from
-22 to 28 °C, most likely the room warming during the day, and a warmer cell reads higher under load.
-So part of that flat stretch is probably temperature, not the cell; a second run would tell. The
-load stayed the same: the device never slept, so quiet hours did not hold back its fetches. A
-smaller flat stretch near 3.60 V (25 to 27 hours in, at night) came with steady temperatures; its
-cause is not known. There is no room sensor on this board, so `room_celsius` is empty; the panel's
+then fell faster than before. Over those hours the panel's temperature rose from 22 to 28 °C,
+most likely the room warming during the day, so temperature was a first suspect. The plot does not
+bear it out well: the volts minus a smooth fit (a cubic in time) rise while it warms, but they also
+fall later while it stays warm and rise again at night at a steady temperature. They follow the
+panel's temperature only loosely (correlation about 0.1 to 0.3, depending on the fit), and a fitted
+coefficient comes out between 4 and 15 mV per °C, unstable and larger than seems likely for a cell
+at this small load. More likely the cell's own curve has these flatter stretches, which a smooth
+fit cannot follow; that is not checked against a datasheet. In one run, temperature follows the
+time of day, so the two cannot be told apart; a second run starting at another time would. The
+load stayed the same: the device never slept, so quiet hours did not hold back its fetches.
+There is no room sensor on this board, so `room_celsius` is empty; the panel's
 temperature is the nearest stand-in (the chip runs 12 to 15 °C warmer). `power::CURVE` is these
 points, with straight lines between them; 0 % there is where the firmware stops (3.40 V), not where
 the cell is flat.
