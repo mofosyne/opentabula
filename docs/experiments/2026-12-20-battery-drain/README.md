@@ -29,7 +29,7 @@ a little below the resting voltage.
 
 ## Results
 
-![Volts over the 33 hours; below, every reading as charge left against volts, with the lookup table power::CURVE made from them](curve.svg)
+![Volts over the 33 hours; the panel and chip temperatures over the same hours; below, every reading as charge left against volts, with the lookup table power::CURVE made from them](curve.svg)
 
 The picture is drawn from the log by `python3 plot.py log.csv curve.svg` (no other packages).
 
