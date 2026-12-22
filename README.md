@@ -68,6 +68,9 @@ The device's web page offers these; its editor (`/editor`) places widgets freely
 
 ## Build and flash
 
+On battery the device may be asleep, and asleep it has no USB port: press its middle button
+to wake it first. It stays awake while a computer is connected.
+
 Needs PlatformIO. With the board on USB:
 
 ```bash

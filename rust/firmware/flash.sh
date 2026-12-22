@@ -12,6 +12,14 @@ cd "$(dirname "$0")"
 port=${PORT:-/dev/ttyACM0}
 idf=${IDF_PATH:-$HOME/.platformio/packages/framework-espidf}
 ./build.sh
+# On battery the device may be asleep, and asleep it has no USB port. Woken, it stays awake
+# while a computer is connected.
+if [ ! -e "$port" ]; then
+  echo "No $port: the device may be asleep. Press its middle button to wake it (waiting 60 s)."
+  for _ in $(seq 60); do [ -e "$port" ] && break; sleep 1; done
+  [ -e "$port" ] || { echo "Still no $port. Or hold BOOT, tap RESET, release BOOT for download mode." >&2; exit 1; }
+  sleep 2 # let the console start
+fi
 # Readings the device holds in memory are lost by the reset that flashing causes: ask it
 # to write them first. Best effort: a sleeping device has no console, and says nothing.
 if [ -e "$port" ]; then
