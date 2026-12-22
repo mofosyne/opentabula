@@ -208,6 +208,7 @@ function chart.line(x, y, w, h, values, opts)
   -- Peak labels need a line of room above and below the plot, which comes first.
   local peaks = opts.peaks and h >= 3 * LABEL_H and opts.peaks
   local axis = (opts.ticks and h >= (peaks and 5 or 3) * LABEL_H + 8) and LABEL_H + 4 or 0
+  local shared_axis = peaks and opts.ticks and axis == 0
   h = h - axis
   local show_labels = not peaks and opts.labels ~= false and h >= 2 * LABEL_H + 8 and w >= 120
   local top_label, bottom_label = label(hi, opts), label(lo, opts)
@@ -231,26 +232,18 @@ function chart.line(x, y, w, h, values, opts)
     chart.dotted(px(opts.mark), y, px(opts.mark), y + h - 1, 3)
   end
   trace(values, px, py, width)
-  if peaks then
-    local placed = {} -- labels that would overlap one already drawn are left out
-    for _, turn in ipairs(turns(values, peaks)) do
-      local name = label(turn[2], opts)
-      local half = text_width(name, FONT) // 2
-      local cx = math.max(x + half, math.min(x + w - 1 - half, px(turn[1])))
-      local ty = turn[3] and py(turn[2]) - LABEL_H - 1 or py(turn[2]) + width + 1
-      local free = true
-      for _, r in ipairs(placed) do
-        if cx - half < r[2] + 6 and cx + half + 6 > r[1] and ty < r[4] and ty + LABEL_H > r[3] then free = false end
-      end
-      if free then
-        text(cx, ty, name, { font = FONT, align = "center" })
-        placed[#placed + 1] = { cx - half, cx + half, ty, ty + LABEL_H }
-      end
+  -- Labels that would overlap one already drawn move or are left out.
+  local placed = {}
+  local function taken(l, r, t, b)
+    for _, p in ipairs(placed) do
+      if l < p[2] + 6 and r + 6 > p[1] and t < p[4] and b > p[3] then return true end
     end
+    return false
   end
-  if axis > 0 then
-    -- Below the labels of the lows, if there are any.
-    local bottom = area_y + area_h - 1 + (peaks and LABEL_H or 0)
+  if axis > 0 or shared_axis then
+    -- Below the labels of the lows; or in their row, where there is no room for two.
+    local bottom = area_y + area_h - 1 + (axis > 0 and peaks and LABEL_H or 0)
+    local ty = shared_axis and bottom + 1 or bottom + 5
     local free = x -- labels that would touch the one before are left out
     for _, tick in ipairs(opts.ticks) do
       local i, name = tick[1], tick[2]
@@ -260,9 +253,26 @@ function chart.line(x, y, w, h, values, opts)
         local half = text_width(name, FONT) // 2
         local cx = math.max(x + half, math.min(x + w - 1 - half, tx))
         if cx - half >= free then
-          line(tx, bottom, tx, bottom + 4)
-          text(cx, bottom + 5, name, { font = FONT, align = "center" })
+          if not shared_axis then line(tx, bottom, tx, bottom + 4) end
+          text(cx, ty, name, { font = FONT, align = "center" })
+          placed[#placed + 1] = { cx - half, cx + half, ty, ty + LABEL_H }
           free = cx + half + 8
+        end
+      end
+    end
+  end
+  if peaks then
+    for _, turn in ipairs(turns(values, peaks)) do
+      local name = label(turn[2], opts)
+      local half = text_width(name, FONT) // 2
+      local cx = math.max(x + half, math.min(x + w - 1 - half, px(turn[1])))
+      local above, below = py(turn[2]) - LABEL_H - 1, py(turn[2]) + width + 1
+      -- A high above its point; a low below, else above where a time mark is in the way.
+      for _, ty in ipairs(turn[3] and { above } or { below, above }) do
+        if not taken(cx - half, cx + half, ty, ty + LABEL_H) then
+          text(cx, ty, name, { font = FONT, align = "center" })
+          placed[#placed + 1] = { cx - half, cx + half, ty, ty + LABEL_H }
+          break
         end
       end
     end
