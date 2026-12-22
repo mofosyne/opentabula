@@ -816,6 +816,8 @@ struct Device {
     calendar_got: Option<(Instant, Duration)>,
     drawn_stale: bool,
     drawn_once: bool,
+    /// Grey drawn and shown (docs/grey.md); `grey off` on the console, to compare, until a reset.
+    grey_on: bool,
     /// The picture on the panel (`rules::picture_hash`), if one has reached it.
     picture: Option<u64>,
     /// The web copy of the panel has been drawn since this start or wake.
@@ -1373,6 +1375,12 @@ impl Device {
         }
         self.drawn_once = true;
         self.web_copy = true;
+        if !self.grey_on {
+            // Black and white: the tone plane the same as the frame, so light shows white and
+            // dark black, with the stock refresh.
+            let (frame, tone) = self.frame.split_at_mut(FRAME_BYTES);
+            tone.copy_from_slice(frame);
+        }
         let picture = rules::picture_hash(&self.frame);
         let daily = self.refreshed.is_some_and(|(at, age)| redraw::refresh_due((at.elapsed() + age).as_secs() as i64));
         if self.picture == Some(picture) && !daily {
@@ -4051,6 +4059,14 @@ impl Device {
                 self.run_sources(false);
             }
             "redraw" => self.show(),
+            "grey" if matches!(rest.trim(), "on" | "off") => {
+                self.grey_on = rest.trim() == "on";
+                // A full refresh, so the whole screen shows the change.
+                self.picture = None;
+                self.full_at = None;
+                println!("grey: {} until a reset; redrawing", if self.grey_on { "on" } else { "off" });
+                self.show();
+            }
             // Same as the middle button.
             "settings" => {
                 if self.show_settings {
@@ -4076,7 +4092,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, networks, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], sensors [log|days|every MINUTES|off|default], room [on|off], calendar every [MINUTES], fetch, redraw, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], sensors [log|days|every MINUTES|off|default], room [on|off], calendar every [MINUTES], fetch, redraw, grey on|off, settings, \
                  ap, forget"
             ),
         }
@@ -4335,6 +4351,7 @@ fn main() {
         calendar_got: None,
         drawn_stale: false,
         drawn_once: false,
+        grey_on: true,
         picture: None,
         web_copy: false,
         frame_secrets: Secrets::None,
