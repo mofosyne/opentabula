@@ -277,7 +277,8 @@ pixel's bits in the 0x10 and 0x13 buffers pick one of four tables; each clears, 
 then pushes toward black for 0, 4, 10 or 24 frames (arguments: `panel grey W L D B VCOM`).
 - On this board: the owner saw 4 distinct shades. BUSY 1.87 s, 2.3 s in all, at room temperature.
   Not tried cold, nor checked for ghosting or over time.
-- The waveform is not DC balanced, and VCOM (0x82 = 0x26) is a guess: a trial, not for daily use.
+- This first trial's waveform was not DC balanced, and its VCOM (0x82 = 0x26) a guess. The one
+  in use now is balanced, with VCOM 0x00: [grey.md](grey.md).
 - GxEPD2_4G has 4-grey tables for this panel (GDEY075T7), but no licence, so none were copied.
 - Not used for drawing yet: frames, the draw API, PNGs and the emulator are 1 bit.
 

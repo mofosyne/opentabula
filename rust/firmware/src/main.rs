@@ -577,8 +577,11 @@ pub const PLANES: usize = 2 * FRAME_BYTES;
 /// Frames pushed toward black for white, light grey, dark grey and black (panel.rs). Tried
 /// on one board at room temperature: four distinct shades.
 const GREY_FRAMES: [u8; 4] = [0, 4, 10, 24];
-/// VCOM for the grey refresh (0x82): a guess, not from a datasheet.
-const GREY_VCOM: u8 = 0x26;
+/// VCOM for the grey refresh (0x82): near 0 V (-0.1 V by the usual steps; not checked in a
+/// datasheet). 0x26 left white a little grey on the board; 0x00 was whiter (2026-12-23).
+const GREY_VCOM: u8 = 0x00;
+/// Frames driving to white in the grey refresh (panel.rs), 24 or more.
+const GREY_DRIVE: u8 = 24;
 
 /// Whether a picture buffer has grey in it.
 fn has_grey(planes: &[u8]) -> bool {
@@ -1409,7 +1412,7 @@ impl Device {
         let (frame, tone) = self.frame.split_at(FRAME_BYTES);
         let result = match &partial {
             Some((old, window)) => self.panel.show_partial(&old[..FRAME_BYTES], frame, *window),
-            None if grey => self.panel.show_grey(tone, frame, GREY_FRAMES, GREY_VCOM),
+            None if grey => self.panel.show_grey(tone, frame, GREY_FRAMES, GREY_VCOM, GREY_DRIVE),
             None => self.panel.show(frame),
         };
         match result {
@@ -3957,6 +3960,7 @@ impl Device {
                 let mut next = |default: u8| numbers.next().flatten().unwrap_or(default);
                 let frames = [next(GREY_FRAMES[0]), next(GREY_FRAMES[1]), next(GREY_FRAMES[2]), next(GREY_FRAMES[3])];
                 let vcom = next(GREY_VCOM);
+                let drive = next(GREY_DRIVE);
                 let (mut old, mut new) = (self.frame[FRAME_BYTES..].to_vec(), self.frame[..FRAME_BYTES].to_vec());
                 for y in 0..320 {
                     for byte in 0..100 {
@@ -3967,11 +3971,14 @@ impl Device {
                     }
                 }
                 let start = Instant::now();
-                let result = self.panel.show_grey(&old, &new, frames, vcom);
+                let result = self.panel.show_grey(&old, &new, frames, vcom, drive);
                 // The panel no longer shows the frame: the next picture gets a full refresh.
                 self.picture = None;
                 self.full_at = None;
-                println!("panel grey: frames {frames:?}, vcom {vcom:#04x}: {result:?} in {} ms", start.elapsed().as_millis());
+                println!(
+                    "panel grey: frames {frames:?}, vcom {vcom:#04x}, drive {drive}: {result:?} in {} ms",
+                    start.elapsed().as_millis()
+                );
             }
             "panel" if rest.trim().starts_with("temp") => {
                 let start = Instant::now();

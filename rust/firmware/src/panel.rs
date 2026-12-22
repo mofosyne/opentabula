@@ -170,22 +170,35 @@ impl Panel<'_> {
     /// buffer (`new`), and runs one of four tables, 0x21 (1,1), 0x22 (0,1), 0x23 (1,0) and
     /// 0x24 (0,0). Each table is 7 groups of 6 bytes: the four phases' levels (2 bits each, 01
     /// toward black, 10 toward white, as TRMNL's blog post on custom LUTs gives them), four
-    /// frame counts and a repeat count. Each table here pushes toward black for 24 less its
-    /// grey push, clears (black, white, twice), drives to white for 24, then pushes toward black
-    /// for `frames[i]` of 24 frames (0 white, 24 black). So it pushes as long toward black as
-    /// toward white (balanced), and every table takes the same time. `vcom` goes to 0x82.
-    /// Tried on one board (docs/grey.md).
-    pub fn show_grey(&mut self, old: &[u8], new: &[u8], frames: [u8; 4], vcom: u8) -> Result<Option<i64>, EspError> {
+    /// frame counts and a repeat count. Each table here pushes toward black for `drive` less
+    /// its grey push, clears (black, white, twice), drives to white for `drive` frames, then
+    /// pushes toward black for `frames[i]` of 24 frames (0 white, 24 black); white instead
+    /// ends pushed toward white for 24, with 24 more toward black first. So it pushes as
+    /// long toward black as toward white (balanced), and every table takes the same time.
+    /// `vcom` goes to 0x82. Tried on one board (docs/grey.md).
+    pub fn show_grey(
+        &mut self,
+        old: &[u8],
+        new: &[u8],
+        frames: [u8; 4],
+        vcom: u8,
+        drive: u8,
+    ) -> Result<Option<i64>, EspError> {
         const T: u8 = 24;
         const BLACK: u8 = 0x40; // phase A toward black
+        let drive = drive.max(T);
+        // White ends pushed toward white, not idle: held at 0 V against VCOM it greys a little.
+        // It pushes as much more toward black at the start.
         let table = |vcom_table: bool, push: u8| -> [u8; 42] {
             let push = push.min(T);
+            let finish = if push == 0 { T } else { 0 };
             let level = |l: u8| if vcom_table { 0 } else { l };
             let mut t = [0u8; 42];
-            t[..6].copy_from_slice(&[level(if push < T { BLACK } else { 0 }), T - push, push, 0, 0, 1]);
+            t[..6].copy_from_slice(&[level(BLACK), drive - push + finish, push + T - finish, 0, 0, 1]);
             t[6..12].copy_from_slice(&[level(0x60), 10, 10, 0, 0, 2]);
-            t[12..18].copy_from_slice(&[level(0x80), T, 0, 0, 0, 1]);
-            t[18..24].copy_from_slice(&[level(if push > 0 { BLACK } else { 0 }), push, T - push, 0, 0, 1]);
+            t[12..18].copy_from_slice(&[level(0x80), drive, 0, 0, 0, 1]);
+            let last = if push > 0 { BLACK } else { 0x80 };
+            t[18..24].copy_from_slice(&[level(last), push.max(finish), T - push.max(finish), 0, 0, 1]);
             t
         };
         self.wake()?;

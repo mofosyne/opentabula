@@ -40,6 +40,11 @@ Seen on the board, 2026-12-22: the balanced waveform (2.4 s) gave a clean screen
 light fill and crisp text (the owner's look, indoors, after one refresh). With step 4, the small
 dark grey text (the week's lows and rain, 18 px) read fine too (2026-12-22, the same way).
 
+The white was a little less bright than after the stock refresh. On the board (2026-12-23,
+the owner's look): a longer white drive (48 frames) made no difference; VCOM near 0 V (0x82 =
+0x00, from 0x26) helped; ending white with a push toward white, instead of 24 idle frames,
+helped more. Both are now the defaults. The grey refresh takes 2.9 s.
+
 5. **Check on the board:** refresh time and charge used, against the 3.9 s full refresh; ghosting
    after many grey refreshes; the shades in the cold (frame counts may need the panel's
    temperature); the VCOM value (0x82), now a guess.
