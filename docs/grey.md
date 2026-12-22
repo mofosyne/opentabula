@@ -1,0 +1,49 @@
+# Grey levels: plan
+
+**Status, 2026-12-22:** planned. The panel shows 4 levels with our own waveforms (`panel grey`
+on the USB console; [CONTEXT.md](CONTEXT.md#grey-levels-trial-2026-12-22)). Nothing draws in grey yet.
+
+## The idea: keep the 1-bit frame, add a second plane
+
+The controller takes each pixel from two bits: one in the 0x10 buffer, one in 0x13.
+
+| Level | 0x13 (today's frame) | 0x10 (new "tone" plane) |
+|---|---|---|
+| White | 1 | 1 |
+| Light grey | 1 | 0 |
+| Dark grey | 0 | 1 |
+| Black | 0 | 0 |
+
+Today's frame is the 0x13 buffer unchanged: light grey reads as white and dark grey as black.
+So the 1-bit frame stays a fair picture of the screen, and everything that uses it keeps working:
+the partial refresh, the hash that skips unchanged pictures, the C++ comparison in CI.
+A picture with no grey has a tone plane equal to the frame, and is shown as now.
+
+## Steps
+
+1. **Core** (`rust/core/src/canvas.rs`): `Color` gains `Light` and `Dark`. `Canvas` takes an
+   optional tone plane; without one, Light draws white and Dark black. Host tests for each level.
+2. **Lua host and emulator:** `LIGHT` and `DARK` beside `BLACK` and `WHITE` wherever a colour is
+   taken. The emulator writes 2-bit greyscale PNGs (`png.rs`; standard PNG bit depth 2). The
+   gallery and screen pictures follow. Regenerate `docs/api.md`.
+3. **Firmware:**
+   - A second 48 KB plane (PSRAM).
+   - Refresh: no grey in the picture, as now. Grey, a full refresh with our waveform. A partial
+     refresh only if the changed window has no grey before or after.
+   - A DC-balanced waveform: as much push toward black as toward white in each table. The trial's
+     is not. Plan: an extra black phase before the clear, of 20 frames less the grey push.
+   - `/screen.png` in 2 bits.
+4. **Widgets**, where grey helps and text stays black: the fill under graphs, grid lines, the
+   shading of weather icons, the week's lows and rain.
+5. **Check on the board:** refresh time and charge used, against the 3.9 s full refresh; ghosting
+   after many grey refreshes; the shades in the cold (frame counts may need the panel's
+   temperature); the VCOM value (0x82), now a guess.
+
+## Open questions
+
+- Should light grey in the 1-bit picture be a dither rather than white, so a graph's fill still
+  shows in CI pictures and older builds? Dither changes the hash more often.
+- A clock scene with grey: is a grey full refresh each minute, when the window touches grey,
+  acceptable? Probably keep grey out of the clock's box instead.
+- The trial refresh took 1.9 s, less than the stock full refresh (3.9 s). If it holds with a
+  balanced waveform, grey could also be the cheaper full refresh. Not measured.

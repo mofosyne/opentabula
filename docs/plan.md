@@ -263,6 +263,9 @@ receive mode, and says nothing measured about this firmware.
 
 ### Alongside
 
+**Grey, planned 2026-12-22:** 4 grey levels, keeping today's 1-bit frame as one of two planes:
+[grey.md](grey.md).
+
 **Installer, 2026-12-03:** the website's browser installer offers the Rust firmware
 (bootloader, the 16 MB partition table, a blank boot selector, the app), built by the
 Website workflow with the same toolchain action as CI (`.github/actions/esp-rust`);
