@@ -55,8 +55,16 @@ Share of run time left at each voltage (hourly medians, about 13 readings each):
 | 3.46 | 5 % |
 | 3.40 | 0 |
 
-The voltage stayed between 3.89 and 3.91 V for about four hours (9 to 14 hours in) before falling
-again. `power::CURVE` is these points, with straight lines between them; 0 % there is where the firmware stops (3.40 V), not where the cell is flat.
+The voltage stayed between 3.89 and 3.91 V for about four hours (9 to 14 hours in),
+then fell faster than before. Over those hours the panel's temperature rose from
+22 to 28 °C, most likely the room warming during the day, and a warmer cell reads higher under load.
+So part of that flat stretch is probably temperature, not the cell; a second run would tell. The
+load stayed the same: the device never slept, so quiet hours did not hold back its fetches. A
+smaller flat stretch near 3.60 V (25 to 27 hours in, at night) came with steady temperatures; its
+cause is not known. There is no room sensor on this board, so `room_celsius` is empty; the panel's
+temperature is the nearest stand-in (the chip runs 12 to 15 °C warmer). `power::CURVE` is these
+points, with straight lines between them; 0 % there is where the firmware stops (3.40 V), not where
+the cell is flat.
 
 ## Not yet known
 
