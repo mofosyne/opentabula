@@ -16,14 +16,14 @@
 </header>
 <main>
 <h1>Install from your browser</h1>
-<p class="lede">Connect the kit by USB, press the button, pick the port. About a minute.</p>
+<p class="lede">Connect the kit by USB, press the button, pick the port. About a minute. Then <a href="#setup">set it up</a>.</p>
 
 <p><esp-web-install-button manifest="firmware/manifest.json">
   <span slot="unsupported" class="note">Your browser cannot talk to USB devices. Use Chrome or Edge on a desktop computer.</span>
   <span slot="not-allowed" class="note">This page must be opened over HTTPS.</span>
 </esp-web-install-button></p>
-<div class="next" id="next" hidden role="status"><strong>Installed.</strong> Next, give it your Wi-Fi and location.
-  <a class="button" href="helper.html">Open the helper</a>
+<div class="next" id="next" hidden role="status"><strong>Installed.</strong> Next, set it up.
+  <a class="button" href="#setup">Set up</a>
   <span class="muted">If the screen does not change, press <kbd>RESET</kbd> on the XIAO module first.</span></div>
 <p class="muted" id="version">Version: loading...</p>
 <script src="version.js"></script>
@@ -38,12 +38,84 @@
   <li>The installer offers to <strong>erase the device</strong>. Erasing removes saved Wi-Fi and settings; leave it off to keep them when updating.</li>
 </ul>
 
-<h2>After installing</h2>
-<ol>
-  <li>Give it your Wi-Fi: on the device press the middle button, then the top one, and join the access point it shows from your phone. Or use the <a href="helper.html">helper</a> over USB: it takes the network name and password, then shows the address the device got.</li>
-  <li>Set your location the same way. The <a href="helper.html#location">helper</a> can read it from your browser.</li>
-  <li>Once on Wi-Fi, the device's own page is at <code>http://opentabula.local/</code>, or at the IP address shown after a short press of the middle button.</li>
-</ol>
+<h2 id="setup">Set up</h2>
+<p>A few questions, then one button sends the answers to the device over USB. Nothing is sent anywhere else.
+Questions left empty leave the device as it is.</p>
+<p id="no-usb" class="note" hidden>This browser cannot talk to USB devices. Use Chrome or Edge on a desktop computer, or set
+up from a phone with the device's access point instead (middle button, then top button).</p>
+<div id="wizard">
+<section class="step" data-step="start">
+  <p class="row"><button id="begin">Start</button>
+  <label class="button secondary">Load a setup file<input type="file" id="setup-file" accept=".json,application/json" hidden></label></p>
+  <p class="muted" id="file-state" role="status">A setup file is saved at the end, with your answers in it.</p>
+</section>
+<section class="step" data-step="wifi" hidden>
+  <h3>Wi-Fi</h3>
+  <div class="row">
+    <label>Network name <input id="ssid" autocomplete="off" spellcheck="false"></label>
+    <label>Password <input id="password" type="password" autocomplete="off"></label>
+  </div>
+  <p><label class="check"><input type="checkbox" id="open-net"> An open network, with no password</label></p>
+  <p class="muted">Or leave it empty and set it later from a phone: middle button, then top button.</p>
+</section>
+<section class="step" data-step="location" hidden>
+  <h3>Location</h3>
+  <p class="muted">For the forecast. Only these numbers, rounded to two decimals, go to Open-Meteo when the device fetches it.</p>
+  <label>Find a town or city <input id="find-place" autocomplete="off" spellcheck="false" placeholder="Melbourne"></label>
+  <ul id="places-found"></ul>
+  <p class="muted" id="find-state" role="status"></p>
+  <div id="map"><img src="world.svg" alt="World map: tap to set latitude and longitude, or type them below"><span id="pin" hidden></span></div>
+  <p class="muted">Places: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Map: Natural Earth.
+  Both come from this site: what you type or tap is sent nowhere.</p>
+  <div class="row">
+    <label>Latitude <input id="lat" inputmode="decimal" placeholder="-33.87"></label>
+    <label>Longitude <input id="lon" inputmode="decimal" placeholder="151.21"></label>
+    <label>Name on the screen <input id="place" maxlength="40" placeholder="Kitchen"></label>
+  </div>
+  <p class="row"><button id="locate" class="secondary">Use this browser's location</button>
+  <span class="muted" id="locate-state"></span></p>
+</section>
+<section class="step" data-step="screen" hidden>
+  <h3>Screen</h3>
+  <p class="muted">What the display shows. More, and your own, on the device's page later.</p>
+  <div class="screens" id="screen-list"><p class="muted">Loading...</p></div>
+  <div id="calendar-row" hidden>
+    <label>Calendar address (<code>https://</code> or <code>webcal://</code>)
+    <input id="calendar" type="password" autocomplete="off" spellcheck="false"></label>
+    <p class="muted">The device never shows it again or logs it.</p>
+  </div>
+</section>
+<section class="step" data-step="extras" hidden>
+  <h3>A few more</h3>
+  <p class="row"><label class="check"><input type="checkbox" id="quiet-on"> No Wi-Fi at night, on battery:</label>
+  <input type="time" id="quiet-from" value="23:00" aria-label="From"> to <input type="time" id="quiet-to" value="06:00" aria-label="To"></p>
+  <label>Status bar along the bottom
+  <select id="status-bar">
+    <option value="press">After a button press</option>
+    <option value="always">Always</option>
+    <option value="off">Off</option>
+  </select></label>
+  <label>Device name, for <code>http://NAME.local</code> (letters, digits, hyphens)
+  <input id="device-name" autocomplete="off" spellcheck="false" placeholder="kitchen"></label>
+</section>
+<section class="step" data-step="finish" hidden>
+  <h3>Ready</h3>
+  <table id="summary"></table>
+  <p class="row" id="password-row" hidden><label>Wi-Fi password, not kept in the file
+  <input id="password-again" type="password" autocomplete="off"></label></p>
+  <p class="row"><button id="set-up">Set up the device</button></p>
+  <p id="setup-state" role="status" class="muted">If the device is asleep on battery, press its middle button first.</p>
+  <p class="row"><button id="save" class="secondary">Save as a setup file</button>
+  <label class="check"><input type="checkbox" id="save-secrets"> With the Wi-Fi password and calendar address (keep the file safe)</label></p>
+</section>
+<p class="row"><button id="back" class="secondary" hidden>Back</button><button id="forward" hidden>Next</button>
+<span class="muted" id="step-count"></span></p>
+</div>
+<script type="module" src="wizard.js"></script>
+<script type="module" src="place.js"></script>
+<p class="muted">Without USB: on the device press the middle button, then the top one, and join the access point it
+shows from your phone. Once on Wi-Fi, the device's own page is at <code>http://opentabula.local/</code>, or at the IP
+address shown after a short press of the middle button.</p>
 
 <h2>Going back</h2>
 <p>To return to TRMNL's firmware, use <a href="https://usetrmnl.com/flash">TRMNL's web flasher</a> (DIY Kit firmware).</p>

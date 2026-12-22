@@ -1,6 +1,8 @@
 // The maintenance helper: talks to the device's USB console (Web Serial) and
 // reads the browser's location. Nothing is sent anywhere except to the device.
 
+import { screenPicker } from "./screens.js";
+
 const $ = (id) => document.getElementById(id);
 const logBox = $("log");
 let port = null;
@@ -188,7 +190,17 @@ function number(id, limit) {
   return $(id).value.trim() !== "" && Number.isFinite(v) && Math.abs(v) <= limit ? v : null;
 }
 
+let chosenScreen = null;
+
 function init() {
+  screenPicker($("screen-list"), (screen) => {
+    chosenScreen = screen;
+    $("screen-state").textContent = screen.name;
+  });
+  $("send-screen").addEventListener("click", () => {
+    if (!chosenScreen) return ($("screen-state").textContent = "Pick a screen first.");
+    send(["scene", JSON.stringify(chosenScreen.scene)], `scene (${chosenScreen.name})`);
+  });
   if (!("serial" in navigator)) {
     $("no-serial").hidden = false;
     $("connect").disabled = true;

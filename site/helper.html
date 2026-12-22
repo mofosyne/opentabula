@@ -68,6 +68,14 @@ or set up from a phone with the device's access point instead (middle button, th
   device's own page cannot ask for it. Copy the pair and paste it into the latitude box on the device's page.</p>
 </fieldset>
 
+<fieldset id="screen">
+  <legend>Screen</legend>
+  <p class="muted">Pick what the display shows. Each can be changed later on the device's own page.</p>
+  <div class="screens" id="screen-list"><p class="muted">Loading...</p></div>
+  <p class="row"><button data-needs-port id="send-screen" disabled>Show it on the device</button>
+  <span class="muted" id="screen-state" role="status"></span></p>
+</fieldset>
+
 <fieldset>
   <legend>Calendar</legend>
   <p class="muted">An iCalendar address (<code>https://</code> or <code>webcal://</code>). The device never shows it again or logs it.

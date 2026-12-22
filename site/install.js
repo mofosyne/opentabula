@@ -1,4 +1,4 @@
-// After a finished install, point to the helper for Wi-Fi and location.
+// After a finished install, point to the setup below.
 // ESP Web Tools (10.5.2, pinned in pages.yml) adds an <ewt-install-dialog> to the body and
 // removes it when closed; its _installState says whether flashing finished. If a newer
 // version renames that, the note simply never shows; the steps below the button still do.
