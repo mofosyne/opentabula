@@ -81,7 +81,8 @@ impl Charge {
     }
 }
 
-/// First guesses, not measured on this battery: about 8 % and 3 % on [`percent`]'s curve.
+/// About 13 % and 0 on [`percent`]'s curve. Low came about 4 hours before empty in the drain
+/// test, which drew far more than normal use (docs/battery.md).
 pub const LOW_VOLTS: f32 = 3.55;
 pub const EMPTY_VOLTS: f32 = 3.40;
 /// A state is left only this far above where it was entered.
@@ -94,15 +95,27 @@ pub const EMPTY_APART: i64 = 60;
 /// How often an empty device looks whether it has been charged.
 pub const EMPTY_CHECK: i64 = 3600;
 
-/// Resting volts and the charge left, for a lithium polymer cell: flat in the middle, steeper
-/// near full and near empty. Typical figures, not measured on this battery; they shift with the
-/// cell, the load and the temperature. Full is 4.15 V, where this board's charger stops (4.16 V
-/// seen plugged in), not the 4.20 V a cell can reach.
-const CURVE: [(f32, i32); 8] =
-    [(3.30, 0), (3.60, 10), (3.70, 30), (3.80, 50), (3.90, 65), (4.00, 80), (4.08, 90), (4.15, 100)];
+/// Volts and the charge left, measured on this board's battery in a drain test (docs/battery.md):
+/// the share of run time left at each voltage, read while awake and drawing about 60 mA, which
+/// is when the device reads it. One cell, one run; it shifts with the cell, the load and the
+/// temperature. 0 is [`EMPTY_VOLTS`], where the device stops, not where the cell is flat. Full is
+/// 4.15 V, where this board's charger stops (4.16 V seen plugged in), not the 4.20 V a cell can
+/// reach.
+const CURVE: [(f32, i32); 10] = [
+    (3.40, 0),
+    (3.46, 5),
+    (3.55, 13),
+    (3.60, 20),
+    (3.70, 38),
+    (3.80, 47),
+    (3.90, 68),
+    (4.00, 80),
+    (4.09, 95),
+    (4.15, 100),
+];
 
-/// The charge left, in percent, from resting volts: between the points of [`CURVE`], a straight
-/// line. A reading while the device draws hard is low; one while charging, high.
+/// The charge left, in percent, from volts read while awake: between the points of [`CURVE`], a straight
+/// line. A reading while charging is high.
 pub fn percent(volts: f32) -> i32 {
     let (first, last) = (CURVE[0], CURVE[CURVE.len() - 1]);
     if volts <= first.0 {
@@ -116,7 +129,7 @@ pub fn percent(volts: f32) -> i32 {
     (p0 as f32 + (volts - v0) / (v1 - v0) * (p1 - p0) as f32).round() as i32
 }
 
-/// The resting volts for a charge in percent: [`percent`] turned round, for the emulator.
+/// The volts for a charge in percent: [`percent`] turned round, for the emulator.
 pub fn volts(percent: i32) -> f32 {
     let p = percent.clamp(0, 100);
     let i = CURVE.iter().position(|&(_, q)| q >= p).unwrap_or(CURVE.len() - 1).max(1);
@@ -166,10 +179,10 @@ mod tests {
     #[test]
     fn percent_follows_the_curve() {
         assert_eq!(percent(3.0), 0);
-        assert_eq!(percent(3.30), 0);
-        assert_eq!(percent(3.80), 50);
-        assert_eq!(percent(3.75), 40);
-        assert_eq!(percent(4.05), 86);
+        assert_eq!(percent(3.40), 0);
+        assert_eq!(percent(3.80), 47);
+        assert_eq!(percent(3.65), 29);
+        assert_eq!(percent(4.05), 88);
         assert_eq!(percent(4.15), 100);
         assert_eq!(percent(4.30), 100);
         let mut last = -1;
