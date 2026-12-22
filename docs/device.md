@@ -1,0 +1,72 @@
+# Using the device
+
+## Buttons
+
+A short press of the middle button opens the settings page, which shows the IP
+address, network status and a QR code for the web page. Press it again to go
+back. Press the top button on that page, or hold the middle button for 2
+seconds, to start the access point. The bottom button on that page fetches
+everything now (at most once a minute); held for 2 seconds, it asks the project's website
+for newer firmware, downloads it, and installs it once you hold the top button. The page
+shows the firmware version, and its last line says which button does what.
+
+If no update succeeds for 2 hours, a bar across the top of the weather screen
+says it is out of date and when it was last updated.
+
+## Web interface
+
+Once on Wi-Fi, the board serves `http://opentabula.local/`. A bar at the top leads to **Home**
+(the image currently on the panel and the device status), **Scenes** (your scene, ready-made ones and the editors),
+**Sensors**, **Code** (the package editor, Rust firmware only) and **Settings**. Changing anything
+needs the settings page open on the device (middle button) or the admin password. The same is available to programs and LLMs,
+described at `/api.md` (also [api.md](api.md)):
+
+| Path | Returns |
+|---|---|
+| `/screen.png` | What is on the panel now |
+| `/status.json` | Network, battery, last update, script result |
+| `/slots.json` | The data the layout script can read |
+
+Reading needs no password: **anyone on the same network can see the screen and
+status**. The access code is blanked from the web copy of the screen.
+
+### Changing settings
+
+Open the settings page with the middle button, then scan its QR code, or type the
+address and the code shown. The location and Wi-Fi network can be changed there.
+For the location, type coordinates or paste them from a maps app.
+A new network is saved only if the board can join it; otherwise it goes back to
+the old one. Leaving the settings page ends the code, and ten wrong codes lock it
+until the page is reopened. The web page is plain HTTP, so **a Wi-Fi password
+sent from it is readable by others on the current network**; use
+`tools/set_wifi.py` over USB if that matters.
+
+## Firmware updates
+
+With the Rust firmware, the settings page takes a new app image (`firmware.bin`), or
+fetches the one the project website publishes when you ask it to. Neither is signed yet, so it is installed only when you hold the top button on the device, and if it does
+not start properly the device goes back to the one before. A board flashed before 2026-12-05
+needs one more USB flash first ([updates.md](updates.md)). USB flashing always works.
+
+## Access point
+
+For setup without USB, or away from a known network. The panel shows two QR
+codes: the first joins the board's own Wi-Fi (a new name and password each
+time), the second opens the settings page at `http://192.168.4.1/`. The weather
+does not update while it is on. It closes with the middle button, after 10
+minutes without a change, or when a new network has been joined.
+
+## Known gaps
+
+- Deep sleep is new; battery life in normal use is not measured ([sleep.md](sleep.md)).
+- The access point does not start by itself when the saved network is missing:
+  press the middle button, then the top one (or hold the middle one).
+  Top and bottom buttons switch between saved scenes (with only one, they refresh).
+- A phone's location cannot be read by the page: browsers allow that only over
+  HTTPS.
+- The settings page, and its code, stay valid until you leave it.
+- The web server does not limit request sizes, so a device on the same network
+  can disrupt it.
+- The Wi-Fi password is stored unencrypted on the device.
+- A script is limited in memory, instructions and time, but one long call inside
+  Lua's own C code (such as a pathological string pattern) is not interrupted.

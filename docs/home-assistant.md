@@ -75,7 +75,7 @@ $E render layouts/preview/home.json -o /tmp/home.png
 - Four entities per source, and a refresh every 15 minutes. That is deliberate, to keep Wi-Fi use
   low; it is not instant.
 - Each refresh wakes the Wi-Fi radio. Battery life with polling is unmeasured: deep sleep on battery
-  is new, and the README advises USB power for now.
+  is new ([sleep.md](sleep.md)).
 - Entity states only: no history graphs, no pictures, no Lovelace dashboards. Home Assistant renders
   none of those for polling displays, so OpenTabula draws its own.
 - For a value that must appear the moment it changes, Home Assistant can push instead
