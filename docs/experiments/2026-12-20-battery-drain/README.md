@@ -29,7 +29,7 @@ a little below the resting voltage.
 
 ## Results
 
-![Volts over the 33 hours, and charge left at each voltage beside the typical curve](curve.svg)
+![Volts over the 33 hours; below, every reading as charge left against volts, with the new lookup table power::CURVE and the old typical one](curve.svg)
 
 The picture is drawn from the log by `python3 plot.py log.csv curve.svg` (no other packages).
 

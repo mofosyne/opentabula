@@ -36,13 +36,16 @@ for v,name in [(3.55,'low 3.55 V'),(3.40,'empty 3.40 V')]:
 line(X,Y,pts,B1)
 o.append(f'<text x="{R+6}" y="{Y(pts[0][1])+4:.1f}" fill="{INK}">4.15 V full</text>')
 # Panel 2: charge vs volts
-X,Y,L,R=panel(H+20,'Charge left at each voltage: measured vs the typical curve used before',(3.3,4.2),(0,100),[3.3,3.4,3.5,3.6,3.7,3.8,3.9,4.0,4.1,4.2],[0,20,40,60,80,100],
+X,Y,L,R=panel(H+20,'The lookup table power::CURVE: each reading, the new table and the old one',(3.3,4.2),(0,100),[3.3,3.4,3.5,3.6,3.7,3.8,3.9,4.0,4.1,4.2],[0,20,40,60,80,100],
   'Volts','Charge left (share of run time)',lambda v:f'{v:.1f}',lambda v:f'{v}%')
+T=pts[-1][0]
+for h,v in pts: o.append(f'<circle cx="{X(v):.1f}" cy="{Y(100*(1-h/T)):.1f}" r="2" fill="#9c9c9c"/>')
 line(X,Y,typical,B2,' stroke-dasharray="6 4"')
 line(X,Y,measured,B1)
 for a,b in measured: o.append(f'<circle cx="{X(a):.1f}" cy="{Y(b):.1f}" r="4" fill="{B1}" stroke="#fff" stroke-width="2"/>')
-o.append(f'<text x="{X(3.50):.1f}" y="{Y(24):.1f}" fill="{INK}">Measured</text>')
-o.append(f'<text x="{X(3.66):.1f}" y="{Y(10):.1f}" fill="{INK}">Typical (before)</text>')
+o.append(f'<text x="{X(3.50):.1f}" y="{Y(24):.1f}" fill="{INK}">New table</text>')
+o.append(f'<text x="{X(3.66):.1f}" y="{Y(10):.1f}" fill="{INK}">Old table (typical curve)</text>')
+o.append(f'<text x="{X(3.93):.1f}" y="{Y(45):.1f}" fill="{INK2}">Grey: each reading</text>')
 o.append(f'<text x="{L}" y="{H*2+16}" fill="{INK2}" font-size="11">One cell, one run; about 60 mA awake if the cell holds its rated 2000 mAh. Data: log.csv beside this picture</text>')
 o.append('</svg>')
 open(out,'w').write('\n'.join(o))
