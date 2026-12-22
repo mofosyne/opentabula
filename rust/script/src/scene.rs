@@ -265,7 +265,7 @@ fn manifest_of(manifests: Manifests, script: &str, name: &str) -> Result<Manifes
 /// The status widget, as the host's status bar places it: across the bottom row, drawn last,
 /// over whatever the scene drew there. Its weather input is the scene's first source that
 /// provides weather/1, if there is one; without, it shows no update time and no credit. The
-/// indoor temperature is left out.
+/// name and the indoor temperature are left out.
 pub const STATUS_BAR_SCRIPT: &str = "../widgets/status.lua";
 
 pub fn status_bar(sources: &[SourceSpec], manifests: Manifests) -> Placed {
@@ -275,6 +275,8 @@ pub fn status_bar(sources: &[SourceSpec], manifests: Manifests) -> Placed {
     // The device's state, not readings: the scene shows those.
     let mut settings = Value::map();
     settings.set("indoor", false);
+    // Room for the rest: the name is on the device itself.
+    settings.set("name", false);
     Placed {
         script: STATUS_BAR_SCRIPT.into(),
         at: (0, ROWS - 1),

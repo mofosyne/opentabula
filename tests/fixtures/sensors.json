@@ -3,6 +3,7 @@
  "battery_percent": 82,
  "battery_days": 74.0,
  "battery_days_from": "settings",
+ "powered": false,
  "chip_temp": 31.4,
  "panel_temp": 22.0,
  "temp": 22.0,

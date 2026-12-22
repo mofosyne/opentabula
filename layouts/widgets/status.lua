@@ -1,5 +1,5 @@
 -- Status widget: OpenTabula (setting name), when a source last fetched (or that the last
--- fetch failed), the battery and about how long it has left, the Wi-Fi signal at the last connection, the
+-- fetch failed), the battery (a plug on USB or mains power) and about how long it has left, the Wi-Fi signal at the last connection, the
 -- temperature indoors (setting indoor, on by default: the room sensor's, else the panel
 -- controller's) and the credit the linked data asks for, if any. The firmware's status bar
 -- draws it across the bottom row.
@@ -10,6 +10,18 @@
 local hours = require("hours")
 
 -- A number of days, roughly: "5 hours", "9 days", "6 weeks", "4 months", "1.5 years".
+-- Spaces before the battery text that the plug is drawn over, on USB or mains power.
+local PLUG = "    "
+
+-- A plug, 12 x 19, its top left at x, y.
+local function plug(x, y)
+  rect(x + 2, y, 2, 5, { fill = true })
+  rect(x + 8, y, 2, 5, { fill = true })
+  rect(x, y + 5, 12, 7, { fill = true })
+  polygon({ x + 1, y + 12, x + 11, y + 12, x + 8, y + 15, x + 4, y + 15 })
+  rect(x + 5, y + 15, 2, 4, { fill = true })
+end
+
 local function span(days)
   local function n(x, unit) x = math.floor(x + 0.5); return x .. " " .. unit .. (x == 1 and "" or "s") end
   if days < 2 then return n(math.max(1, days * 24), "hour") end
@@ -45,7 +57,7 @@ function render(ctx)
   if percent then
     -- About how long it has left, on battery: from the settings, then from how fast it has gone down.
     local days = board and type(board.battery_days) == "number" and board.battery_days
-    battery = "Battery " .. percent .. "%"
+    battery = (board and board.powered == true and PLUG or "") .. "Battery " .. percent .. "%"
     parts[#parts + 1] = battery .. (days and (" (" .. span(days) .. " left)") or "")
     battery_at = #parts
   end
@@ -72,6 +84,11 @@ function render(ctx)
   local left = table.concat(parts, "   ")
   -- Still too long (a narrow strip): the credit keeps at most 40 % and the rest is cut.
   local credit_w = credit and math.min(width(credit), WIDTH * 4 // 10) or 0
+  if battery_at and parts[battery_at]:sub(1, #PLUG) == PLUG then
+    local before = table.concat(parts, "   ", 1, battery_at - 1)
+    local x = 24 + (battery_at > 1 and width(before .. "   ") or 0)
+    if x + 12 < WIDTH - 24 then plug(x + 1, y) end
+  end
   text(24, y, left, { font = "sans18", max_w = WIDTH - 48 - (credit and credit_w + 24 or 0) })
   if credit then text(WIDTH - 24, y, credit, { font = "sans18", align = "right", max_w = credit_w }) end
 end

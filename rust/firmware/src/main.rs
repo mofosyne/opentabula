@@ -253,8 +253,10 @@ pub struct Shared {
     /// When the battery last came off the charger, and its percent then, from the log.
     pub discharge: Option<(i64, i32)>,
     /// What the device is set to do on battery, for the estimate of the days left; set when
-    /// the main screen is drawn, `None` on USB or mains power.
+    /// the main screen is drawn.
     pub battery_use: Option<lifetime::Use>,
+    /// On USB or mains power, as last drawn.
+    pub powered: bool,
     /// The chosen intervals, in seconds; no sensor interval means the log is off.
     pub sensor_every: Option<i64>,
     pub calendar_every: i64,
@@ -280,7 +282,8 @@ impl Shared {
         })
     }
 
-    /// About how many days the battery has left; none on mains or without a reading.
+    /// About how many days the battery has left on battery terms, plugged in or not; none
+    /// without a reading.
     pub fn battery_left(&self) -> Option<Estimate> {
         let percent = battery::percent(self.battery?);
         let u = self.battery_use?;
@@ -319,6 +322,7 @@ impl Shared {
             .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
             .set("battery_days", left.map(|e| (e.days * 10.0).round() / 10.0))
             .set("battery_days_from", left.map_or("", |e| if e.measured { "measured" } else { "settings" }))
+            .set("powered", self.powered)
             .set("chip_temp", self.chip.map(tenths))
             .set("panel_temp", self.panel_temp.map(tenths))
             // The room's temperature as best known: never the chip's.
@@ -407,6 +411,7 @@ impl Shared {
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
             .set("battery_days", self.battery_left().map(|e| (e.days * 10.0).round() / 10.0))
             .set("battery_days_from", self.battery_left().map_or("", |e| if e.measured { "measured" } else { "settings" }))
+            .set("powered", self.powered)
             .set("uptime_s", self.started.elapsed().as_secs() as i64)
             .set("sleep", self.sleep_policy)
             .set("quiet", self.quiet.as_str())
@@ -1182,10 +1187,14 @@ impl Device {
     }
 
     fn draw_main(&mut self) {
+        // Shown plugged in too: how long it would last if unplugged.
+        let battery_use = self.battery_use();
         let conditions = self.conditions();
-        let powered = conditions.usb_host || conditions.on_mains;
-        let battery_use = (!powered).then(|| self.battery_use());
-        self.shared().battery_use = battery_use;
+        {
+            let mut s = self.shared();
+            s.battery_use = Some(battery_use);
+            s.powered = conditions.usb_host || conditions.on_mains;
+        }
         let calendar_stale = self.calendar_stale();
         self.drawn_stale = calendar_stale;
         let context = self.shared().context();
@@ -4237,6 +4246,7 @@ fn main() {
         days: Value::Nil,
         discharge: None,
         battery_use: None,
+        powered: false,
         sensor_every: sensorlog::every(&config.sensors, false),
         calendar_every: fetchplan::calendar_every(&config.calendar_every),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
