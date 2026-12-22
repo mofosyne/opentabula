@@ -91,17 +91,64 @@ function summarize() {
 }
 
 const say = (text) => ($("setup-state").textContent = text);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One connection for the page, opened when first needed.
+let device = null;
+async function connected() {
+  if (device?.connected) return device;
+  device = new Device();
+  await device.open();
+  // The first line after connecting can be lost.
+  await device.send([""]);
+  await pause(500);
+  return device;
+}
+
+// The networks the device sees, as buttons that fill in the name.
+async function scan() {
+  const state = $("scan-state"), list = $("networks");
+  $("scan").disabled = true;
+  try {
+    state.textContent = "Connecting...";
+    const d = await connected();
+    state.textContent = "Looking (a few seconds)...";
+    const waiting = d.waitFor(/networks: (end|[^\r\n]*)[\r\n]/, 15000);
+    await d.send(["networks"]);
+    const found = await waiting;
+    if (!found) throw new Error("no answer (is the firmware up to date?)");
+    if (found[1] !== "end") throw new Error(found[1]);
+    const networks = [...d.heard.matchAll(/network: (-?\d+)\t(open|secured)\t([^\r\n]*)\r?\n/g)];
+    list.replaceChildren();
+    for (const [, signal, kind, name] of networks) {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "secondary";
+      b.textContent = `${name} (${signal} dBm${kind === "open" ? ", open" : ""})`;
+      b.addEventListener("click", () => {
+        $("ssid").value = name;
+        $("open-net").checked = kind === "open";
+        $("password").disabled = kind === "open";
+        if (kind !== "open") $("password").focus();
+      });
+      li.appendChild(b);
+      list.appendChild(li);
+    }
+    state.textContent = networks.length ? "Pick one, or type the name." : "None found.";
+  } catch (e) {
+    state.textContent = `Could not look: ${e.message}. If the device is asleep, press its middle button.`;
+  } finally {
+    $("scan").disabled = false;
+  }
+}
 
 async function setUp() {
   const a = answers(true);
-  const device = new Device();
   $("set-up").disabled = true;
   try {
     say("Connecting...");
-    await device.open();
-    // The first line after connecting can be lost.
-    await device.send([""]);
-    await new Promise((r) => setTimeout(r, 500));
+    const device = await connected();
     const steps = [];
     if (a.name) steps.push(["name", a.name]);
     if (a.location) steps.push(["location", String(a.location.lat), String(a.location.lon), ...(a.location.name ? [a.location.name] : [])]);
@@ -121,8 +168,9 @@ async function setUp() {
     if (!joins) return say("Done.");
     say("Done. Waiting for the device to join the network...");
     for (let i = 0; i < 10; i++) {
+      const waiting = device.waitFor(/wifi: "[^\r\n]*" (connected ([0-9.]+), -?\d+ dBm|not connected)[\r\n]/, 3000);
       await device.send(["status"]);
-      const found = await device.waitFor(/wifi: "[^\r\n]*" (connected ([0-9.]+), -?\d+ dBm|not connected)[\r\n]/, 3000);
+      const found = await waiting;
       if (found?.[2]) {
         const link = document.createElement("a");
         link.href = `http://${found[2]}/`;
@@ -182,6 +230,7 @@ async function init() {
   $("password-again").addEventListener("change", summarize);
   $("open-net").addEventListener("change", () => ($("password").disabled = $("open-net").checked));
   $("quiet-mode").addEventListener("change", () => ($("quiet-times").hidden = $("quiet-mode").value !== "on"));
+  $("scan").addEventListener("click", scan);
   $("set-up").addEventListener("click", setUp);
   $("save").addEventListener("click", save);
   screens = await screenPicker($("screen-list"), (screen) => {

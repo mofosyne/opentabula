@@ -51,6 +51,9 @@ up from a phone with the device's access point instead (middle button, then top 
 </section>
 <section class="step" data-step="wifi" hidden>
   <h3>Wi-Fi</h3>
+  <p class="row"><button id="scan" class="secondary">Find networks</button>
+  <span class="muted" id="scan-state">The device looks for them, over USB.</span></p>
+  <ul id="networks"></ul>
   <div class="row">
     <label>Network name <input id="ssid" autocomplete="off" spellcheck="false"></label>
     <label>Password <input id="password" type="password" autocomplete="off"></label>

@@ -101,6 +101,34 @@ impl Net {
         Ok(())
     }
 
+    /// The networks in reach: name, signal in dBm and whether a password is needed, strongest
+    /// first, each name once, hidden ones left out. Not while the access point is up. A radio
+    /// started only for this is stopped again.
+    pub fn scan(&mut self) -> Result<Vec<(String, i8, bool)>, Error> {
+        if self.ap {
+            return Err("not while the access point is on".into());
+        }
+        let started_here = !self.wifi.is_started().unwrap_or(false);
+        self.warm_up_radio();
+        let found = self.wifi.scan();
+        if started_here {
+            self.radio_off();
+        }
+        let mut list: Vec<(String, i8, bool)> = Vec::new();
+        for ap in found? {
+            let name = ap.ssid.to_string();
+            let secured = !matches!(ap.auth_method, None | Some(AuthMethod::None));
+            match list.iter_mut().find(|(n, _, _)| *n == name) {
+                Some(seen) if seen.1 < ap.signal_strength => *seen = (name, ap.signal_strength, secured),
+                Some(_) => {}
+                None if !name.is_empty() => list.push((name, ap.signal_strength, secured)),
+                None => {}
+            }
+        }
+        list.sort_by_key(|n| std::cmp::Reverse(n.1));
+        Ok(list)
+    }
+
     /// Starts the radio so `random` is unpredictable, without joining anything.
     pub fn warm_up_radio(&mut self) {
         if !self.wifi.is_started().unwrap_or(false) {

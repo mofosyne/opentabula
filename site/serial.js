@@ -62,7 +62,8 @@ export class Device {
     await this.writer.write(fields.join("\t") + "\n");
   }
 
-  // What the device says next that matches `pattern`, or null after `ms`.
+  // What the device says next that matches `pattern`, or null after `ms`. Start waiting
+  // before sending what it answers; `heard` then holds all it said since.
   async waitFor(pattern, ms) {
     this.heard = "";
     const end = Date.now() + ms;

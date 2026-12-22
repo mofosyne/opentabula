@@ -3710,6 +3710,18 @@ impl Device {
         let mut rest = line;
         let command = console::take_word(&mut rest, separator);
         match command {
+            // The networks in reach, for the website's setup: one per line, the name last as it
+            // may hold spaces and tabs.
+            "networks" => match self.net.as_mut().map(|n| n.scan()) {
+                Some(Ok(list)) => {
+                    for (name, signal, secured) in list {
+                        println!("network: {signal}\t{}\t{name}", if secured { "secured" } else { "open" });
+                    }
+                    println!("networks: end");
+                }
+                Some(Err(e)) => println!("networks: {e}"),
+                None => println!("networks: no radio"),
+            },
             "wifi" => {
                 let ssid = console::take_word(&mut rest, separator);
                 if ssid.is_empty() {
@@ -4005,7 +4017,7 @@ impl Device {
                 println!("wifi: forgotten");
             }
             _ => println!(
-                "commands: status, wifi SSID PASSWORD, location LAT LON [NAME], calendar URL|off, name NAME|off, \
+                "commands: status, wifi SSID PASSWORD, networks, location LAT LON [NAME], calendar URL|off, name NAME|off, \
                  scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], sensors [log|days|every MINUTES|off|default], room [on|off], calendar every [MINUTES], fetch, redraw, settings, \
                  ap, forget"
             ),
