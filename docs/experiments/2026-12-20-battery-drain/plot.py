@@ -6,8 +6,7 @@ t=lambda s:dt.datetime.fromisoformat(s.replace('Z','+00:00'))
 start=t('2026-12-20T13:28:00Z'); stop=t('2026-12-21T22:36:00Z')
 pts=[((t(r['time_utc'])-start).total_seconds()/3600,float(r['battery_volts'])) for r in csv.DictReader(open(src)) if r['why']=='awake' and start<=t(r['time_utc'])<=stop]
 measured=[(3.40,0),(3.46,5),(3.55,13),(3.60,20),(3.70,38),(3.80,47),(3.90,68),(4.00,80),(4.09,95),(4.15,100)]
-typical=[(3.30,0),(3.60,10),(3.70,30),(3.80,50),(3.90,65),(4.00,80),(4.08,90),(4.15,100)]
-B1,B2,INK,INK2,GRID='#257de0','#f47230','#191919','#666666','#e6e6e6'
+B1,INK,INK2,GRID='#257de0','#191919','#666666','#e6e6e6'
 W,H=760,340; o=[]
 o.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H*2+30}" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="12">')
 o.append(f'<rect width="{W}" height="{H*2+30}" fill="#ffffff"/>')
@@ -36,15 +35,13 @@ for v,name in [(3.55,'low 3.55 V'),(3.40,'empty 3.40 V')]:
 line(X,Y,pts,B1)
 o.append(f'<text x="{R+6}" y="{Y(pts[0][1])+4:.1f}" fill="{INK}">4.15 V full</text>')
 # Panel 2: charge vs volts
-X,Y,L,R=panel(H+20,'The lookup table power::CURVE: each reading, the new table and the old one',(3.3,4.2),(0,100),[3.3,3.4,3.5,3.6,3.7,3.8,3.9,4.0,4.1,4.2],[0,20,40,60,80,100],
+X,Y,L,R=panel(H+20,'The lookup table power::CURVE over each reading',(3.3,4.2),(0,100),[3.3,3.4,3.5,3.6,3.7,3.8,3.9,4.0,4.1,4.2],[0,20,40,60,80,100],
   'Volts','Charge left (share of run time)',lambda v:f'{v:.1f}',lambda v:f'{v}%')
 T=pts[-1][0]
 for h,v in pts: o.append(f'<circle cx="{X(v):.1f}" cy="{Y(100*(1-h/T)):.1f}" r="2" fill="#9c9c9c"/>')
-line(X,Y,typical,B2,' stroke-dasharray="6 4"')
 line(X,Y,measured,B1)
 for a,b in measured: o.append(f'<circle cx="{X(a):.1f}" cy="{Y(b):.1f}" r="4" fill="{B1}" stroke="#fff" stroke-width="2"/>')
-o.append(f'<text x="{X(3.50):.1f}" y="{Y(24):.1f}" fill="{INK}">New table</text>')
-o.append(f'<text x="{X(3.66):.1f}" y="{Y(10):.1f}" fill="{INK}">Old table, before this test</text>')
+o.append(f'<text x="{X(3.42):.1f}" y="{Y(32):.1f}" fill="{INK}">power::CURVE (blue)</text>')
 o.append(f'<text x="{X(3.93):.1f}" y="{Y(45):.1f}" fill="{INK2}">Grey: each reading</text>')
 o.append(f'<text x="{L}" y="{H*2+16}" fill="{INK2}" font-size="11">One cell, one run; about 60 mA awake if the cell holds its rated 2000 mAh. Data: log.csv beside this picture</text>')
 o.append('</svg>')

@@ -5,15 +5,15 @@ numbers as a first measurement, not a specification. Tracked in
 [issue 15](https://github.com/mofosyne/opentabula/issues/15), a battery life calculator for the
 website.
 
-**Why:** to replace the typical lithium curve in `rust/core/src/power.rs` with one measured on this
-battery, and to check the low and empty voltages.
+**Why:** to replace the rough guessed points in `power::CURVE` (`rust/core/src/power.rs`) with ones
+measured on this battery, and to check the low and empty voltages.
 
 **How:** the device was kept awake the whole time, so the load was roughly constant and the share of
 run time gone is about the share of charge used.
 
 - Firmware: reported as `78c13d3-dirty`, built from 78c13d3 with changes not yet committed:
   almost certainly those committed next as 8e3115e (the "Fetched" status bar), not checked
-  byte for byte. Both use the old typical curve; the voltages in the log do not depend on it.
+  byte for byte. Both use the old guessed table; the voltages in the log do not depend on it.
 - Battery: the kit's LiPo cell, rated 2000 mAh (the capacity itself was not measured).
 - Settings: `sleep never` (awake, clock scene redrawn every minute, Wi-Fi on), `sensors every 5`
   (a reading about every 4.5 minutes), status bar always on.
@@ -29,7 +29,7 @@ a little below the resting voltage.
 
 ## Results
 
-![Volts over the 33 hours; below, every reading as charge left against volts, with the new lookup table power::CURVE and the old typical one](curve.svg)
+![Volts over the 33 hours; below, every reading as charge left against volts, with the lookup table power::CURVE made from them](curve.svg)
 
 The picture is drawn from the log by `python3 plot.py log.csv curve.svg` (no other packages).
 
@@ -40,29 +40,23 @@ The picture is drawn from the log by `python3 plot.py log.csv curve.svg` (no oth
 - **After empty:** the device slept and woke hourly. It rested at 3.41 to 3.42 V for 7 hours, without
   a visible drop; the readings are too coarse to give the current while asleep.
 
-**The old table** is what `power::CURVE` held before this test (2907c4b to 8b24df2): rough
-figures for a typical lithium polymer cell, written from general knowledge without a datasheet for
-this cell or a measurement. It replaced a straight line from 3.30 V to 4.15 V, which read too high
-in the flat middle. It is shown only to see what the test changed.
-
 Share of run time left at each voltage (hourly medians, about 13 readings each):
 
-| Volts | Left | Old table |
-|---|---|---|
-| 4.15 | 100 % | 100 % |
-| 4.09 | 95 % | 91 % |
-| 4.00 | 80 % | 80 % |
-| 3.90 | 68 % | 65 % |
-| 3.80 | 47 % | 50 % |
-| 3.70 | 38 % | 30 % |
-| 3.60 | 20 % | 10 % |
-| 3.55 | 13 % | 8 % |
-| 3.46 | 5 % | 6 % |
-| 3.40 | 0 | 3 % |
+| Volts | Left |
+|---|---|
+| 4.15 | 100 % |
+| 4.09 | 95 % |
+| 4.00 | 80 % |
+| 3.90 | 68 % |
+| 3.80 | 47 % |
+| 3.70 | 38 % |
+| 3.60 | 20 % |
+| 3.55 | 13 % |
+| 3.46 | 5 % |
+| 3.40 | 0 |
 
 The voltage stayed between 3.89 and 3.91 V for about four hours (9 to 14 hours in) before falling
-again. Below 3.7 V the old table read low: "10 %" was really about 20 %. `power::CURVE` now
-uses the measured points; 0 % there is where the firmware stops (3.40 V), not where the cell is flat.
+again. `power::CURVE` is these points, with straight lines between them; 0 % there is where the firmware stops (3.40 V), not where the cell is flat.
 
 ## Not yet known
 
