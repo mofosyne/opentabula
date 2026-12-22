@@ -149,5 +149,16 @@ function render() {
   }
 }
 
-$("calc").addEventListener("input", render);
+// A preset fills in the setup; the figures under "Figures used" stay as they are.
+for (const b of document.querySelectorAll("#presets button")) {
+  b.addEventListener("click", () => {
+    for (const k of ["clock", "fetch", "quiet", "sensor"]) $(k).value = b.dataset[k];
+    for (const o of document.querySelectorAll("#presets button")) o.setAttribute("aria-pressed", o === b ? "true" : "false");
+    render();
+  });
+}
+$("calc").addEventListener("input", () => {
+  for (const o of document.querySelectorAll("#presets button")) o.setAttribute("aria-pressed", "false");
+  render();
+});
 render();

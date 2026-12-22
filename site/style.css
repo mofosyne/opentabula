@@ -109,3 +109,4 @@ img.screen { width: 100%; max-width: 800px; border: 1px solid var(--line); borde
 }
 details { margin: 6px 0 14px; }
 summary { cursor: pointer; color: var(--muted); }
+.presets button[aria-pressed="true"] { background: var(--accent); color: var(--paper); }
