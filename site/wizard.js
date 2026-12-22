@@ -43,8 +43,9 @@ function answers(withSecrets) {
     a.scene = chosen.scene;
   }
   if (withSecrets && $("calendar").value.trim() && needsCalendar(chosen)) a.calendar = $("calendar").value.trim();
-  if ($("quiet-on").checked) a.quiet = `${$("quiet-from").value}-${$("quiet-to").value}`;
-  a.status_bar = $("status-bar").value;
+  if ($("quiet-mode").value === "on") a.quiet = `${$("quiet-from").value}-${$("quiet-to").value}`;
+  if ($("quiet-mode").value === "off") a.quiet = "off";
+  if ($("status-bar").value) a.status_bar = $("status-bar").value;
   if ($("device-name").value.trim()) a.name = $("device-name").value.trim();
   return a;
 }
@@ -60,9 +61,10 @@ function load(a) {
   chosen = a.scene ? { id: a.screen ?? "", name: screens.find((s) => s.id === a.screen)?.name ?? "From the file", scene: a.scene } : null;
   if (chosen) select($("screen-list"), chosen.id);
   $("calendar").value = a.calendar ?? "";
-  $("quiet-on").checked = Boolean(a.quiet);
-  if (a.quiet) [$("quiet-from").value, $("quiet-to").value] = a.quiet.split("-");
-  $("status-bar").value = a.status_bar ?? "press";
+  $("quiet-mode").value = !a.quiet ? "" : a.quiet === "off" ? "off" : "on";
+  if ($("quiet-mode").value === "on") [$("quiet-from").value, $("quiet-to").value] = a.quiet.split("-");
+  $("quiet-times").hidden = $("quiet-mode").value !== "on";
+  $("status-bar").value = a.status_bar ?? "";
   $("device-name").value = a.name ?? "";
 }
 
@@ -74,8 +76,8 @@ function summarize() {
     ["Location", a.location ? `${a.location.lat}, ${a.location.lon}${a.location.name ? ` (${a.location.name})` : ""}` : "left as it is"],
     ["Screen", chosen ? chosen.name : "left as it is"],
     ["Calendar", a.calendar ? "set" : "left as it is"],
-    ["Quiet hours", a.quiet ?? "none"],
-    ["Status bar", { press: "after a button press", always: "always", off: "off" }[a.status_bar]],
+    ["Quiet hours", !a.quiet ? "left as it is" : a.quiet === "off" ? "none" : a.quiet],
+    ["Status bar", { press: "after a button press", always: "always", off: "off" }[a.status_bar] ?? "left as it is"],
     ["Device name", a.name ? `${a.name}.local` : "left as it is"],
   ];
   $("password-row").hidden = !a.wifi || a.wifi.open || Boolean(a.wifi.password);
@@ -104,8 +106,8 @@ async function setUp() {
     if (a.name) steps.push(["name", a.name]);
     if (a.location) steps.push(["location", String(a.location.lat), String(a.location.lon), ...(a.location.name ? [a.location.name] : [])]);
     if (a.calendar) steps.push(["calendar", a.calendar]);
-    steps.push(["quiet", a.quiet ?? "off"]);
-    steps.push(["statusbar", a.status_bar]);
+    if (a.quiet) steps.push(["quiet", a.quiet]);
+    if (a.status_bar) steps.push(["statusbar", a.status_bar]);
     if (a.scene) steps.push(["scene", JSON.stringify(a.scene)]);
     // Last: joining the network keeps the device busy for a while. Without a password, only
     // for an open network: a file saved without one must not wipe the device's.
@@ -179,6 +181,7 @@ async function init() {
   $("password-again").addEventListener("input", () => ($("password").value = $("password-again").value));
   $("password-again").addEventListener("change", summarize);
   $("open-net").addEventListener("change", () => ($("password").disabled = $("open-net").checked));
+  $("quiet-mode").addEventListener("change", () => ($("quiet-times").hidden = $("quiet-mode").value !== "on"));
   $("set-up").addEventListener("click", setUp);
   $("save").addEventListener("click", save);
   screens = await screenPicker($("screen-list"), (screen) => {

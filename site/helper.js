@@ -116,26 +116,31 @@ function setConnected(connected) {
   $("usb-state").textContent = connected ? "Connected." : "Not connected.";
 }
 
+// Until disconnected. A read error such as a buffer overrun is not the end: the port then
+// offers a new stream (seen while the device starts Wi-Fi).
 async function readLoop() {
-  const decoder = new TextDecoderStream();
-  const done = port.readable.pipeTo(decoder.writable).catch(() => {});
-  const reader = decoder.readable.getReader();
   reading = true;
-  try {
-    while (reading) {
-      const { value, done: finished } = await reader.read();
-      if (finished) break;
-      if (value) {
-        log(value);
-        hear(value);
-        hearStatus(value);
+  while (reading && port?.readable) {
+    const decoder = new TextDecoderStream();
+    const done = port.readable.pipeTo(decoder.writable).catch(() => {});
+    const reader = decoder.readable.getReader();
+    try {
+      while (reading) {
+        const { value, done: finished } = await reader.read();
+        if (finished) break;
+        if (value) {
+          log(value);
+          hear(value);
+          hearStatus(value);
+        }
       }
+    } catch (e) {
+      log(`\n[read error: ${e.message}; reading on]\n`);
+    } finally {
+      reader.releaseLock();
+      await done;
     }
-  } catch (e) {
-    log(`\n[read stopped: ${e.message}]\n`);
-  } finally {
-    reader.releaseLock();
-    await done;
+    await new Promise((r) => setTimeout(r, 100));
   }
 }
 

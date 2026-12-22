@@ -87,10 +87,17 @@ up from a phone with the device's access point instead (middle button, then top 
 </section>
 <section class="step" data-step="extras" hidden>
   <h3>A few more</h3>
-  <p class="row"><label class="check"><input type="checkbox" id="quiet-on"> No Wi-Fi at night, on battery:</label>
-  <input type="time" id="quiet-from" value="23:00" aria-label="From"> to <input type="time" id="quiet-to" value="06:00" aria-label="To"></p>
+  <p class="row"><label>No Wi-Fi at night, on battery
+  <select id="quiet-mode">
+    <option value="">Leave as it is</option>
+    <option value="off">None</option>
+    <option value="on">From... to...</option>
+  </select></label>
+  <span id="quiet-times" hidden><input type="time" id="quiet-from" value="23:00" aria-label="From"> to
+  <input type="time" id="quiet-to" value="06:00" aria-label="To"></span></p>
   <label>Status bar along the bottom
   <select id="status-bar">
+    <option value="">Leave as it is</option>
     <option value="press">After a button press</option>
     <option value="always">Always</option>
     <option value="off">Off</option>

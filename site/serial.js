@@ -26,19 +26,27 @@ export class Device {
     this.read();
   }
 
+  // Until the port is gone. A read error such as a buffer overrun is not the end: the port
+  // then offers a new stream (seen while the device starts Wi-Fi).
   async read() {
-    const decoder = new TextDecoderStream();
-    this.port.readable.pipeTo(decoder.writable).catch(() => {});
-    const reader = decoder.readable.getReader();
-    try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        this.heard = (this.heard + value).slice(-4000);
-        this.onText?.(value);
+    while (this.port?.readable) {
+      const decoder = new TextDecoderStream();
+      const piped = this.port.readable.pipeTo(decoder.writable).catch(() => {});
+      const reader = decoder.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          this.heard = (this.heard + value).slice(-4000);
+          this.onText?.(value);
+        }
+      } catch {
+        // try again with a new stream, if there is one
+      } finally {
+        reader.releaseLock();
+        await piped;
       }
-    } catch {
-      // unplugged
+      await new Promise((r) => setTimeout(r, 100));
     }
     this.writer = null;
   }
