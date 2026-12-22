@@ -187,7 +187,7 @@ pub const ROUTES: [Route; 42] = [
         post: false,
         path: "/scenes.json",
         content_type: "application/json",
-        doc: "The saved scenes: `{slot, scenes: [SCENE or null, 4 of them]}`; `slot` is the one shown. A scene posted to `/settings/scene` with `\"slot\": N` (0 to 3) is kept there and shown; without it, it replaces the shown one. No widgets removes slot 1 to 3, and puts slot 0 back to the Weather scene. The top and bottom buttons switch between saved scenes.",
+        doc: "The saved scenes: `{slot, scenes: [SCENE or null, 4 of them]}`; `slot` is the one shown. A scene posted to `/settings/scene` with `\"slot\": N` (0 to 3) is kept there and shown; without it, it replaces the shown one. No widgets removes slot 1 to 3, and puts slot 0 back to the default scene (Indoors and out). The top and bottom buttons switch between saved scenes.",
     },
     Route {
         endpoint: Endpoint::Schedule,

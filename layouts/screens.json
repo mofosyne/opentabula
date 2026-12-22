@@ -1,8 +1,24 @@
 [
   {
+    "id": "indoors",
+    "name": "Indoors and out",
+    "about": "The date large, the weather now, the temperature inside over the last two days, and the week ahead. Inside is the panel's own sensor (about ± 2 °C), or a room sensor if one is fitted.",
+    "needs": ["location"],
+    "scene": {
+      "grid": [40, 24],
+      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [14, 8], "settings": { "indoor": false } },
+        { "script": "../widgets/now.lua", "at": [14, 0], "size": [6, 8], "inputs": { "weather": "forecast" } },
+        { "script": "../widgets/sensors.lua", "at": [0, 8], "size": [20, 6], "settings": { "show": "temperature", "title": "Inside" }, "border": "top" },
+        { "script": "../widgets/days.lua", "at": [0, 14], "size": [20, 6], "inputs": { "weather": "forecast" }, "border": "top" }
+      ]
+    }
+  },
+  {
     "id": "weather",
     "name": "Weather",
-    "about": "Today and the next four days, filling the screen. Pick this if you are unsure.",
+    "about": "Today and the next four days, filling the screen.",
     "needs": ["location"],
     "scene": {
       "grid": [40, 24],
@@ -88,22 +104,6 @@
       "widgets": [
         { "script": "../widgets/clock.lua", "at": [0, 0], "size": [4, 2], "settings": { "time": true } },
         { "script": "../widgets/days.lua", "at": [0, 2], "size": [4, 2], "inputs": { "weather": "forecast" }, "settings": { "today": true } }
-      ]
-    }
-  },
-  {
-    "id": "indoors",
-    "name": "Indoors and out",
-    "about": "The date large, the weather now, the temperature inside over the last two days, and the week ahead. Inside is the panel's own sensor (about ± 2 °C), or a room sensor if one is fitted.",
-    "needs": ["location"],
-    "scene": {
-      "grid": [40, 24],
-      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
-      "widgets": [
-        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [14, 8], "settings": { "indoor": false } },
-        { "script": "../widgets/now.lua", "at": [14, 0], "size": [6, 8], "inputs": { "weather": "forecast" } },
-        { "script": "../widgets/sensors.lua", "at": [0, 8], "size": [20, 6], "settings": { "show": "temperature", "title": "Inside" }, "border": "top" },
-        { "script": "../widgets/days.lua", "at": [0, 14], "size": [20, 6], "inputs": { "weather": "forecast" }, "border": "top" }
       ]
     }
   },

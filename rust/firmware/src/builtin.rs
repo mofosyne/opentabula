@@ -116,6 +116,10 @@ pub fn library(script: &str, name: &str) -> Option<String> {
     library_for(package, &all, name).map(String::from)
 }
 
+/// The scene a device shows until the owner saves one: the date, the weather now and for the
+/// week, and the temperature inside. No clock, so nothing to redraw each minute.
+pub const DEFAULT_SCENE: &str = "indoors";
+
 /// A scene from `layouts/scenes/NAME.json`.
 pub fn scene(name: &str) -> Option<&'static str> {
     find(SCENES, name)

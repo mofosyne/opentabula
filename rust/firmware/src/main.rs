@@ -1742,9 +1742,9 @@ impl Device {
             self.remove_scene(slot);
             return;
         }
-        // An empty scene means the built-in Weather scene, kept as no saved text.
+        // An empty scene means the built-in default scene, kept as no saved text.
         let checked = match checked {
-            Ok((sources, placed)) if sources.is_empty() && placed.is_empty() => builtin::scene("weather")
+            Ok((sources, placed)) if sources.is_empty() && placed.is_empty() => builtin::scene(builtin::DEFAULT_SCENE)
                 .and_then(from_json)
                 .ok_or("no default scene".to_string())
                 .and_then(|v| check_scene(&v))
@@ -1917,7 +1917,7 @@ impl Device {
     /// read back from flash.
     fn show_saved_scene(&mut self) {
         let json = match self.config.scene.is_empty() {
-            true => builtin::scene("weather").unwrap_or("").to_string(),
+            true => builtin::scene(builtin::DEFAULT_SCENE).unwrap_or("").to_string(),
             false => self.config.scene.clone(),
         };
         let (sources, placed) = match from_json(&json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v)) {
@@ -2065,7 +2065,7 @@ impl Device {
             Question::Hosts { scene, hosts, slot } => {
                 // An empty text is the default scene.
                 let json =
-                    if scene.is_empty() { builtin::scene("weather").unwrap_or("").to_string() } else { scene.clone() };
+                    if scene.is_empty() { builtin::scene(builtin::DEFAULT_SCENE).unwrap_or("").to_string() } else { scene.clone() };
                 let Ok((sources, placed)) =
                     from_json(&json).ok_or("not JSON".to_string()).and_then(|v| check_scene(&v))
                 else {
@@ -4162,8 +4162,8 @@ fn main() {
     let suffix = format!("{:02x}{:02x}", mac[4], mac[5]);
     let hostname = format!("{SHARED_NAME}-{suffix}");
 
-    // A board with no saved scene shows the built-in Weather scene.
-    let saved_scene = from_json(&config.scene).or_else(|| builtin::scene("weather").and_then(from_json));
+    // A board with no saved scene shows the built-in default scene.
+    let saved_scene = from_json(&config.scene).or_else(|| builtin::scene(builtin::DEFAULT_SCENE).and_then(from_json));
     let shared = Arc::new(Mutex::new(Shared {
         schedule: config.schedule.clone(),
         slot: config.slot,

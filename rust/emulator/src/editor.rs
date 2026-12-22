@@ -363,7 +363,7 @@ mod tests {
             );
             ids.push(id.to_string());
         }
-        assert_eq!(ids.first().map(String::as_str), Some("weather"), "the one for someone unsure comes first");
+        assert_eq!(ids.first().map(String::as_str), Some("indoors"), "the default, for someone unsure, comes first");
     }
 
     #[test]

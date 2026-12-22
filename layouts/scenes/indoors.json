@@ -1,0 +1,10 @@
+{
+  "grid": [40, 24],
+  "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
+  "widgets": [
+    { "script":  "../widgets/clock.lua", "at":  [0, 0], "size":  [14, 8], "settings":  { "indoor":  false}},
+    { "script":  "../widgets/now.lua", "at":  [14, 0], "size":  [6, 8], "inputs":  { "weather":  "forecast" }},
+    { "script":  "../widgets/sensors.lua", "at":  [0, 8], "size":  [20, 6], "settings":  { "show":  "temperature", "title":  "Inside" }, "border":  "top" },
+    { "script":  "../widgets/days.lua", "at":  [0, 14], "size":  [20, 6], "inputs":  { "weather":  "forecast" }, "border":  "top" }
+  ]
+}

@@ -60,11 +60,13 @@ Home Assistant: [docs/opendisplay-firmware.md](docs/opendisplay-firmware.md).
 
 The device's web page offers these; its editor (`/editor`) places widgets freely. Drawn by the emulator with made-up sample data.
 
-| Weather (default) | Home |
+| Indoors and out (default) | Weather |
 |---|---|
-| ![Weather screen](docs/screens/weather.png) | ![Home screen: calendar and weather](docs/screens/home.png) |
-| **Agenda** | **News** |
-| ![Calendar screen: mostly calendar](docs/screens/agenda.png) | ![News screen: headlines from a feed](docs/screens/news.png) |
+| ![Indoors and out: the date, the weather now and for the week, and the temperature inside](docs/screens/indoors.png) | ![Weather screen](docs/screens/weather.png) |
+| **Home** | **Agenda** |
+| ![Home screen: calendar and weather](docs/screens/home.png) | ![Calendar screen: mostly calendar](docs/screens/agenda.png) |
+| **News** | |
+| ![News screen: headlines from a feed](docs/screens/news.png) | |
 
 ## Build and flash
 

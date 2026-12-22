@@ -621,8 +621,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 .iter()
                 .enumerate()
                 .map(|(i, text)| match text.is_empty() {
-                    // Slot 0 with no text is the built-in Weather scene.
-                    true if i == 0 => crate::builtin::scene("weather").and_then(from_json).unwrap_or(Value::Nil),
+                    // Slot 0 with no text is the built-in default scene.
+                    true if i == 0 => crate::builtin::scene(crate::builtin::DEFAULT_SCENE).and_then(from_json).unwrap_or(Value::Nil),
                     _ => from_json(text).unwrap_or(Value::Nil),
                 })
                 .collect();
