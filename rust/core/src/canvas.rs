@@ -1,6 +1,11 @@
-//! 800x480 1 bpp drawing, shared by the firmware and the PC renderer.
+//! 800x480 drawing, shared by the firmware and the PC renderer.
 //! Frame format: row-major, MSB leftmost, 1 = white. All drawing is clipped, and
 //! coordinates are limited so that no input can overflow or loop for long.
+//!
+//! Grey (docs/grey.md): a canvas may also have a tone plane, of the same format. A pixel's
+//! level is its bit in the frame and its bit in the tone plane: white 1 1, light grey 1 0,
+//! dark grey 0 1, black 0 0. The frame alone is then the picture in black and white, light
+//! grey as white and dark grey as black; without a tone plane that is all that is drawn.
 
 use crate::font::{Font, Glyph};
 
@@ -17,8 +22,29 @@ const MAX_POINTS: usize = 32;
 pub enum Color {
     Black,
     White,
+    /// Light grey: white in the frame, black in the tone plane.
+    Light,
+    /// Dark grey: black in the frame, white in the tone plane.
+    Dark,
 }
-pub use Color::{Black, White};
+pub use Color::{Black, Dark, Light, White};
+
+impl Color {
+    /// The pixel's bit in the frame, then in the tone plane.
+    fn bits(self) -> (bool, bool) {
+        match self {
+            White => (true, true),
+            Light => (true, false),
+            Dark => (false, true),
+            Black => (false, false),
+        }
+    }
+}
+
+/// Whether a tone plane holds any grey: it differs from its frame somewhere.
+pub fn has_grey(frame: &[u8], tone: &[u8]) -> bool {
+    frame != tone
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
@@ -43,24 +69,49 @@ pub fn text_width(font: &Font, text: &str) -> i32 {
 
 pub struct Canvas<'a> {
     frame: &'a mut [u8],
+    tone: Option<&'a mut [u8]>,
+}
+
+fn set_bit(byte: &mut u8, mask: u8, on: bool) {
+    if on {
+        *byte |= mask;
+    } else {
+        *byte &= !mask;
+    }
+}
+
+fn fill_byte(on: bool) -> u8 {
+    if on {
+        0xFF
+    } else {
+        0
+    }
 }
 
 impl<'a> Canvas<'a> {
-    /// `frame` must hold exactly one screen.
+    /// `frame` must hold exactly one screen. Grey draws as white (light) or black (dark).
     pub fn new(frame: &'a mut [u8]) -> Self {
         assert_eq!(frame.len(), FRAME_BYTES, "a frame is {FRAME_BYTES} bytes");
-        Canvas { frame }
+        Canvas { frame, tone: None }
+    }
+
+    /// With a tone plane for grey, the same size as the frame.
+    pub fn with_tone(frame: &'a mut [u8], tone: &'a mut [u8]) -> Self {
+        assert_eq!(frame.len(), FRAME_BYTES, "a frame is {FRAME_BYTES} bytes");
+        assert_eq!(tone.len(), FRAME_BYTES, "a tone plane is {FRAME_BYTES} bytes");
+        Canvas { frame, tone: Some(tone) }
     }
 
     fn pixel(&mut self, x: i32, y: i32, color: Color) {
         if !(0..WIDTH).contains(&x) || !(0..HEIGHT).contains(&y) {
             return;
         }
-        let byte = &mut self.frame[(y * (WIDTH / 8) + x / 8) as usize];
+        let at = (y * (WIDTH / 8) + x / 8) as usize;
         let mask = 0x80u8 >> (x % 8);
-        match color {
-            White => *byte |= mask,
-            Black => *byte &= !mask,
+        let (frame, tone) = color.bits();
+        set_bit(&mut self.frame[at], mask, frame);
+        if let Some(plane) = self.tone.as_deref_mut() {
+            set_bit(&mut plane[at], mask, tone);
         }
     }
 
@@ -77,7 +128,11 @@ impl<'a> Canvas<'a> {
         if x1 - x0 >= 8 {
             let bytes = (x1 - x0) / 8;
             let from = (y * (WIDTH / 8) + x0 / 8) as usize;
-            self.frame[from..from + bytes as usize].fill(if color == White { 0xFF } else { 0 });
+            let (frame, tone) = color.bits();
+            self.frame[from..from + bytes as usize].fill(fill_byte(frame));
+            if let Some(plane) = self.tone.as_deref_mut() {
+                plane[from..from + bytes as usize].fill(fill_byte(tone));
+            }
             x0 += bytes * 8;
         }
         for x in x0..x1 {
@@ -86,7 +141,11 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn clear(&mut self, color: Color) {
-        self.frame.fill(if color == White { 0xFF } else { 0 });
+        let (frame, tone) = color.bits();
+        self.frame.fill(fill_byte(frame));
+        if let Some(plane) = self.tone.as_deref_mut() {
+            plane.fill(fill_byte(tone));
+        }
     }
 
     pub fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Color) {

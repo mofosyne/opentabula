@@ -1,7 +1,7 @@
 //! Drawing, data and web rules. Mirrors the parts of tests/test_core.cpp that do
 //! not need the layout script host.
 
-use opentabula_core::canvas::{self, Align, Black, Canvas, White, FRAME_BYTES};
+use opentabula_core::canvas::{self, Align, Black, Canvas, Color, Dark, Light, White, FRAME_BYTES};
 use opentabula_core::font::{find_font, FONTS};
 use opentabula_core::json::to_json;
 use opentabula_core::pages::*;
@@ -21,6 +21,51 @@ fn drawn(draw: impl FnOnce(&mut Canvas)) -> Vec<u8> {
     canvas.clear(White);
     draw(&mut canvas);
     frame
+}
+
+/// The frame and tone plane after drawing on white, with a tone plane.
+fn drawn_grey(draw: impl FnOnce(&mut Canvas)) -> (Vec<u8>, Vec<u8>) {
+    let (mut frame, mut tone) = (vec![0u8; FRAME_BYTES], vec![0u8; FRAME_BYTES]);
+    let mut canvas = Canvas::with_tone(&mut frame, &mut tone);
+    canvas.clear(White);
+    draw(&mut canvas);
+    (frame, tone)
+}
+
+#[test]
+fn grey_levels() {
+    // Each level's bits, frame then tone: white 1 1, light 1 0, dark 0 1, black 0 0. A
+    // 3-pixel square goes through single pixels; a 40-pixel row also through whole bytes.
+    let levels: [(Color, u32, u32); 4] = [(White, 0, 0), (Light, 0, 1), (Dark, 1, 0), (Black, 1, 1)];
+    for (color, frame_black, tone_black) in levels {
+        let (frame, tone) = drawn_grey(|c| c.fill_rect(5, 5, 3, 3, color));
+        assert_eq!((black_pixels(&frame), black_pixels(&tone)), (9 * frame_black, 9 * tone_black), "{color:?}");
+        let (frame, tone) = drawn_grey(|c| c.fill_rect(3, 0, 40, 1, color));
+        assert_eq!((black_pixels(&frame), black_pixels(&tone)), (40 * frame_black, 40 * tone_black), "{color:?}");
+        let (mut frame, mut tone) = (vec![0u8; FRAME_BYTES], vec![0u8; FRAME_BYTES]);
+        Canvas::with_tone(&mut frame, &mut tone).clear(color);
+        let all = FRAME_BYTES as u32 * 8;
+        assert_eq!((black_pixels(&frame), black_pixels(&tone)), (all * frame_black, all * tone_black), "{color:?}");
+    }
+    // Without a tone plane, light draws as white and dark as black.
+    assert_eq!(black_pixels(&drawn(|c| c.fill_rect(0, 0, 10, 10, Light))), 0);
+    assert_eq!(black_pixels(&drawn(|c| c.fill_rect(0, 0, 10, 10, Dark))), 100);
+    // The frame alone is the same picture either way.
+    let (frame, _) = drawn_grey(|c| c.fill_circle(100, 100, 30, Dark));
+    assert_eq!(frame, drawn(|c| c.fill_circle(100, 100, 30, Dark)));
+    // Grey over black, and black over grey: the last drawn wins in both planes.
+    let (frame, tone) = drawn_grey(|c| {
+        c.fill_rect(0, 0, 16, 1, Black);
+        c.fill_rect(0, 0, 8, 1, Light);
+    });
+    assert_eq!((frame[0], tone[0], frame[1], tone[1]), (0xFF, 0x00, 0x00, 0x00));
+    // No grey: the planes are equal.
+    let (frame, tone) = drawn_grey(|c| {
+        c.text(&FONTS[0], 10, 10, "Hello", Black, Align::Left, 0);
+    });
+    assert!(!canvas::has_grey(&frame, &tone));
+    let (frame, tone) = drawn_grey(|c| c.line(0, 0, 50, 50, 2, Light));
+    assert!(canvas::has_grey(&frame, &tone));
 }
 
 #[test]

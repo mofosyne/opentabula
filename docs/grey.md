@@ -1,6 +1,6 @@
 # Grey levels: plan
 
-**Status, 2026-12-22:** planned. The panel shows 4 levels with our own waveforms (`panel grey`
+**Status, 2026-12-22:** planned; step 1 done (the canvas draws Light and Dark). The panel shows 4 levels with our own waveforms (`panel grey`
 on the USB console; [CONTEXT.md](CONTEXT.md#grey-levels-trial-2026-12-22)). Nothing draws in grey yet.
 
 ## The idea: keep the 1-bit frame, add a second plane
