@@ -68,25 +68,44 @@ The device's web page offers these; its editor (`/editor`) places widgets freely
 
 ## Build and flash
 
+Most people should use the [web installer](https://mofosyne.github.io/opentabula/install.html)
+(Chrome or Edge). To build from source:
+
 On battery the device may be asleep, and asleep it has no USB port: press its middle button
 to wake it first. It stays awake while a computer is connected.
 
-Needs PlatformIO. With the board on USB:
+Needs the Rust toolchain for the ESP32-S3 (espup) and the ESP-IDF that PlatformIO installs;
+setup is in [rust-trial/README.md](rust-trial/README.md#setup-linux-as-done-on-2026-11-29).
+With the board on USB:
 
 ```bash
-~/.platformio/penv/bin/pio run -d firmware -t upload
+rust/firmware/flash.sh
 ```
 
-Then give it your Wi-Fi network: either from a phone (middle button, then top
-button; see [Access point](#access-point)), or over USB, which can also set a
-location:
+That builds and writes the application; settings and kept data stay. Use it, not plain
+`cargo build`, which can link old C code with new Rust code. Once, when coming from the C++
+firmware, write the bootloader and partition table too (settings stay, kept data starts
+empty):
 
 ```bash
-~/.platformio/penv/bin/python tools/set_wifi.py
+rust/firmware/flash.sh full
 ```
 
-Console commands, over `pio device monitor`: `status`, `wifi SSID PASSWORD`,
-`location LAT LON NAME`, `fetch`, `redraw`, `settings`, `ap`, `forget`.
+`PORT=/dev/ttyACM1` picks another port. Then give it your Wi-Fi network: either from a phone
+(middle button, then top button; see [Access point](#access-point)), or over USB, which can
+also set a location (needs Python with pyserial):
+
+```bash
+python3 tools/set_wifi.py
+```
+
+Console commands, over any serial terminal at 115200 baud (for example
+`python3 -m serial.tools.miniterm /dev/ttyACM0 115200`): `status`, `wifi SSID PASSWORD`,
+`location LAT LON [NAME]`, `fetch`, `redraw`, `settings`, `ap`, `forget`. Anything else prints
+the full list.
+
+The frozen C++ firmware in `firmware/` still builds with PlatformIO
+(`pio run -d firmware -t upload`), but is no longer offered.
 
 A short press of the middle button opens the settings page, which shows the IP
 address, network status and a QR code for the web page. Press it again to go
