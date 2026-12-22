@@ -91,3 +91,21 @@ img.screen { width: 100%; max-width: 800px; border: 1px solid var(--line); borde
 #map { position: relative; max-width: 720px; cursor: crosshair; }
 #map img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; }
 #pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #d33; border: 2px solid #fff; pointer-events: none; }
+
+.pie { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; margin: 10px 0 18px; }
+.pie svg { flex: none; }
+.pie table { flex: 1 1 260px; width: auto; }
+.slice { stroke: var(--paper); stroke-width: 2; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.s1 { fill: #257de0; background: #257de0; }
+.s2 { fill: #f47230; background: #f47230; }
+.s3 { fill: #00b894; background: #00b894; }
+.s4 { fill: #f2a600; background: #f2a600; }
+@media (prefers-color-scheme: dark) {
+  .s1 { fill: #338ced; background: #338ced; }
+  .s2 { fill: #e76624; background: #e76624; }
+  .s3 { fill: #00a888; background: #00a888; }
+  .s4 { fill: #d28e05; background: #d28e05; }
+}
+details { margin: 6px 0 14px; }
+summary { cursor: pointer; color: var(--muted); }

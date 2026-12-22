@@ -78,6 +78,22 @@ the cell is flat.
 - **What a fetch costs** over a plain wake.
 - **Other cells, temperatures and ageing.** The curve shifts with each.
 
-Estimates from the wake log, before this test (assume 2000 mAh and the awake current above; leave
-out the sleep current): a 3-minute clock with a fetch every 30 minutes is awake about 2.3 % of the
-time, about 33 mAh a day at 60 mA, so at most about 2 months per charge.
+## Cost of each action (estimates)
+
+The awake current above times how long each wake lasts. The wake lengths are from the wake log of the
+same board before this test (1127 wakes in 52 hours). All assume 60 mA; a wake without Wi-Fi
+probably draws less.
+
+| Action | Awake | Charge | Per 1000 mAh |
+|---|---|---|---|
+| Clock redraw (no Wi-Fi) | about 3.3 s | about 0.055 mAh | about 18,000 |
+| Fetch (Wi-Fi, then a redraw) | about 10 s | about 0.17 mAh | about 6,000 |
+| Sensor reading | about 1 s | about 0.017 mAh | about 60,000 |
+| An hour awake, as in this test | 3600 s | about 60 mAh | about 17 hours |
+| An hour asleep | | not measured | |
+
+A 3-minute clock with a fetch every 30 minutes is awake about 2.3 % of the time, about 33 mAh a day,
+so at most about 2 months per charge before the sleep current; the firmware slows the clock as the
+battery runs down, which stretches that. The
+[battery page](https://mofosyne.github.io/opentabula/battery.html) on the website works this out
+for any setup.

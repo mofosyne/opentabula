@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+<title>Battery life: OpenTabula</title>
+<meta name="description" content="How long a charge lasts for a given OpenTabula setup, worked out in your browser from one measured drain test.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="name" href="./">OpenTabula</a>
+  <nav><a href="./">Home</a><a href="install.html">Install</a><a href="widgets.html">Widgets</a><a href="helper.html">Helper</a><a href="battery.html" aria-current="page">Battery</a><a href="docs.html">Docs</a><a href="https://github.com/mofosyne/opentabula">GitHub</a></nav>
+</header>
+<main>
+<h1>Battery life</h1>
+<p class="lede">How long a charge might last, for the setup you choose. Worked out in this page; nothing
+is sent anywhere. An estimate from one drain test on one board, not a promise.</p>
+
+<form id="calc">
+<fieldset>
+  <legend>Your setup</legend>
+  <div class="row">
+    <label>Clock on the screen
+      <select id="clock">
+        <option value="auto" selected>Yes, slowed as the battery runs down (as the firmware does)</option>
+        <option value="3">Yes, every 3 minutes</option>
+        <option value="15">Yes, every 15 minutes</option>
+        <option value="60">Yes, hourly</option>
+        <option value="0">No clock</option>
+      </select>
+    </label>
+    <label>Fetch data every (minutes)
+      <input id="fetch" type="number" min="5" max="1440" step="5" value="30">
+    </label>
+  </div>
+  <div class="row">
+    <label>Quiet hours, no fetching (hours a day)
+      <input id="quiet" type="number" min="0" max="23" step="1" value="7">
+    </label>
+    <label>Sensor log every (minutes, 0 for off)
+      <input id="sensor" type="number" min="0" max="1440" step="5" value="60">
+    </label>
+    <label>Battery (mAh)
+      <input id="mah" type="number" min="100" max="20000" step="100" value="2000">
+    </label>
+  </div>
+</fieldset>
+<details>
+  <summary>Figures used (change them if you have measured your own)</summary>
+  <div class="row">
+    <label>Current while awake (mA)
+      <input id="awake" type="number" min="1" max="500" step="1" value="60">
+    </label>
+    <label>Current while asleep (µA)
+      <input id="sleep" type="number" min="1" max="5000" step="10" value="200">
+    </label>
+  </div>
+  <div class="row">
+    <label>Clock redraw wake (s)
+      <input id="redraw_s" type="number" min="0.1" max="60" step="0.1" value="3.3">
+    </label>
+    <label>Fetch wake (s)
+      <input id="fetch_s" type="number" min="0.1" max="120" step="0.1" value="10">
+    </label>
+    <label>Sensor wake (s)
+      <input id="sensor_s" type="number" min="0.1" max="60" step="0.1" value="1">
+    </label>
+  </div>
+</details>
+</form>
+
+<div id="result" aria-live="polite">
+  <noscript><p>This page needs JavaScript to work out the estimate.</p></noscript>
+</div>
+
+<h2>Where the figures come from</h2>
+<table>
+<tr><th>Figure</th><th>Value</th><th>Source</th></tr>
+<tr><td>Current while awake</td><td>about 60 mA</td><td>Measured run time, calculated current: a
+<a href="https://github.com/mofosyne/opentabula/tree/main/docs/experiments/2026-12-20-battery-drain">drain test</a>
+kept awake with Wi-Fi on ran 33.1 hours. 60 mA if the cell holds its rated 2000 mAh; the board cannot
+measure current. A clock redraw does not use Wi-Fi and probably draws less, so the estimate errs short.</td></tr>
+<tr><td>Current while asleep</td><td>200 µA (a guess)</td><td><strong>Not measured.</strong> Set on the
+high side on purpose, so the estimate is more likely short than long. It matters most for setups with
+no clock.</td></tr>
+<tr><td>Clock redraw wake</td><td>about 3.3 s</td><td>Measured in the wake log of one board.</td></tr>
+<tr><td>Fetch wake</td><td>about 10 s</td><td>Measured in the wake log of one board; more on a slow network.</td></tr>
+<tr><td>Sensor wake</td><td>about 1 s</td><td><a href="https://github.com/mofosyne/opentabula/blob/main/docs/sensors.md">sensors.md</a></td></tr>
+<tr><td>Clock slowing</td><td>3 min above 50 %, 15 min from 25 %, then hourly</td><td>The firmware's rule
+(<a href="https://github.com/mofosyne/opentabula/blob/main/docs/sleep.md">sleep.md</a>), on the measured charge curve.</td></tr>
+</table>
+<p class="muted">Left out: a fetch and a clock redraw that fall together (counted twice, so the estimate
+errs short), button presses and the settings page, ageing, and cold. Quiet hours hold back fetches only;
+the clock still redraws. Discussion: <a href="https://github.com/mofosyne/opentabula/issues/15">issue 15</a>.</p>
+</main>
+<footer><p class="muted">Everything on this page is worked out in your browser.</p></footer>
+<script src="battery.js"></script>
+</body>
+</html>
