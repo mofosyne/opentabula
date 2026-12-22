@@ -789,7 +789,7 @@ pub fn mark_serving(frame: &mut [u8], placed: &[Placed], slots: &Value) {
         return;
     }
     // A square with a square in it, on a white rim so it shows on black too.
-    let mut canvas = Canvas::new(frame);
+    let mut canvas = Canvas::planes(frame);
     canvas.fill_rect(784, 464, 16, 16, White);
     canvas.fill_rect(786, 466, 12, 12, Black);
     canvas.fill_rect(788, 468, 8, 8, White);
@@ -801,7 +801,7 @@ pub fn mark_serving(frame: &mut [u8], placed: &[Placed], slots: &Value) {
 fn draw_border(frame: &mut [u8], p: &Placed, box_w: usize, box_h: usize) {
     if p.border == "round" {
         let (x, y) = ((p.at.0 * CELL_W) as i32, (p.at.1 * CELL_H) as i32);
-        draw_round_box(&mut Canvas::new(frame), x, y, box_w as i32, box_h as i32);
+        draw_round_box(&mut Canvas::planes(frame), x, y, box_w as i32, box_h as i32);
         return;
     }
     let [top, bottom, left, right] = border_edges(&p.border);
@@ -809,7 +809,7 @@ fn draw_border(frame: &mut [u8], p: &Placed, box_w: usize, box_h: usize) {
         return;
     }
     let (x0, y0) = (p.at.0 * CELL_W, p.at.1 * CELL_H);
-    let mut canvas = Canvas::new(frame);
+    let mut canvas = Canvas::planes(frame);
     let (w, h) = (box_w as i32, box_h as i32);
     let (x, y) = (x0 as i32, y0 as i32);
     if top {
@@ -871,10 +871,11 @@ pub fn draw(
     manifests: Manifests,
     libraries: Option<SceneLibraries>,
 ) -> Outcome {
-    assert_eq!(frame.len(), FRAME_BYTES);
+    // One screen, or two: the frame and its tone plane (docs/grey.md).
+    assert!(frame.len() == FRAME_BYTES || frame.len() == 2 * FRAME_BYTES);
     frame.fill(0xFF);
     let mut total = Outcome { ok: true, ..Default::default() };
-    let mut own = vec![0xFF; FRAME_BYTES];
+    let mut own = vec![0xFF; frame.len()];
     for p in placed {
         let (box_w, box_h) = (p.size.0 * CELL_W, p.size.1 * CELL_H);
         own.fill(0xFF);
@@ -899,7 +900,7 @@ pub fn draw(
         };
         if !outcome.ok {
             own.fill(0xFF);
-            let mut canvas = Canvas::new(&mut own);
+            let mut canvas = Canvas::planes(&mut own);
             canvas.rect(0, 0, box_w as i32, box_h as i32, Black);
             if let Some(font) = find_font("sans18") {
                 let message = format!("{name}: {}", outcome.error);
@@ -923,10 +924,12 @@ pub fn draw(
         // Copy the box: cells are whole bytes wide (200 pixels = 25 bytes).
         let row_bytes = 800 / 8;
         let (x0, y0) = (p.at.0 * CELL_W / 8, p.at.1 * CELL_H);
-        for y in 0..box_h {
-            let from = y * row_bytes;
-            let to = (y0 + y) * row_bytes + x0;
-            frame[to..to + box_w / 8].copy_from_slice(&own[from..from + box_w / 8]);
+        for plane in (0..frame.len()).step_by(FRAME_BYTES) {
+            for y in 0..box_h {
+                let from = plane + y * row_bytes;
+                let to = plane + (y0 + y) * row_bytes + x0;
+                frame[to..to + box_w / 8].copy_from_slice(&own[from..from + box_w / 8]);
+            }
         }
         draw_border(frame, p, box_w, box_h);
     }

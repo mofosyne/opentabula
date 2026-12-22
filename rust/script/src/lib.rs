@@ -181,7 +181,8 @@ struct Run<'a> {
     started: Instant,
 }
 
-/// Draws `source` into `frame` (800x480, 1 bit). `slots` is a map of slot name
+/// Draws `source` into `frame` (800x480, 1 bit; or two screens, the frame and its tone
+/// plane for grey, docs/grey.md). `slots` is a map of slot name
 /// to value. On failure the frame holds whatever was drawn; the caller decides.
 pub fn run(source: &str, name: &str, frame: &mut [u8], slots: &Value, context: Context, limits: Limits) -> Outcome {
     run_with_libraries(source, name, frame, slots, context, limits, None)
@@ -214,7 +215,7 @@ pub fn run_widget(
     limits: Limits,
     libraries: Option<Libraries>,
 ) -> Outcome {
-    assert_eq!(frame.len(), FRAME_BYTES);
+    assert!(frame.len() == FRAME_BYTES || frame.len() == 2 * FRAME_BYTES, "one screen, or with its tone plane");
     run_inner(0, source, name, frame, slots, settings, None, None, context, limits, libraries).0
 }
 
@@ -438,11 +439,13 @@ unsafe fn bytes<'a>(s: *const c_char, len: usize) -> &'a [u8] {
     }
 }
 
+/// BLACK 0, WHITE 1, LIGHT 2, DARK 3 (host.c); anything else as white, as before grey.
 fn color(c: c_int) -> Color {
-    if c == 0 {
-        Color::Black
-    } else {
-        Color::White
+    match c {
+        0 => Color::Black,
+        2 => Color::Light,
+        3 => Color::Dark,
+        _ => Color::White,
     }
 }
 
@@ -467,12 +470,12 @@ unsafe extern "C" fn ot_log(ctx: *mut c_void, s: *const c_char, len: usize) {
 
 #[no_mangle]
 unsafe extern "C" fn ot_draw_clear(ctx: *mut c_void, c: c_int) {
-    Canvas::new(run_of(ctx).frame).clear(color(c));
+    Canvas::planes(run_of(ctx).frame).clear(color(c));
 }
 
 #[no_mangle]
 unsafe extern "C" fn ot_draw_rect(ctx: *mut c_void, x: c_int, y: c_int, w: c_int, h: c_int, c: c_int, fill: c_int) {
-    let mut canvas = Canvas::new(run_of(ctx).frame);
+    let mut canvas = Canvas::planes(run_of(ctx).frame);
     if fill != 0 {
         canvas.fill_rect(x, y, w, h, color(c));
     } else {
@@ -482,12 +485,12 @@ unsafe extern "C" fn ot_draw_rect(ctx: *mut c_void, x: c_int, y: c_int, w: c_int
 
 #[no_mangle]
 unsafe extern "C" fn ot_draw_line(ctx: *mut c_void, x0: c_int, y0: c_int, x1: c_int, y1: c_int, w: c_int, c: c_int) {
-    Canvas::new(run_of(ctx).frame).line(x0, y0, x1, y1, w, color(c));
+    Canvas::planes(run_of(ctx).frame).line(x0, y0, x1, y1, w, color(c));
 }
 
 #[no_mangle]
 unsafe extern "C" fn ot_draw_circle(ctx: *mut c_void, x: c_int, y: c_int, r: c_int, c: c_int, fill: c_int) {
-    let mut canvas = Canvas::new(run_of(ctx).frame);
+    let mut canvas = Canvas::planes(run_of(ctx).frame);
     if fill != 0 {
         canvas.fill_circle(x, y, r, color(c));
     } else {
@@ -498,7 +501,7 @@ unsafe extern "C" fn ot_draw_circle(ctx: *mut c_void, x: c_int, y: c_int, r: c_i
 #[no_mangle]
 unsafe extern "C" fn ot_draw_polygon(ctx: *mut c_void, xs: *const c_int, ys: *const c_int, n: c_int, c: c_int) {
     let points: Vec<(i32, i32)> = (0..n.max(0) as usize).map(|i| (*xs.add(i), *ys.add(i))).collect();
-    Canvas::new(run_of(ctx).frame).fill_polygon(&points, color(c));
+    Canvas::planes(run_of(ctx).frame).fill_polygon(&points, color(c));
 }
 
 #[no_mangle]
@@ -520,7 +523,7 @@ unsafe extern "C" fn ot_draw_text(
         _ => Align::Left,
     };
     let text = String::from_utf8_lossy(bytes(s, len));
-    Canvas::new(run_of(ctx).frame).text(font, x, y, &text, color(c), align, max_w)
+    Canvas::planes(run_of(ctx).frame).text(font, x, y, &text, color(c), align, max_w)
 }
 
 #[no_mangle]
@@ -1108,7 +1111,7 @@ pub fn api_markdown() -> String {
     ];
     let mut out = String::from(
         "# Draw API\n\nGenerated from `rust/script/src/lib.rs`.\n\nA script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are \
-         BLACK and WHITE, and (0, 0) is the top left.\n\n| Call | What it does |\n|---|---|\n",
+         BLACK, WHITE, LIGHT and DARK, and (0, 0) is the top left. LIGHT and DARK are greys; drawn in black and white (the device until it draws grey, docs/grey.md), LIGHT shows as white and DARK as black.\n\n| Call | What it does |\n|---|---|\n",
     );
     for (signature, doc) in entries {
         out.push_str(&format!("| `{signature}` | {doc} |\n"));

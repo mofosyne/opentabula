@@ -95,6 +95,16 @@ impl<'a> Canvas<'a> {
         Canvas { frame, tone: None }
     }
 
+    /// `planes` holds one screen, or two: the frame, then its tone plane.
+    pub fn planes(planes: &'a mut [u8]) -> Self {
+        if planes.len() == 2 * FRAME_BYTES {
+            let (frame, tone) = planes.split_at_mut(FRAME_BYTES);
+            Canvas::with_tone(frame, tone)
+        } else {
+            Canvas::new(planes)
+        }
+    }
+
     /// With a tone plane for grey, the same size as the frame.
     pub fn with_tone(frame: &'a mut [u8], tone: &'a mut [u8]) -> Self {
         assert_eq!(frame.len(), FRAME_BYTES, "a frame is {FRAME_BYTES} bytes");

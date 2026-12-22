@@ -23,9 +23,38 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 }
 
 /// 800x480, 1-bit greyscale, stored uncompressed (about 48 KB). `frame` must
-/// hold one screen.
+/// hold one screen, or two: the frame and its tone plane (docs/grey.md). With grey
+/// in them, the PNG has 2 bits a pixel: 0 black, 1 dark, 2 light, 3 white.
 pub fn encode_png(frame: &[u8]) -> Vec<u8> {
+    if frame.len() == 2 * FRAME_BYTES {
+        let (base, tone) = frame.split_at(FRAME_BYTES);
+        if crate::canvas::has_grey(base, tone) {
+            return encode_grey(base, tone);
+        }
+        return encode_region(base, 0, 0, WIDTH as u32, HEIGHT as u32);
+    }
     encode_region(frame, 0, 0, WIDTH as u32, HEIGHT as u32)
+}
+
+/// The whole screen with 2 bits a pixel: the frame's bit high, the tone plane's low.
+fn encode_grey(frame: &[u8], tone: &[u8]) -> Vec<u8> {
+    let row = (WIDTH / 8) as usize;
+    let mut raw = Vec::with_capacity((2 * row + 1) * HEIGHT as usize);
+    for (line, tones) in frame.chunks_exact(row).zip(tone.chunks_exact(row)) {
+        raw.push(0);
+        for (&f, &t) in line.iter().zip(tones) {
+            // Each byte of 8 pixels becomes two of 4, MSB leftmost.
+            for half in [4, 0] {
+                let mut out = 0u8;
+                for i in (0..4).rev() {
+                    let bit = half + i;
+                    out = out << 2 | ((f >> bit) & 1) << 1 | ((t >> bit) & 1);
+                }
+                raw.push(out);
+            }
+        }
+    }
+    png_of(&raw, WIDTH as u32, HEIGHT as u32, 2)
 }
 
 /// A box of the screen as a PNG, in the same format: `x` and `width` in pixels, both multiples of
@@ -44,6 +73,11 @@ pub fn encode_region(frame: &[u8], x: u32, y: u32, width: u32, height: u32) -> V
         raw.extend(&line[first..first + bytes]);
     }
 
+    png_of(&raw, width, height, 1)
+}
+
+/// A greyscale PNG of `raw` (scanlines, each a filter byte and the row), `depth` bits a pixel.
+fn png_of(raw: &[u8], width: u32, height: u32, depth: u8) -> Vec<u8> {
     // A zlib stream of stored blocks.
     let mut zlib = vec![0x78, 0x01];
     let blocks = raw.chunks(0xFFFF).count();
@@ -55,7 +89,7 @@ pub fn encode_region(frame: &[u8], x: u32, y: u32, width: u32, height: u32) -> V
         zlib.extend(block);
     }
     let (mut a, mut b) = (1u32, 0u32); // Adler-32
-    for &byte in &raw {
+    for &byte in raw {
         a = (a + u32::from(byte)) % 65521;
         b = (b + a) % 65521;
     }
@@ -64,7 +98,7 @@ pub fn encode_region(frame: &[u8], x: u32, y: u32, width: u32, height: u32) -> V
     let mut header = Vec::new();
     header.extend(width.to_be_bytes());
     header.extend(height.to_be_bytes());
-    header.extend([1, 0, 0, 0, 0]); // 1 bit, greyscale, default methods
+    header.extend([depth, 0, 0, 0, 0]); // greyscale, default methods
 
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     chunk(&mut out, b"IHDR", &header);

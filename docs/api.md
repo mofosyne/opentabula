@@ -60,7 +60,7 @@ Only while the settings page is open on the device (middle button, or its access
 
 Generated from `rust/script/src/lib.rs`.
 
-A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are BLACK and WHITE, and (0, 0) is the top left.
+A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are BLACK, WHITE, LIGHT and DARK, and (0, 0) is the top left. LIGHT and DARK are greys; drawn in black and white (the device until it draws grey, docs/grey.md), LIGHT shows as white and DARK as black.
 
 | Call | What it does |
 |---|---|

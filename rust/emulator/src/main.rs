@@ -326,7 +326,8 @@ fn draw(options: &Options, slots: &Value) -> Result<(Vec<u8>, Outcome), String> 
 }
 
 fn draw_live(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>, Outcome), String> {
-    let mut frame = vec![0xFF; FRAME_BYTES];
+    // The frame and its tone plane, for grey (docs/grey.md).
+    let mut frame = vec![0xFF; 2 * FRAME_BYTES];
     if options.settings {
         let info = SettingsInfo {
             ssid: "ExampleNetwork".into(),
@@ -342,7 +343,7 @@ fn draw_live(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>,
                 .unwrap_or_default(),
             code: "ABCD-EFGH".into(),
         };
-        draw_settings(&mut opentabula_core::canvas::Canvas::new(&mut frame), &info);
+        draw_settings(&mut opentabula_core::canvas::Canvas::planes(&mut frame), &info);
         return Ok((frame, Outcome { ok: true, ..Default::default() }));
     }
     if options.layout.extension().is_some_and(|e| e == "json") {
@@ -477,7 +478,8 @@ fn draw_scene_live(
             data.set(id, set.clone());
         }
     }
-    let mut frame = vec![0xFF; FRAME_BYTES];
+    // The frame and its tone plane, for grey (docs/grey.md).
+    let mut frame = vec![0xFF; 2 * FRAME_BYTES];
     // The host has already checked the name: it cannot leave the folder.
     let find = |_: &str, library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
     let context = context(options, 800, 480);
@@ -528,7 +530,8 @@ fn report(outcome: &Outcome) {
 fn write_image(path: &Path, frame: &[u8]) -> Result<(), String> {
     let bytes = if path.extension().is_some_and(|e| e == "pbm") {
         let mut pbm = b"P4\n800 480\n".to_vec();
-        pbm.extend(frame.iter().map(|b| !b));
+        // Black and white: grey as a device without it shows it.
+        pbm.extend(frame[..FRAME_BYTES].iter().map(|b| !b));
         pbm
     } else {
         encode_png(frame)

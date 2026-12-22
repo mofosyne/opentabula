@@ -66,6 +66,11 @@ fn grey_levels() {
     assert!(!canvas::has_grey(&frame, &tone));
     let (frame, tone) = drawn_grey(|c| c.line(0, 0, 50, 50, 2, Light));
     assert!(canvas::has_grey(&frame, &tone));
+    // A PNG of both planes: 2 bits a pixel with grey (byte 24 is the depth), 1 without.
+    let both = [frame.clone(), tone].concat();
+    assert_eq!(encode_png(&both)[24], 2);
+    assert_eq!(encode_png(&[frame.clone(), frame.clone()].concat()), encode_png(&frame));
+    assert_eq!(encode_png(&frame)[24], 1);
 }
 
 #[test]

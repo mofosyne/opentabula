@@ -97,8 +97,13 @@ enum {
     JSON_DEPTH = 32,
     LIBRARY_NAME_LIMIT = 32,
     BLACK = 0,
-    WHITE = 1
+    WHITE = 1,
+    LIGHT = 2, /* grey, docs/grey.md: white where the device has no grey */
+    DARK = 3   /* and black there */
 };
+
+/* A colour as given: one of the four, else white for any other non-zero, as before grey. */
+static int to_color(int v) { return v == BLACK || v == LIGHT || v == DARK ? v : WHITE; }
 
 #define LIBRARIES_KEY "opentabula.libraries"
 
@@ -193,7 +198,7 @@ static int option_bool(lua_State *L, int opts, const char *key) {
     return v;
 }
 
-static int option_color(lua_State *L, int opts) { return option_int(L, opts, "color", BLACK) ? WHITE : BLACK; }
+static int option_color(lua_State *L, int opts) { return to_color(option_int(L, opts, "color", BLACK)); }
 
 /* The returned string stays valid: it is anchored by the options table. */
 static const char *option_string(lua_State *L, int opts, const char *key, const char *fallback) {
@@ -216,7 +221,7 @@ static void *ctx_of(lua_State *L) {
 /* ------------------------------------------------------------ draw API */
 
 static int api_clear(lua_State *L) {
-    int c = luaL_optinteger(L, 1, WHITE) ? WHITE : BLACK;
+    int c = to_color((int)luaL_optinteger(L, 1, WHITE));
     ot_draw_clear(ctx_of(L), c);
     return 0;
 }
@@ -1264,7 +1269,9 @@ static void open_sandbox(lua_State *L) {
     } constants[] = {{"WIDTH", run_of(L)->context->width},
                      {"HEIGHT", run_of(L)->context->height},
                      {"BLACK", BLACK},
-                     {"WHITE", WHITE}};
+                     {"WHITE", WHITE},
+                     {"LIGHT", LIGHT},
+                     {"DARK", DARK}};
     for (size_t i = 0; i < sizeof constants / sizeof constants[0]; i++) {
         lua_pushinteger(L, constants[i].value);
         lua_setglobal(L, constants[i].name);

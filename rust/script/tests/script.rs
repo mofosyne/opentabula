@@ -1,7 +1,7 @@
 use opentabula_core::canvas::FRAME_BYTES;
+use opentabula_core::json::from_json;
 use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
-use opentabula_core::json::from_json;
 use opentabula_script::fetch::{FetchEnv, FetchOutcome, HttpReply};
 use opentabula_script::{run, run_fetch, run_request, run_widget, run_with_libraries, Context, Limits};
 
@@ -813,4 +813,22 @@ fn ical_parse_refuses_what_it_should() {
     );
     assert!(outcome.ok, "{}", outcome.error);
     assert_eq!(log.trim(), "0 2026-11-28");
+}
+
+#[test]
+fn grey_colours() {
+    // LIGHT and DARK, with a tone plane (docs/grey.md): the frame then the tone plane.
+    let script = "function render() rect(0, 0, 8, 1, {fill = true, color = LIGHT}) \
+                  rect(8, 0, 8, 1, {fill = true, color = DARK}) end";
+    let mut planes = vec![0xFF; 2 * FRAME_BYTES];
+    let outcome = run(script, "grey.lua", &mut planes, &slots(), context(), Limits::default());
+    assert!(outcome.ok, "{}", outcome.error);
+    assert_eq!((planes[0], planes[1]), (0xFF, 0x00), "the frame: light white, dark black");
+    assert_eq!((planes[FRAME_BYTES], planes[FRAME_BYTES + 1]), (0x00, 0xFF), "the tone plane: the other way");
+    // One plane: the same frame. A colour that is none of the four draws white, as before.
+    let (outcome, frame) = draw(script);
+    assert!(outcome.ok, "{}", outcome.error);
+    assert_eq!(frame[..2], planes[..2]);
+    let (_, frame) = draw("function render() clear(BLACK) rect(0, 0, 8, 1, {fill = true, color = 7}) end");
+    assert_eq!((frame[0], frame[1]), (0xFF, 0x00));
 }
