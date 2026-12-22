@@ -1,11 +1,9 @@
-# Battery
+# Battery drain test, 2026-12
 
-What has been measured on the battery, and how. One board, one battery, one run so far: treat the
+The first measurement of the battery, and how it was made. One board, one battery, one run so far: treat the
 numbers as a first measurement, not a specification. Tracked in
 [issue 15](https://github.com/mofosyne/opentabula/issues/15), a battery life calculator for the
 website.
-
-## Drain test, 2026-12-20
 
 **Why:** to replace the typical lithium curve in `rust/core/src/power.rs` with one measured on this
 battery, and to check the low and empty voltages.
@@ -21,15 +19,19 @@ run time gone is about the share of charge used.
   (a reading about every 4.5 minutes), status bar always on.
 - Unplugged full at 4.15 V, 2026-12-20 13:28 UTC. Room temperature, indoors; the chip read 36 to
   41 °C, the panel 25 to 28 °C.
-- Ended when the firmware saw 3.40 V twice ([sleep.md](sleep.md), "Low and empty battery").
+- Ended when the firmware saw 3.40 V twice ([sleep.md](../../sleep.md), "Low and empty battery").
 
-**Log:** [data/drain-test-2026-12.csv](data/drain-test-2026-12.csv), copied from the device's
+**Log:** [log.csv](log.csv), copied from the device's
 `/sensors.csv`. Rows marked `awake` are the test; the `timer` rows after it are the hourly checks of
 the empty device; the last, `button`, is the wake after it was plugged in. The first rows, before
-13:28 UTC, are on USB. Columns: [sensors.md](sensors.md). Volts are read while awake, under load, so
+13:28 UTC, are on USB. Columns: [sensors.md](../../sensors.md). Volts are read while awake, under load, so
 a little below the resting voltage.
 
 ## Results
+
+![Volts over the 33 hours, and charge left at each voltage beside the typical curve](curve.svg)
+
+The picture is drawn from the log by `python3 plot.py log.csv curve.svg` (no other packages).
 
 - **Run time:** 33.1 hours, from 4.15 V to 3.40 V.
 - **Current while awake:** about 60 mA, if the cell holds its rated 2000 mAh (calculated, not

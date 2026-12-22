@@ -82,7 +82,7 @@ impl Charge {
 }
 
 /// About 13 % and 0 on [`percent`]'s curve. Low came about 4 hours before empty in the drain
-/// test, which drew far more than normal use (docs/battery.md).
+/// test, which drew far more than normal use (docs/experiments/2026-12-20-battery-drain).
 pub const LOW_VOLTS: f32 = 3.55;
 pub const EMPTY_VOLTS: f32 = 3.40;
 /// A state is left only this far above where it was entered.
@@ -95,12 +95,12 @@ pub const EMPTY_APART: i64 = 60;
 /// How often an empty device looks whether it has been charged.
 pub const EMPTY_CHECK: i64 = 3600;
 
-/// Volts and the charge left, measured on this board's battery in a drain test (docs/battery.md):
-/// the share of run time left at each voltage, read while awake and drawing about 60 mA, which
-/// is when the device reads it. One cell, one run; it shifts with the cell, the load and the
-/// temperature. 0 is [`EMPTY_VOLTS`], where the device stops, not where the cell is flat. Full is
-/// 4.15 V, where this board's charger stops (4.16 V seen plugged in), not the 4.20 V a cell can
-/// reach.
+/// Volts and the charge left, measured on this board's battery in a drain test
+/// (docs/experiments/2026-12-20-battery-drain): the share of run time left at each voltage, read
+/// while awake and drawing about 60 mA, which is when the device reads it. One cell, one run; it
+/// shifts with the cell, the load and the temperature. 0 is [`EMPTY_VOLTS`], where the device
+/// stops, not where the cell is flat. Full is 4.15 V, where this board's charger stops (4.16 V
+/// seen plugged in), not the 4.20 V a cell can reach.
 const CURVE: [(f32, i32); 10] = [
     (3.40, 0),
     (3.46, 5),

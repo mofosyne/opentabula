@@ -1,0 +1,48 @@
+# Draws curve.svg from log.csv: python3 plot.py log.csv curve.svg
+# SPDX-License-Identifier: GPL-3.0-or-later
+import csv,sys,datetime as dt
+src,out=sys.argv[1],sys.argv[2]
+t=lambda s:dt.datetime.fromisoformat(s.replace('Z','+00:00'))
+start=t('2026-12-20T13:28:00Z'); stop=t('2026-12-21T22:36:00Z')
+pts=[((t(r['time_utc'])-start).total_seconds()/3600,float(r['battery_volts'])) for r in csv.DictReader(open(src)) if r['why']=='awake' and start<=t(r['time_utc'])<=stop]
+measured=[(3.40,0),(3.46,5),(3.55,13),(3.60,20),(3.70,38),(3.80,47),(3.90,68),(4.00,80),(4.09,95),(4.15,100)]
+typical=[(3.30,0),(3.60,10),(3.70,30),(3.80,50),(3.90,65),(4.00,80),(4.08,90),(4.15,100)]
+B1,B2,INK,INK2,GRID='#257de0','#f47230','#191919','#666666','#e6e6e6'
+W,H=760,340; o=[]
+o.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H*2+30}" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="12">')
+o.append(f'<rect width="{W}" height="{H*2+30}" fill="#ffffff"/>')
+def panel(y0,title,xr,yr,xt,yt,xlab,ylab,fx,fy):
+    L,R,T,Bm=60,W-110,y0+40,y0+H-60
+    X=lambda v:L+(v-xr[0])/(xr[1]-xr[0])*(R-L); Y=lambda v:Bm-(v-yr[0])/(yr[1]-yr[0])*(Bm-T)
+    o.append(f'<text x="{L}" y="{y0+22}" font-size="14" font-weight="600" fill="{INK}">{title}</text>')
+    for v in yt:
+        o.append(f'<line x1="{L}" x2="{R}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{GRID}"/>')
+        o.append(f'<text x="{L-8}" y="{Y(v)+4:.1f}" text-anchor="end" fill="{INK2}">{fy(v)}</text>')
+    for v in xt:
+        o.append(f'<text x="{X(v):.1f}" y="{Bm+18}" text-anchor="middle" fill="{INK2}">{fx(v)}</text>')
+    o.append(f'<line x1="{L}" x2="{R}" y1="{Bm}" y2="{Bm}" stroke="{INK2}"/>')
+    o.append(f'<text x="{(L+R)/2}" y="{Bm+36}" text-anchor="middle" fill="{INK2}">{xlab}</text>')
+    o.append(f'<text transform="translate({L-44},{(T+Bm)/2}) rotate(-90)" text-anchor="middle" fill="{INK2}">{ylab}</text>')
+    return X,Y,L,R
+def line(X,Y,p,c,dash=''):
+    d=' '.join(f'{X(a):.1f},{Y(b):.1f}' for a,b in p)
+    o.append(f'<polyline points="{d}" fill="none" stroke="{c}" stroke-width="2" stroke-linejoin="round"{dash}/>')
+# Panel 1: volts over time
+X,Y,L,R=panel(0,'Drain test, kept awake: battery volts over 33 hours',(0,34),(3.35,4.2),range(0,35,4),[3.4,3.6,3.8,4.0,4.2],
+  'Hours since unplugged (2026-12-20 13:28 UTC)','Volts (read under load)',lambda v:str(v),lambda v:f'{v:.1f}')
+for v,name in [(3.55,'low 3.55 V'),(3.40,'empty 3.40 V')]:
+    o.append(f'<line x1="{L}" x2="{R}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{INK2}" stroke-dasharray="4 4"/>')
+    o.append(f'<text x="{R+6}" y="{Y(v)+4:.1f}" fill="{INK2}">{name}</text>')
+line(X,Y,pts,B1)
+o.append(f'<text x="{R+6}" y="{Y(pts[0][1])+4:.1f}" fill="{INK}">4.15 V full</text>')
+# Panel 2: charge vs volts
+X,Y,L,R=panel(H+20,'Charge left at each voltage: measured vs the typical curve used before',(3.3,4.2),(0,100),[3.3,3.4,3.5,3.6,3.7,3.8,3.9,4.0,4.1,4.2],[0,20,40,60,80,100],
+  'Volts','Charge left (share of run time)',lambda v:f'{v:.1f}',lambda v:f'{v}%')
+line(X,Y,typical,B2,' stroke-dasharray="6 4"')
+line(X,Y,measured,B1)
+for a,b in measured: o.append(f'<circle cx="{X(a):.1f}" cy="{Y(b):.1f}" r="4" fill="{B1}" stroke="#fff" stroke-width="2"/>')
+o.append(f'<text x="{X(3.50):.1f}" y="{Y(24):.1f}" fill="{INK}">Measured</text>')
+o.append(f'<text x="{X(3.66):.1f}" y="{Y(10):.1f}" fill="{INK}">Typical (before)</text>')
+o.append(f'<text x="{L}" y="{H*2+16}" fill="{INK2}" font-size="11">One cell, one run; about 60 mA awake if the cell holds its rated 2000 mAh. Data: log.csv beside this picture</text>')
+o.append('</svg>')
+open(out,'w').write('\n'.join(o))

@@ -2,7 +2,7 @@
 
 **Status, 2026-12-05:** built into the Rust firmware, and tried on the board mostly on USB power,
 with a console test that makes it sleep anyway; on battery, only one button wake. One drain test
-with the device kept awake has been run (2026-12-20, [battery.md](battery.md)); battery life in
+with the device kept awake has been run (2026-12-20, [drain test](experiments/2026-12-20-battery-drain/README.md)); battery life in
 normal use, with sleep, is **not measured**.
 
 Rules: `rust/core/src/sleep.rs`, `power.rs` and `redraw.rs` (host tests). Device side: `rust/firmware/src/sleep.rs` and
@@ -83,7 +83,7 @@ the time") is a clock. The device wakes for it with Wi-Fi off and redraws it:
   time is not known.
 - When the clock is slowed, the status line at the bottom of the screen says so.
 - **The battery levels are first guesses.** The percentages now come from a measured curve
-  ([battery.md](battery.md)), but how long a battery lasts with a 3-minute clock has not been
+  ([drain test](experiments/2026-12-20-battery-drain/README.md)), but how long a battery lasts with a 3-minute clock has not been
   measured.
 
 ## The status line
@@ -119,7 +119,7 @@ The status line is drawn over the bar when it has something to say.
 | empty | 3.40 V or less, twice, at least 60 s apart | the scene stays, with the battery mark and "Battery empty: please charge. Updates have stopped" on the status line; no scheduled Wi-Fi or refresh by button; it sleeps even when sleep is set to never, and looks again every hour |
 
 - In the drain test, low came about 4 hours before empty while kept awake, at about 13 % left
-  ([battery.md](battery.md)). In normal use, which draws far less, that should be days (calculated).
+  ([drain test](experiments/2026-12-20-battery-drain/README.md)). In normal use, which draws far less, that should be days (calculated).
 - Each state is left only 0.08 V above where it was entered. A computer on USB, or 4.10 V or more,
   ends both.
 - **The two voltages are first guesses**, not taken from a discharge of this battery.
