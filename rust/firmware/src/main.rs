@@ -63,6 +63,7 @@ use opentabula_core::pages::{
     draw_access_point, draw_settings, draw_status_line, mark_low_battery, AccessPointInfo,
     SettingsInfo,
 };
+use opentabula_core::lifetime::{self, Estimate};
 use opentabula_core::power::{self, Charge, ChargeWatch, Quiet};
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::redraw;
@@ -249,6 +250,11 @@ pub struct Shared {
     pub history: Value,
     /// The last days of the daily summary, as `dailylog::slot` gathers them for widgets.
     pub days: Value,
+    /// When the battery last came off the charger, and its percent then, from the log.
+    pub discharge: Option<(i64, i32)>,
+    /// What the device is set to do on battery, for the estimate of the days left; set when
+    /// the main screen is drawn, `None` on USB or mains power.
+    pub battery_use: Option<lifetime::Use>,
     /// The chosen intervals, in seconds; no sensor interval means the log is off.
     pub sensor_every: Option<i64>,
     pub calendar_every: i64,
@@ -272,6 +278,13 @@ impl Shared {
         self.sources.iter().any(|source| {
             builtin::manifest(&source.script).and_then(|text| Manifest::parse(&text).ok()).is_some_and(|m| m.private)
         })
+    }
+
+    /// About how many days the battery has left; none on mains or without a reading.
+    pub fn battery_left(&self) -> Option<Estimate> {
+        let percent = battery::percent(self.battery?);
+        let u = self.battery_use?;
+        Some(lifetime::estimate(percent, wall_clock(), self.discharge.filter(|_| wall_clock() != 0), &u))
     }
 
     /// The slots as the layout sees them, with their out-of-date flags.
@@ -299,10 +312,13 @@ impl Shared {
             _ => String::new(),
         };
         let best = sensorlog::best_temperature(self.room, self.panel_temp);
+        let left = self.battery_left();
         let mut sensors = Value::map();
         sensors
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
             .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
+            .set("battery_days", left.map(|e| (e.days * 10.0).round() / 10.0))
+            .set("battery_days_from", left.map_or("", |e| if e.measured { "measured" } else { "settings" }))
             .set("chip_temp", self.chip.map(tenths))
             .set("panel_temp", self.panel_temp.map(tenths))
             // The room's temperature as best known: never the chip's.
@@ -389,6 +405,8 @@ impl Shared {
             .set("password_set", self.access.password_set())
             .set("battery_percent", self.battery.map(|v| battery::percent(v) as i64))
             .set("battery_volts", self.battery.map(|v| (v as f64 * 100.0).round() / 100.0))
+            .set("battery_days", self.battery_left().map(|e| (e.days * 10.0).round() / 10.0))
+            .set("battery_days_from", self.battery_left().map_or("", |e| if e.measured { "measured" } else { "settings" }))
             .set("uptime_s", self.started.elapsed().as_secs() as i64)
             .set("sleep", self.sleep_policy)
             .set("quiet", self.quiet.as_str())
@@ -973,6 +991,7 @@ impl Device {
         let mut log = keep::readings();
         log.extend_from_slice(&s.readings);
         s.history = sensorlog::history(&log, wall_clock());
+        s.discharge = lifetime::discharge_start(&log);
         // Finished days not yet summarised, from the readings still in the log.
         let now = wall_clock();
         if now != 0 {
@@ -1149,7 +1168,24 @@ impl Device {
 
     // ------------------------------------------------------------ drawing
 
+    /// What the device is set to do on battery: what the estimate of the days left goes by.
+    fn battery_use(&self) -> lifetime::Use {
+        let sources = self.jobs.iter().map(|j| j.plan.every);
+        let calendar = self.calendar_wanted().then(|| self.calendar_every());
+        lifetime::Use {
+            sleeps: Policy::parse(&self.config.sleep).unwrap_or_default() != Policy::Never,
+            clock: self.uses.clock,
+            fetch_every: sources.chain(calendar).filter(|e| *e > 0).min(),
+            quiet: Quiet::parse(&self.config.quiet).map_or(0, Quiet::seconds),
+            sensor_every: sensorlog::every(&self.config.sensors, false),
+        }
+    }
+
     fn draw_main(&mut self) {
+        let conditions = self.conditions();
+        let powered = conditions.usb_host || conditions.on_mains;
+        let battery_use = (!powered).then(|| self.battery_use());
+        self.shared().battery_use = battery_use;
         let calendar_stale = self.calendar_stale();
         self.drawn_stale = calendar_stale;
         let context = self.shared().context();
@@ -4199,6 +4235,8 @@ fn main() {
         readings: Vec::new(),
         history: Value::Nil,
         days: Value::Nil,
+        discharge: None,
+        battery_use: None,
         sensor_every: sensorlog::every(&config.sensors, false),
         calendar_every: fetchplan::calendar_every(&config.calendar_every),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),

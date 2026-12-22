@@ -17,6 +17,7 @@ pub mod font;
 mod fonts_data;
 pub mod ical;
 pub mod json;
+pub mod lifetime;
 pub mod mdns;
 pub mod pages;
 pub mod password;

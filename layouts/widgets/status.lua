@@ -1,5 +1,5 @@
 -- Status widget: OpenTabula (setting name), when a source last fetched (or that the last
--- fetch failed), the battery, the Wi-Fi signal at the last connection, the
+-- fetch failed), the battery and about how long it has left, the Wi-Fi signal at the last connection, the
 -- temperature indoors (setting indoor, on by default: the room sensor's, else the panel
 -- controller's) and the credit the linked data asks for, if any. The firmware's status bar
 -- draws it across the bottom row.
@@ -8,6 +8,17 @@
 -- Made for a strip one cell high along the bottom, with a rule above; works wider than 2 cells best.
 
 local hours = require("hours")
+
+-- A number of days, roughly: "5 hours", "9 days", "6 weeks", "4 months", "1.5 years".
+local function span(days)
+  local function n(x, unit) x = math.floor(x + 0.5); return x .. " " .. unit .. (x == 1 and "" or "s") end
+  if days < 2 then return n(math.max(1, days * 24), "hour") end
+  if days < 21 then return n(days, "day") end
+  if days < 61 then return n(days / 7, "week") end
+  if days < 730 then return n(days / 30.4, "month") end
+  return string.format("%.1f years", days / 365)
+end
+
 function render(ctx)
   local w = slot("weather")
   if w and w.stale then
@@ -29,8 +40,15 @@ function render(ctx)
   elseif fetched then
     parts[#parts + 1] = "Fetched " .. hours.ampm(fetched)
   end
+  local battery, battery_at
   local percent = ctx.battery()
-  if percent then parts[#parts + 1] = "Battery " .. percent .. "%" end
+  if percent then
+    -- About how long it has left, on battery: from the settings, then from how fast it has gone down.
+    local days = board and type(board.battery_days) == "number" and board.battery_days
+    battery = "Battery " .. percent .. "%"
+    parts[#parts + 1] = battery .. (days and (" (" .. span(days) .. " left)") or "")
+    battery_at = #parts
+  end
   local inside = ctx.settings.indoor and board
   if inside and inside.temp then parts[#parts + 1] = string.format("Inside %.0f°", inside.temp) end
   -- Last, as the first to go when the strip is short of room.
@@ -47,9 +65,10 @@ function render(ctx)
     return width(table.concat(parts, "   ")) <= room
   end
   -- Short of room: the credit without its label ("Open-Meteo.com" still credits it), then
-  -- without the Wi-Fi signal.
+  -- without the Wi-Fi signal, then without the time the battery has left.
   if not fits() and credit then credit = credit:gsub("^[^:]*:%s*", "") end
   if not fits() and wifi and parts[#parts] == wifi then parts[#parts] = nil end
+  if not fits() and battery_at then parts[battery_at] = battery end
   local left = table.concat(parts, "   ")
   -- Still too long (a narrow strip): the credit keeps at most 40 % and the rest is cut.
   local credit_w = credit and math.min(width(credit), WIDTH * 4 // 10) or 0

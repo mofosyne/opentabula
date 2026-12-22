@@ -95,8 +95,8 @@ otherwise, so a scene keeps its whole screen.
 ## The status bar
 
 The status widget (`layouts/widgets/status.lua`), drawn by the firmware across the bottom row
-over the scene: OpenTabula, when the scene's first weather source last updated, the battery,
-and the credit that source's data asks for. Set with `statusbar press|always|off` on the
+over the scene: OpenTabula, when the scene's first weather source last updated, the battery
+and about how long it has left ([Days left](#days-left)), and the credit that source's data asks for. Set with `statusbar press|always|off` on the
 console, the settings page, or `/settings/status-bar`:
 
 - `press` (the default): a short press of the top or bottom button on the main screen shows it.
@@ -110,6 +110,24 @@ again to that smaller box, so the scene needs no room left for it. A widget only
 there is covered instead.
 
 The status line is drawn over the bar when it has something to say.
+
+## Days left
+
+On battery, the status bar says about how long the charge will last: "Battery 87% (2 months
+left)". It is also `battery_days` in `status.json` and the `sensors` slot. `rust/core/src/lifetime.rs`
+works it out:
+
+- **From the settings** at first, with the same model and figures as the website's
+  [battery page](https://mofosyne.github.io/opentabula/battery.html): the clock (if the screen
+  shows the time, slowing as the charge goes down), the shortest fetch interval, the quiet hours
+  and the sensor log. The current while asleep is a guess (200 µA), so this can be well off.
+- **Measured**, once at least 2 days have passed and 5 % of the charge has gone since the battery
+  last came off the charger (found in the sensor log): the model is scaled so that it would have
+  taken as long as it really did. `battery_days_from` says which.
+
+Not shown on USB or mains power, nor while a full battery reads like mains. The percent comes from one drain test's curve, which has flat stretches,
+so the measured figure moves as it goes. Without the sensor log there are no readings to measure
+from. Not yet tried over a full charge on the board.
 
 ## Low and empty battery
 

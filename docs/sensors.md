@@ -78,7 +78,8 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 
 - `slot("sensors")`: `temp` (°C), the room's temperature as best known: the room sensor's if one
   answers, otherwise the panel controller's, never the chip's; `temp_from` (`room` or `panel`, empty
-  if neither); `panel_temp`, `chip_temp` (°C), `battery_volts`, `battery_percent`, `wifi_on`,
+  if neither); `panel_temp`, `chip_temp` (°C), `battery_volts`, `battery_percent`, `battery_days` and
+  `battery_days_from` (see [sleep.md](sleep.md#days-left)), `wifi_on`,
   `wifi_off_s`, `read_at` (`HH:MM`), `history` (48 hours in 2 hour steps: `temp`, `volts`,
   `panel`, `chip`, `room`, `humidity`; `false` where there is no reading), and `days` (the 30 days
   before today from the daily summary: `low`, `high`, `mean` in °C, `volts`, `count`; `false` for a

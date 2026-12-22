@@ -34,6 +34,11 @@ impl Quiet {
         format!("{:02}:{:02}-{:02}:{:02}", self.start / 60, self.start % 60, self.end / 60, self.end % 60)
     }
 
+    /// Their length in seconds.
+    pub fn seconds(self) -> i64 {
+        (i64::from(self.end) - i64::from(self.start)).rem_euclid(24 * 60) * 60
+    }
+
     /// Seconds until the quiet hours end, at local time `now`; 0 outside them.
     pub fn left(self, now: i64) -> i64 {
         let second = now.rem_euclid(DAY);
@@ -204,6 +209,7 @@ mod tests {
     fn quiet_hours_cross_midnight() {
         let night = Quiet::parse("23:00-6:30").unwrap();
         assert_eq!(night.text(), "23:00-06:30");
+        assert_eq!(night.seconds(), 7 * H + 1800);
         assert_eq!(night.left(23 * H), 7 * H + 1800);
         assert_eq!(night.left(DAY + 5 * H), H + 1800);
         assert_eq!((night.left(6 * H + 1800), night.left(12 * H), night.left(23 * H - 1)), (0, 0, 0));
@@ -215,6 +221,7 @@ mod tests {
         assert!(night.holds(2 * H) && !night.holds(6 * H + 1800 - 5));
         let noon = Quiet::parse("12:00-13:00").unwrap();
         assert_eq!((noon.left(12 * H), noon.left(13 * H), noon.left(0)), (H, 0, 0));
+        assert_eq!(noon.seconds(), H);
         for bad in ["", "23:00", "23-06", "24:00-06:00", "23:60-06:00", "07:00-07:00", "+1:00-06:00", "off"] {
             assert_eq!(Quiet::parse(bad), None, "{bad}");
         }
