@@ -40,9 +40,14 @@ The picture is drawn from the log by `python3 plot.py log.csv curve.svg` (no oth
 - **After empty:** the device slept and woke hourly. It rested at 3.41 to 3.42 V for 7 hours, without
   a visible drop; the readings are too coarse to give the current while asleep.
 
+**The old table** is what `power::CURVE` held before this test (2907c4b to 8b24df2): rough
+figures for a typical lithium polymer cell, written from general knowledge without a datasheet for
+this cell or a measurement. It replaced a straight line from 3.30 V to 4.15 V, which read too high
+in the flat middle. It is shown only to see what the test changed.
+
 Share of run time left at each voltage (hourly medians, about 13 readings each):
 
-| Volts | Left | Typical curve used before |
+| Volts | Left | Old table |
 |---|---|---|
 | 4.15 | 100 % | 100 % |
 | 4.09 | 95 % | 91 % |
@@ -56,7 +61,7 @@ Share of run time left at each voltage (hourly medians, about 13 readings each):
 | 3.40 | 0 | 3 % |
 
 The voltage stayed between 3.89 and 3.91 V for about four hours (9 to 14 hours in) before falling
-again. Below 3.7 V the typical curve read low: "10 %" was really about 20 %. `power::CURVE` now
+again. Below 3.7 V the old table read low: "10 %" was really about 20 %. `power::CURVE` now
 uses the measured points; 0 % there is where the firmware stops (3.40 V), not where the cell is flat.
 
 ## Not yet known

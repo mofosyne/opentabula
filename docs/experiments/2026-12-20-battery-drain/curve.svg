@@ -510,7 +510,7 @@
 <circle cx="577.9" cy="412.0" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/>
 <circle cx="617.2" cy="400.0" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/>
 <text x="191.1" y="582.4" fill="#191919">New table</text>
-<text x="296.0" y="616.0" fill="#191919">Old table (typical curve)</text>
+<text x="296.0" y="616.0" fill="#191919">Old table, before this test</text>
 <text x="473.0" y="532.0" fill="#666666">Grey: each reading</text>
 <text x="60" y="696" fill="#666666" font-size="11">One cell, one run; about 60 mA awake if the cell holds its rated 2000 mAh. Data: log.csv beside this picture</text>
 </svg>
