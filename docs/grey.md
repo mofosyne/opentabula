@@ -43,7 +43,8 @@ dark grey text (the week's lows and rain, 18 px) read fine too (2026-12-22, the 
 The white was a little less bright than after the stock refresh. On the board (2026-12-23,
 the owner's look): a longer white drive (48 frames) made no difference; VCOM near 0 V (0x82 =
 0x00, from 0x26) helped; ending white with a push toward white, instead of 24 idle frames,
-helped more. Both are now the defaults. The grey refresh takes 2.9 s.
+helped more. Both are now the defaults. The grey refresh takes 2.9 s. Switching between the two
+(`grey on` / `grey off` on the USB console, same scene), the owner saw the same white.
 
 5. **Check on the board:** refresh time and charge used, against the 3.9 s full refresh; ghosting
    after many grey refreshes; the shades in the cold (frame counts may need the panel's
