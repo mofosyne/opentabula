@@ -907,7 +907,7 @@ mod tests {
         assert_eq!(placed[0].inputs, vec![("stock".to_string(), "sample:inventory/1".to_string())]);
         assert!(data.get("sample:inventory/1").is_some());
         // A source with nothing fetched gets the sample of its kind; one with data keeps it.
-        let spec = |id: &str| SourceSpec { id: id.into(), script: "s.lua".into(), settings: Value::map() };
+        let spec = |id: &str| SourceSpec { id: id.into(), script: "s.lua".into(), settings: Value::map(), every_minutes: None };
         let manifests = |_: &str| Some(r#"{"provides":"inventory/1"}"#.to_string());
         let mut data = Value::map();
         data.set("kept", "real");

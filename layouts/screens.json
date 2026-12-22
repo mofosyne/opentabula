@@ -6,7 +6,7 @@
     "needs": ["location"],
     "scene": {
       "grid": [40, 24],
-      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
+      "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua", "every_minutes": 180 }],
       "widgets": [
         { "script": "../widgets/clock.lua", "at": [0, 0], "size": [14, 8], "settings": { "indoor": false } },
         { "script": "../widgets/now.lua", "at": [14, 0], "size": [6, 8], "inputs": { "weather": "forecast" } },

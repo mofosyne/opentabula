@@ -176,7 +176,7 @@ mod tests {
 
     fn bound(script: &str, url: &str, origin: &str) -> String {
         let settings = from_json(&format!(r#"{{"url":"{url}"}}"#)).unwrap();
-        binding(&SourceSpec { id: "home".into(), script: script.into(), settings }, &manifests, origin).unwrap()
+        binding(&SourceSpec { id: "home".into(), script: script.into(), settings, every_minutes: None }, &manifests, origin).unwrap()
     }
 
     fn token(store: &Value, b: &str) -> Option<String> {
@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(token(&migrated, &old).as_deref(), Some("L"));
         assert_eq!(token(&migrated, "gone").as_deref(), Some("G"), "kept as it was");
         assert!(binding(
-            &SourceSpec { id: "x".into(), script: "gone.lua".into(), settings: Value::map() },
+            &SourceSpec { id: "x".into(), script: "gone.lua".into(), settings: Value::map(), every_minutes: None },
             &manifests,
             ""
         )

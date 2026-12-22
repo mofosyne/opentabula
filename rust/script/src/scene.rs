@@ -44,6 +44,17 @@ pub struct SourceSpec {
     pub script: String,
     /// Its settings as the scene gives them: a map, empty if none.
     pub settings: Value,
+    /// How often to fetch, in minutes, if the scene says (5 to 1440); else the source's own.
+    pub every_minutes: Option<u32>,
+}
+
+impl SourceSpec {
+    /// How often to fetch, in minutes, and the slack allowed: the scene's interval, else
+    /// the source's own; the slack never more than the interval.
+    pub fn every(&self, own_minutes: u32, own_tolerance: u32) -> (u32, u32) {
+        let every = self.every_minutes.unwrap_or(own_minutes);
+        (every, own_tolerance.min(every))
+    }
 }
 
 /// One widget of a scene, checked: inside the grid, not overlapping others.
@@ -157,10 +168,18 @@ pub fn parse_sources(scene: &Value) -> Result<Vec<SourceSpec>, String> {
         if source_name(script).is_none() && !matches!(package_script(script), Some((_, PackagePart::Source))) {
             return Err(format!("source {id}: the script is ../sources/NAME.lua or package:ID/source"));
         }
+        let every_minutes = match item.get("every_minutes") {
+            None | Some(Value::Nil) => None,
+            Some(v) => match v.as_int() {
+                Some(n) if (5..=1440).contains(&n) => Some(n as u32),
+                _ => return Err(format!("source {id}: \"every_minutes\" is a whole number from 5 to 1440")),
+            },
+        };
         out.push(SourceSpec {
             id: id.into(),
             script: script.into(),
             settings: read_settings(item, &format!("source {id}"))?,
+            every_minutes,
         });
     }
     Ok(out)
@@ -619,7 +638,10 @@ pub fn format(placed: &[Placed]) -> String {
 pub fn format_scene(sources: &[SourceSpec], placed: &[Placed]) -> String {
     let source_lines: Vec<String> = sources
         .iter()
-        .map(|s| format!("    {{ \"id\": \"{}\", \"script\": \"{}\"{} }}", s.id, s.script, settings_text(&s.settings)))
+        .map(|s| {
+            let every = s.every_minutes.map(|m| format!(", \"every_minutes\": {m}")).unwrap_or_default();
+            format!("    {{ \"id\": \"{}\", \"script\": \"{}\"{every}{} }}", s.id, s.script, settings_text(&s.settings))
+        })
         .collect();
     let widget_lines: Vec<String> = placed
         .iter()
@@ -930,13 +952,30 @@ mod tests {
     }
 
     #[test]
+    fn a_scene_may_set_how_often_a_source_fetches() {
+        let scene = |every: &str| {
+            from_json(&format!(r#"{{"sources":[{{"id":"f","script":"../sources/open-meteo.lua"{every}}}],"widgets":[]}}"#))
+                .unwrap()
+        };
+        let own = parse_sources(&scene("")).unwrap();
+        assert_eq!(own[0].every(30, 10), (30, 10), "the source's own, without one");
+        let set = parse_sources(&scene(r#","every_minutes":180"#)).unwrap();
+        assert_eq!(set[0].every(30, 10), (180, 10));
+        assert_eq!(parse_sources(&scene(r#","every_minutes":5"#)).unwrap()[0].every(30, 10), (5, 5));
+        for bad in ["1", "2000", "\"3h\"", "2.5"] {
+            assert!(parse_sources(&scene(&format!(r#","every_minutes":{bad}"#))).is_err(), "{bad}");
+        }
+        assert!(format_scene(&set, &[]).contains(r#""every_minutes": 180"#), "kept when written");
+    }
+
+    #[test]
     fn the_status_bar_takes_the_bottom_row_and_the_first_weather_source() {
         let kinds = |script: &str| match script {
             "../sources/feed.lua" => Some(r#"{ "provides": "feed-items/1" }"#.to_string()),
             "../sources/open-meteo.lua" => Some(r#"{ "provides": "weather/1" }"#.to_string()),
             _ => None,
         };
-        let source = |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+        let source = |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map(), every_minutes: None };
         let sources = [source("news", "../sources/feed.lua"), source("forecast", "../sources/open-meteo.lua")];
         let bar = status_bar(&sources, &kinds);
         assert_eq!((bar.at, bar.size), ((0, ROWS - 1), (COLUMNS, 1)));
@@ -1458,7 +1497,7 @@ mod tests {
             _ => None,
         };
         let source =
-            |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+            |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map(), every_minutes: None };
         let app = [source("push", "push.lua"), source("list", "app.lua")];
         assert_eq!(
             to_json(&page_slot(&app, &manifests, true, "192.0.2.7")),
@@ -1502,7 +1541,7 @@ mod tests {
             _ => None,
         };
         let source =
-            |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+            |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map(), every_minutes: None };
         assert!(validate_scene(&[source("a", "pages-a.lua"), source("f", "fetching.lua")], &[], &manifests).is_ok());
         let err =
             validate_scene(&[source("a", "pages-a.lua"), source("b", "pages-b.lua")], &[], &manifests).unwrap_err();
@@ -1518,7 +1557,7 @@ mod tests {
             _ => None,
         };
         let source =
-            |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+            |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map(), every_minutes: None };
         let widget = |target: &str| Placed {
             script: "w.lua".into(),
             at: (0, 0),
@@ -1553,6 +1592,7 @@ mod tests {
             id: id.into(),
             script: script.into(),
             settings: from_json(settings).unwrap(),
+            every_minutes: None,
         };
         let home = |settings: &str| source("home", "../sources/home.lua", settings);
         let a = home(r#"{"url":"https://a.example.com/x","name":"one"}"#);
@@ -1578,7 +1618,7 @@ mod tests {
 
     #[test]
     fn saved_scenes_share_a_source_only_when_it_is_the_same() {
-        let spec = |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map() };
+        let spec = |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map(), every_minutes: None };
         let both = merge_sources(&[vec![spec("a", "x")], vec![spec("a", "x"), spec("b", "y")]]).unwrap();
         assert_eq!(both.len(), 2);
         assert!(merge_sources(&[vec![spec("a", "x")], vec![spec("a", "y")]]).is_err());

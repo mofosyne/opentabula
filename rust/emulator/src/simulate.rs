@@ -71,7 +71,8 @@ pub fn run(options: &Options) -> Result<Summary, String> {
     let mut jobs = Vec::new();
     for source in &sources {
         let manifest = manifest_beside(&base.join(&source.script))?.unwrap_or_default();
-        jobs.push(Job::new(&source.id, Plan::from_minutes(manifest.every_minutes, manifest.tolerance_minutes)));
+        let (every, tolerance) = source.every(manifest.every_minutes, manifest.tolerance_minutes);
+        jobs.push(Job::new(&source.id, Plan::from_minutes(every, tolerance)));
     }
     let mut tallies: Vec<Tally> = sources.iter().map(|s| Tally { id: s.id.clone(), ..Default::default() }).collect();
     let find = |library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();

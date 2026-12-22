@@ -2711,7 +2711,8 @@ impl Device {
             if !manifest.fetch {
                 continue;
             }
-            let mut job = Job::new(&spec.id, Plan::from_minutes(manifest.every_minutes, manifest.tolerance_minutes));
+            let (every, tolerance) = spec.every(manifest.every_minutes, manifest.tolerance_minutes);
+            let mut job = Job::new(&spec.id, Plan::from_minutes(every, tolerance));
             if let Some((_, at)) = kept {
                 let age = wall - at;
                 if at > 0 && wall > CLOCK_SET_AFTER && (0..job.plan.every).contains(&age) {

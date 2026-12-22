@@ -956,7 +956,12 @@ fn data_sets(s: &Shared, unlocked: bool) -> Value {
             .set("private", private)
             .set("locked", locked)
             .set("fetches", manifest.as_ref().is_some_and(|m| m.fetch))
-            .set("every_s", manifest.as_ref().map_or(Value::Nil, |m| Value::from(m.every_minutes as i64 * 60)))
+            .set(
+                "every_s",
+                manifest
+                    .as_ref()
+                    .map_or(Value::Nil, |m| Value::from(spec.every(m.every_minutes, 0).0 as i64 * 60)),
+            )
             .set("status", s.source_status.get(&spec.id).cloned().unwrap_or(Value::Nil))
             .set("last_try", time("last_try"))
             .set("last_ok", time("last_ok"))

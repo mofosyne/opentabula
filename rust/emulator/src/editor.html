@@ -1316,7 +1316,8 @@ function showScene(scene) {
   placed = (scene.widgets || []).map(w => ({
     name: nameOf(w.script), at: w.at.map(v => v * k), size: w.size.map(v => v * k), settings: w.settings || {}, inputs: w.inputs || {}, border: w.border || "",
   }));
-  sources = (scene.sources || []).map(s => ({ id: s.id, script: s.script, settings: s.settings || {} }));
+  // every_minutes, if the scene sets it, is kept as it is.
+  sources = (scene.sources || []).map(s => ({ id: s.id, script: s.script, settings: s.settings || {}, ...(s.every_minutes ? { every_minutes: s.every_minutes } : {}) }));
   selected = -1;
   selectedSource = -1;
   renderSources();

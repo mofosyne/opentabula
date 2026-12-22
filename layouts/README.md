@@ -153,7 +153,10 @@ $E edit layouts/preview/inventory.json --data-dir /tmp/data   # add and remove s
 
 A source says in its manifest how often it wants to run: `"every_minutes": 60`
 (5 to 1440) and `"tolerance_minutes": 15`, how much earlier a run may come to share
-a Wi-Fi session with another source's run. After a failure it is retried once soon
+a Wi-Fi session with another source's run. A scene may set its own interval for a
+source, for example `{ "id": "forecast", "script": "../sources/open-meteo.lua",
+"every_minutes": 180 }`, when it needs the data less often (or more) than the source
+asks; the Indoors and out scene fetches its forecast every 3 hours. After a failure it is retried once soon
 (a quarter of the interval, at least 10 minutes), then at the usual interval, then
 less often, up to two hours (or its interval, if longer). A run counts as failed if
 it did not run or its data set has an `error` value. To see this work without a
