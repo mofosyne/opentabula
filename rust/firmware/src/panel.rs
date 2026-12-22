@@ -165,23 +165,27 @@ impl Panel<'_> {
         self.refresh_and_sleep()
     }
 
-    /// A trial of 4 grey levels, with waveforms of our own (no table from elsewhere): the
-    /// controller takes a pixel's level from two bits, its bit in the 0x10 buffer and in the
-    /// 0x13 buffer, and runs one of four tables, 0x21 (1,1), 0x22 (0,1), 0x23 (1,0) and 0x24
-    /// (0,0). Each table here clears (black, white, twice), drives to white, then pushes
-    /// toward black for `frames[i]` of 24 frames: 0 for white, 24 for black. Each table is 7
-    /// groups of 6 bytes: the four phases' levels (2 bits each, 01 toward black, 10 toward
-    /// white, as TRMNL's blog post on custom LUTs gives them), four frame counts and a repeat
-    /// count. Not DC balanced: a trial, not for long use. `vcom` goes to 0x82.
+    /// 4 grey levels, with waveforms of our own (no table from elsewhere): the controller
+    /// takes a pixel's level from two bits, its bit in the 0x10 buffer (`old`) and in the 0x13
+    /// buffer (`new`), and runs one of four tables, 0x21 (1,1), 0x22 (0,1), 0x23 (1,0) and
+    /// 0x24 (0,0). Each table is 7 groups of 6 bytes: the four phases' levels (2 bits each, 01
+    /// toward black, 10 toward white, as TRMNL's blog post on custom LUTs gives them), four
+    /// frame counts and a repeat count. Each table here pushes toward black for 24 less its
+    /// grey push, clears (black, white, twice), drives to white for 24, then pushes toward black
+    /// for `frames[i]` of 24 frames (0 white, 24 black). So it pushes as long toward black as
+    /// toward white (balanced), and every table takes the same time. `vcom` goes to 0x82.
+    /// Tried on one board (docs/grey.md).
     pub fn show_grey(&mut self, old: &[u8], new: &[u8], frames: [u8; 4], vcom: u8) -> Result<Option<i64>, EspError> {
         const T: u8 = 24;
-        let table = |levels: [u8; 3], push: u8| -> [u8; 42] {
-            let mut t = [0u8; 42];
-            t[..6].copy_from_slice(&[levels[0], 10, 10, 0, 0, 2]);
-            t[6..12].copy_from_slice(&[levels[1], 20, 0, 0, 0, 1]);
+        const BLACK: u8 = 0x40; // phase A toward black
+        let table = |vcom_table: bool, push: u8| -> [u8; 42] {
             let push = push.min(T);
-            let level = if push > 0 { levels[2] } else { 0 };
-            t[12..18].copy_from_slice(&[level, push, T - push, 0, 0, 1]);
+            let level = |l: u8| if vcom_table { 0 } else { l };
+            let mut t = [0u8; 42];
+            t[..6].copy_from_slice(&[level(if push < T { BLACK } else { 0 }), T - push, push, 0, 0, 1]);
+            t[6..12].copy_from_slice(&[level(0x60), 10, 10, 0, 0, 2]);
+            t[12..18].copy_from_slice(&[level(0x80), T, 0, 0, 0, 1]);
+            t[18..24].copy_from_slice(&[level(if push > 0 { BLACK } else { 0 }), push, T - push, 0, 0, 1]);
             t
         };
         self.wake()?;
@@ -194,9 +198,9 @@ impl Panel<'_> {
         self.command(0x50, &[0x29, 0x07])?;
         self.command(0x60, &[0x22])?;
         self.command(0x82, &[vcom])?;
-        self.command(0x20, &table([0x00, 0x00, 0x00], T))?; // VCOM: held at VCOM DC throughout
+        self.command(0x20, &table(true, 0))?; // VCOM: held at VCOM DC throughout
         for (register, push) in [(0x21, frames[0]), (0x22, frames[1]), (0x23, frames[2]), (0x24, frames[3])] {
-            self.command(register, &table([0x60, 0x80, 0x40], push))?;
+            self.command(register, &table(false, push))?;
         }
         self.command(0x10, &[])?;
         self.transfer(true, old)?;

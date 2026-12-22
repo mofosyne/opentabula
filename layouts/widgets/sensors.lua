@@ -126,5 +126,5 @@ function render(ctx)
   chart.line(4, top + 4, WIDTH - 12, HEIGHT - top - 8, values,
     { min = lo, max = hi, unit = kind.unit, decimals = kind.decimals, ticks = ticks,
       -- Highs and lows by value: the graph then reads even when short.
-      peaks = kind.span / 2 })
+      peaks = kind.span / 2, fill = "light" })
 end

@@ -51,7 +51,7 @@ use esp_idf_svc::hal::units::FromValueType;
 use esp_idf_svc::http::server::EspHttpServer;
 use log::info;
 
-use opentabula_core::canvas::{Align, Black, Canvas, White, FRAME_BYTES};
+use opentabula_core::canvas::{self as canvas, Align, Black, Canvas, White, FRAME_BYTES};
 use opentabula_core::clock;
 use opentabula_core::encoding::unbase64;
 use opentabula_core::fetchplan::{self, Uses};
@@ -570,6 +570,21 @@ fn without(map: &Value, key: &str) -> Value {
     }
 }
 
+/// The picture buffer: the frame (black and white, as the panel's 0x13 buffer), then its tone
+/// plane (the 0x10 buffer) for grey. See docs/grey.md.
+pub const PLANES: usize = 2 * FRAME_BYTES;
+
+/// Frames pushed toward black for white, light grey, dark grey and black (panel.rs). Tried
+/// on one board at room temperature: four distinct shades.
+const GREY_FRAMES: [u8; 4] = [0, 4, 10, 24];
+/// VCOM for the grey refresh (0x82): a guess, not from a datasheet.
+const GREY_VCOM: u8 = 0x26;
+
+/// Whether a picture buffer has grey in it.
+fn has_grey(planes: &[u8]) -> bool {
+    planes.len() == PLANES && canvas::has_grey(&planes[..FRAME_BYTES], &planes[FRAME_BYTES..])
+}
+
 /// Draws the layout script's picture of `slots`; on an error, a screen saying
 /// so. Returns the summary for the status page.
 pub fn render_main(
@@ -597,7 +612,7 @@ pub fn render_main(
         return (format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory), uses);
     }
     // Never leave a blank or half-drawn screen.
-    let mut canvas = Canvas::new(frame);
+    let mut canvas = Canvas::planes(frame);
     canvas.clear(White);
     canvas.text(find_font("bold32").unwrap(), 24, 24, "Script error", Black, Align::Left, 0);
     canvas.text(find_font("sans18").unwrap(), 24, 90, &outcome.error, Black, Align::Left, 752);
@@ -1232,7 +1247,7 @@ impl Device {
     /// What the firmware adds over a scene: the low-battery mark, and the status line when
     /// there is something to say.
     fn mark_main(&self, frame: &mut [u8]) {
-        let mut canvas = Canvas::new(frame);
+        let mut canvas = Canvas::planes(frame);
         let mut notes = Vec::new();
         match self.charge.charge {
             Charge::Low => {
@@ -1276,7 +1291,7 @@ impl Device {
             context.local_time = time;
             (s.slots_for_drawing_at(time), s.data.clone(), with_battery(context, millivolts), s.scene.clone())
         };
-        let mut frame = vec![0xFFu8; FRAME_BYTES];
+        let mut frame = vec![0xFFu8; PLANES];
         render_main(&mut frame, &slots, &data, context, &placed);
         self.mark_main(&mut frame);
         let same = rules::picture_hash(&frame) == want;
@@ -1308,7 +1323,7 @@ impl Device {
             code: if s.ip.is_empty() { String::new() } else { s.access.display().unwrap_or_default() },
         };
         drop(s);
-        draw_settings(&mut Canvas::new(&mut self.frame), &info);
+        draw_settings(&mut Canvas::planes(&mut self.frame), &info);
         let mut s = self.shared();
         s.page = "settings";
         drop(s);
@@ -1331,7 +1346,7 @@ impl Device {
             closes_after_min: AP_IDLE_MINUTES,
         };
         drop(s);
-        draw_access_point(&mut Canvas::new(&mut self.frame), &info);
+        draw_access_point(&mut Canvas::planes(&mut self.frame), &info);
         let mut s = self.shared();
         s.page = "settings";
         drop(s);
@@ -1371,18 +1386,23 @@ impl Device {
             return;
         }
         let since_full = self.full_at.map(|(at, age)| (at.elapsed() + age).as_secs() as i64);
-        let partial = (!daily && clock::may_partial(since_full, self.partials))
+        // Grey, before or after, takes a grey refresh of the whole screen (docs/grey.md).
+        let grey = has_grey(&self.frame);
+        let partial = (!daily && !grey && clock::may_partial(since_full, self.partials))
             .then(|| self.previous_picture(drawn_before))
             .flatten()
+            .filter(|old| !has_grey(old))
             .and_then(|old| {
-                let window = clock::changed_window(&old, &self.frame)?;
+                let window = clock::changed_window(&old[..FRAME_BYTES], &self.frame[..FRAME_BYTES])?;
                 clock::worth_partial(window).then_some((old, window))
             });
         self.picture = None;
         let started = Instant::now();
+        let (frame, tone) = self.frame.split_at(FRAME_BYTES);
         let result = match &partial {
-            Some((old, window)) => self.panel.show_partial(old, &self.frame, *window),
-            None => self.panel.show(&self.frame),
+            Some((old, window)) => self.panel.show_partial(&old[..FRAME_BYTES], frame, *window),
+            None if grey => self.panel.show_grey(tone, frame, GREY_FRAMES, GREY_VCOM),
+            None => self.panel.show(frame),
         };
         match result {
             Ok(Some(ms)) => {
@@ -1395,7 +1415,7 @@ impl Device {
                     self.full_at = self.refreshed;
                     self.partials = 0;
                 }
-                let kind = if partial.is_some() { "partial" } else { "full" };
+                let kind = if partial.is_some() { "partial" } else if grey { "grey" } else { "full" };
                 info!("panel: {kind} refresh, busy {ms} ms, {} ms in all", started.elapsed().as_millis());
                 self.shared().last_refresh = format!("{kind}, busy {ms} ms, {} since full", self.partials);
             }
@@ -2146,12 +2166,12 @@ impl Device {
             return;
         }
         println!("update: restarting into {}", offer.version);
-        let mut canvas = Canvas::new(&mut self.frame);
+        let mut canvas = Canvas::planes(&mut self.frame);
         canvas.clear(White);
         canvas.text(find_font("bold32").unwrap(), 32, 24, "Restarting into the new firmware", Black, Align::Left, 736);
         let note = "If it does not start properly, press reset: the device goes back to the previous one.";
         canvas.text(find_font("sans18").unwrap(), 32, 90, note, Black, Align::Left, 736);
-        if let Err(e) = self.panel.show(&self.frame) {
+        if let Err(e) = self.panel.show(&self.frame[..FRAME_BYTES]) {
             info!("panel: {e}");
         }
         flush_readings(&mut self.shared().readings);
@@ -2268,7 +2288,7 @@ impl Device {
         let Some(approval) = &self.approval else {
             return;
         };
-        let mut canvas = Canvas::new(&mut self.frame);
+        let mut canvas = Canvas::planes(&mut self.frame);
         canvas.clear(White);
         let font = |name: &str| find_font(name).unwrap();
         match &approval.question {
@@ -3927,9 +3947,9 @@ impl Device {
                 // A trial: four bands, white to black, above the picture on the panel now.
                 let mut numbers = rest.split_whitespace().skip(1).map(|w| w.parse::<u8>().ok());
                 let mut next = |default: u8| numbers.next().flatten().unwrap_or(default);
-                let frames = [next(0), next(4), next(10), next(24)];
-                let vcom = next(0x26);
-                let (mut old, mut new) = (self.frame.clone(), self.frame.clone());
+                let frames = [next(GREY_FRAMES[0]), next(GREY_FRAMES[1]), next(GREY_FRAMES[2]), next(GREY_FRAMES[3])];
+                let vcom = next(GREY_VCOM);
+                let (mut old, mut new) = (self.frame[FRAME_BYTES..].to_vec(), self.frame[..FRAME_BYTES].to_vec());
                 for y in 0..320 {
                     for byte in 0..100 {
                         // 0 white, 1 light, 2 dark, 3 black: the pixel's bits in the two buffers.
@@ -4191,7 +4211,7 @@ fn main() {
         schedule: config.schedule.clone(),
         slot: config.slot,
         scene_texts: scene_texts(&config),
-        shown: vec![0xFF; FRAME_BYTES],
+        shown: vec![0xFF; PLANES],
         secrets: Secrets::None,
         slots: Value::map(),
         // So a restart looks like a change to an open web page.
@@ -4292,7 +4312,7 @@ fn main() {
         shared: shared.clone(),
         net,
         panel,
-        frame: vec![0xFF; FRAME_BYTES],
+        frame: vec![0xFF; PLANES],
         battery,
         power: Default::default(),
         power_read_at: Instant::now(),

@@ -9,7 +9,7 @@ use esp_idf_svc::http::server::{Configuration, EspHttpConnection, EspHttpServer,
 use esp_idf_svc::http::Method;
 use esp_idf_svc::io::Write;
 
-use opentabula_core::canvas::{Canvas, FRAME_BYTES};
+use opentabula_core::canvas::Canvas;
 use opentabula_core::encoding::base64;
 use opentabula_core::firmware;
 use opentabula_core::json::from_json;
@@ -156,7 +156,7 @@ fn screen(shared: &Mutex<Shared>, code: &str) -> Result<Vec<u8>, Reply> {
         let context = s.context();
         let placed = s.scene.clone();
         drop(s);
-        let mut frame = vec![0xFF; FRAME_BYTES];
+        let mut frame = vec![0xFF; crate::PLANES];
         render_main(&mut frame, &slots, &data, context, &placed);
         return Ok(encode_png(&frame));
     }
@@ -165,8 +165,8 @@ fn screen(shared: &Mutex<Shared>, code: &str) -> Result<Vec<u8>, Reply> {
     drop(s);
     match secrets {
         Secrets::None => {}
-        Secrets::Settings => hide_settings_secrets(&mut Canvas::new(&mut copy)),
-        Secrets::AccessPoint => hide_access_point_secrets(&mut Canvas::new(&mut copy)),
+        Secrets::Settings => hide_settings_secrets(&mut Canvas::planes(&mut copy)),
+        Secrets::AccessPoint => hide_access_point_secrets(&mut Canvas::planes(&mut copy)),
     }
     Ok(encode_png(&copy))
 }
@@ -665,7 +665,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             if sampled {
                 opentabula_script::authoring::add_sample_sources(&sources, &mut data, &crate::builtin::manifest);
             }
-            let mut frame = vec![0xFF; FRAME_BYTES];
+            let mut frame = vec![0xFF; crate::PLANES];
             let (status, uses) = render_main(&mut frame, &slots, &data, context, &placed);
             let mut out = Value::map();
             out.set("image", format!("data:image/png;base64,{}", base64(&encode_png(&frame))))

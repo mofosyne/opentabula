@@ -148,7 +148,8 @@ local function turns(values, swing)
 end
 
 -- Fills under the line down to `bottom`, column by column, so it is not held
--- to polygon()'s 32 points. style: "solid", "lines" (vertical hatching) or "dots".
+-- to polygon()'s 32 points. style: "solid", "light" (light grey; white where the device
+-- has no grey), "lines" (vertical hatching) or "dots".
 local function fill_under(values, px, py, bottom, style)
   local n = count(values)
   for i = 1, n - 1 do
@@ -160,6 +161,8 @@ local function fill_under(values, px, py, bottom, style)
         local top = math.floor(py(a) + (py(b) - py(a)) * t + 0.5)
         if style == "solid" then
           line(cx, top, cx, bottom)
+        elseif style == "light" then
+          line(cx, top, cx, bottom, { color = LIGHT })
         elseif style == "lines" then
           if cx % 3 == 0 then line(cx, top, cx, bottom) end
         elseif cx % 3 == 0 then -- dots
@@ -193,7 +196,7 @@ function chart.spark(x, y, w, h, values, opts)
 end
 
 -- A line graph with its top and bottom values labelled on the left.
--- opts: min, max, unit ("°"), decimals (in the value labels), fill ("solid", "lines", "dots"), width,
+-- opts: min, max, unit ("°"), decimals (in the value labels), fill ("solid", "light", "lines", "dots"), width,
 -- mark (index of a point to mark with a dotted line, such as "now"),
 -- ticks (x axis labels: a list of {index, "text"}), labels (false to leave the
 -- value labels out), peaks (a swing: each high and low the line turns at by at least this

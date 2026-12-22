@@ -1,7 +1,7 @@
 # Grey levels: plan
 
-**Status, 2026-12-22:** planned; steps 1 and 2 done: the canvas, Lua (`LIGHT`, `DARK`) and the emulator draw grey. The panel shows 4 levels with our own waveforms (`panel grey`
-on the USB console; [CONTEXT.md](CONTEXT.md#grey-levels-trial-2026-12-22)). Nothing draws in grey yet.
+**Status, 2026-12-22:** steps 1 to 3 done: the canvas, Lua (`LIGHT`, `DARK`), the emulator and the device draw grey; the inside graph is filled light grey. Steps 4 and 5 to do. The panel shows 4 levels with our own waveforms (`panel grey`
+on the USB console; [CONTEXT.md](CONTEXT.md#grey-levels-trial-2026-12-22)).
 
 ## The idea: keep the 1-bit frame, add a second plane
 
