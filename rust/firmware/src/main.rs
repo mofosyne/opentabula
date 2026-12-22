@@ -3923,6 +3923,28 @@ impl Device {
                     _ => println!("usage: panel read HEX N [power]  (N from 1 to 16)"),
                 }
             }
+            "panel" if rest.trim().starts_with("grey") => {
+                // A trial: four bands, white to black, above the picture on the panel now.
+                let mut numbers = rest.split_whitespace().skip(1).map(|w| w.parse::<u8>().ok());
+                let mut next = |default: u8| numbers.next().flatten().unwrap_or(default);
+                let frames = [next(0), next(4), next(10), next(24)];
+                let vcom = next(0x26);
+                let (mut old, mut new) = (self.frame.clone(), self.frame.clone());
+                for y in 0..320 {
+                    for byte in 0..100 {
+                        // 0 white, 1 light, 2 dark, 3 black: the pixel's bits in the two buffers.
+                        let (o, n) = [(0xFF, 0xFF), (0x00, 0xFF), (0xFF, 0x00), (0x00, 0x00)][byte / 25];
+                        old[y * 100 + byte] = o;
+                        new[y * 100 + byte] = n;
+                    }
+                }
+                let start = Instant::now();
+                let result = self.panel.show_grey(&old, &new, frames, vcom);
+                // The panel no longer shows the frame: the next picture gets a full refresh.
+                self.picture = None;
+                self.full_at = None;
+                println!("panel grey: frames {frames:?}, vcom {vcom:#04x}: {result:?} in {} ms", start.elapsed().as_millis());
+            }
             "panel" if rest.trim().starts_with("temp") => {
                 let start = Instant::now();
                 match self.panel.read_temperature(!rest.contains("nopower")) {
