@@ -92,6 +92,61 @@ local function trace(values, px, py, width)
   end
 end
 
+-- The turning points of the line: the highs and lows it moves at least `swing` away from
+-- before turning back, as {i, v, high}, and the highest and lowest points. A flat top or
+-- bottom counts at its middle.
+local function turns(values, swing)
+  local out = {}
+  local dir, ext, first_i = 0, nil, nil
+  local hi, lo -- before the first turn: the highest and lowest so far, each {i1, i2, v}
+  local function at(e) return (e[1] + e[2]) // 2 end
+  for i = 1, count(values) do
+    local v = value_at(values, i)
+    if v then
+      first_i = first_i or i
+      if dir == 0 then
+        if not hi or v > hi[3] then hi = { i, i, v } elseif v == hi[3] then hi[2] = i end
+        if not lo or v < lo[3] then lo = { i, i, v } elseif v == lo[3] then lo[2] = i end
+        if hi[3] - lo[3] >= swing then
+          -- The earlier of the two is a turn (unless it is the start); the later one leads on.
+          local done, going = lo, hi
+          dir = 1
+          if hi[1] < lo[1] then done, going, dir = hi, lo, -1 end
+          if done[1] > first_i then out[#out + 1] = { at(done), done[3], dir < 0 } end
+          ext = going
+        end
+      elseif (dir > 0 and v > ext[3]) or (dir < 0 and v < ext[3]) then
+        ext = { i, i, v }
+      elseif v == ext[3] then
+        ext[2] = i
+      elseif math.abs(ext[3] - v) >= swing then
+        out[#out + 1] = { at(ext), ext[3], dir > 0 }
+        dir, ext = -dir, { i, i, v }
+      end
+    end
+  end
+  -- The highest and lowest points too, ends included, unless a turn already shows them: a
+  -- line that only rises still says from where to where.
+  if hi and lo and hi[3] - lo[3] >= swing then
+    local top, bottom = { 0, 0, -math.huge }, { 0, 0, math.huge }
+    for i = 1, count(values) do
+      local v = value_at(values, i)
+      if v then
+        if v > top[3] then top = { i, i, v } elseif v == top[3] and top[2] == i - 1 then top[2] = i end
+        if v < bottom[3] then bottom = { i, i, v } elseif v == bottom[3] and bottom[2] == i - 1 then bottom[2] = i end
+      end
+    end
+    local function shown(v, high)
+      for _, t in ipairs(out) do
+        if t[2] == v and t[3] == high then return true end
+      end
+    end
+    if not shown(top[3], true) then out[#out + 1] = { at(top), top[3], true } end
+    if not shown(bottom[3], false) then out[#out + 1] = { at(bottom), bottom[3], false } end
+  end
+  return out
+end
+
 -- Fills under the line down to `bottom`, column by column, so it is not held
 -- to polygon()'s 32 points. style: "solid", "lines" (vertical hatching) or "dots".
 local function fill_under(values, px, py, bottom, style)
@@ -141,7 +196,8 @@ end
 -- opts: min, max, unit ("°"), decimals (in the value labels), fill ("solid", "lines", "dots"), width,
 -- mark (index of a point to mark with a dotted line, such as "now"),
 -- ticks (x axis labels: a list of {index, "text"}), labels (false to leave the
--- value labels out).
+-- value labels out), peaks (a swing: each high and low the line turns at by at least this
+-- much is labelled with its value, in place of the labels on the left).
 function chart.line(x, y, w, h, values, opts)
   opts = opts or {}
   local lo, hi = extent(values)
@@ -149,9 +205,11 @@ function chart.line(x, y, w, h, values, opts)
   lo, hi = range_of(opts, lo, hi)
   local width = opts.width or 2
   local gutter = 0
-  local axis = (opts.ticks and h >= 3 * LABEL_H + 8) and LABEL_H + 4 or 0
+  -- Peak labels need a line of room above and below the plot, which comes first.
+  local peaks = opts.peaks and h >= 3 * LABEL_H and opts.peaks
+  local axis = (opts.ticks and h >= (peaks and 5 or 3) * LABEL_H + 8) and LABEL_H + 4 or 0
   h = h - axis
-  local show_labels = opts.labels ~= false and h >= 2 * LABEL_H + 8 and w >= 120
+  local show_labels = not peaks and opts.labels ~= false and h >= 2 * LABEL_H + 8 and w >= 120
   local top_label, bottom_label = label(hi, opts), label(lo, opts)
   if show_labels then
     gutter = math.max(text_width(top_label, FONT), text_width(bottom_label, FONT)) + 8
@@ -160,8 +218,8 @@ function chart.line(x, y, w, h, values, opts)
   end
   -- The plot area keeps the line inside the box: labels sit level with its ends.
   local inset = width // 2 + 1
-  local area_y = y + (show_labels and LABEL_H // 2 or inset)
-  local area_h = h - (show_labels and LABEL_H or 2 * inset)
+  local area_y = y + (peaks and LABEL_H or show_labels and LABEL_H // 2 or inset)
+  local area_h = h - (peaks and 2 * LABEL_H or show_labels and LABEL_H or 2 * inset)
   local area_x, area_w = x + gutter, w - gutter
   if show_labels then
     chart.dotted(area_x, area_y, x + w - 1, area_y)
@@ -173,8 +231,26 @@ function chart.line(x, y, w, h, values, opts)
     chart.dotted(px(opts.mark), y, px(opts.mark), y + h - 1, 3)
   end
   trace(values, px, py, width)
+  if peaks then
+    local placed = {} -- labels that would overlap one already drawn are left out
+    for _, turn in ipairs(turns(values, peaks)) do
+      local name = label(turn[2], opts)
+      local half = text_width(name, FONT) // 2
+      local cx = math.max(x + half, math.min(x + w - 1 - half, px(turn[1])))
+      local ty = turn[3] and py(turn[2]) - LABEL_H - 1 or py(turn[2]) + width + 1
+      local free = true
+      for _, r in ipairs(placed) do
+        if cx - half < r[2] + 6 and cx + half + 6 > r[1] and ty < r[4] and ty + LABEL_H > r[3] then free = false end
+      end
+      if free then
+        text(cx, ty, name, { font = FONT, align = "center" })
+        placed[#placed + 1] = { cx - half, cx + half, ty, ty + LABEL_H }
+      end
+    end
+  end
   if axis > 0 then
-    local bottom = area_y + area_h - 1
+    -- Below the labels of the lows, if there are any.
+    local bottom = area_y + area_h - 1 + (peaks and LABEL_H or 0)
     local free = x -- labels that would touch the one before are left out
     for _, tick in ipairs(opts.ticks) do
       local i, name = tick[1], tick[2]

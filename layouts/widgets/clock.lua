@@ -1,6 +1,6 @@
 -- Clock widget: the day and date, and the time if set, sized to its box. Draw API: docs/api.md
--- A box of 360 x 240 pixels or more also shows the day of the month large:
--- beside the weekday in a box 560 wide or more, above it in a narrower one.
+-- A roomy box also shows the day of the month large: beside the weekday in a box 560 x 160
+-- pixels or more, above it in one 360 x 240 or more.
 -- Setting: big_date (clock.json) turns the large number off. Setting time shows the time
 -- above the date instead; the device then redraws it with a partial refresh every minute on
 -- mains, and every few minutes or less often on battery. The time is 12-hour with AM or PM beside it, unless
@@ -65,7 +65,9 @@ function render(ctx)
     return
   end
 
-  if WIDTH < 360 or HEIGHT < 240 or not ctx.settings.big_date then
+  -- The number beside the text needs a wide box but only its own height; above it, a tall one.
+  local roomy = (WIDTH >= 560 and HEIGHT >= 160) or (WIDTH >= 360 and HEIGHT >= 240)
+  if not roomy or not ctx.settings.big_date then
     local big = WIDTH >= 400 and "bold48" or "bold32"
     text(WIDTH // 2, HEIGHT // 2 - 52, day, { font = big, align = "center", max_w = WIDTH - 16 })
     local date = ctx.time("%d %B %Y")
