@@ -6,3 +6,5 @@ changes: each records what was measured, on which firmware, and what was still u
 
 - [2026-12-20-battery-drain](2026-12-20-battery-drain/README.md): the battery's discharge curve, kept
   awake from full to empty (33.1 h). Gives `power::CURVE`.
+- [2026-11-30-berry-trial](2026-11-30-berry-trial/README.md): Berry instead of Lua for layouts, on the
+  PC and the board. It works, but is no smaller and about a third slower, so Lua stayed.

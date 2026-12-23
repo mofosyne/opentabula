@@ -290,7 +290,7 @@ then pushes toward black for 0, 4, 10 or 24 frames (arguments: `panel grey W L D
 /tests/         C++ host tests and PC renderer
 /tools/         font generator, setup scripts
 /docs/          this file, plan, app contract, script languages, api.md
-/rust-trial/, /wasm-trial/, /berry-trial/   throwaway trials with results
+/rust-trial/, /wasm-trial/   throwaway trials with results (Berry: docs/experiments/)
 later: /editor/ (browser editor and preview), /flasher/
 ```
 
@@ -365,7 +365,7 @@ talks to change slowly enough that firmware updates can carry new built-in
 modules. Capabilities stay language-neutral, so WebAssembly could be added later.
 Common and heavy work (JSON, time, text fitting, QR, images) goes in built-in
 Rust modules loaded with `require`. Berry was tried and not chosen
-([../berry-trial/README.md](../berry-trial/README.md)); other languages compared in
+([the Berry trial](experiments/2026-11-30-berry-trial/README.md)); other languages compared in
 [script-languages.md](script-languages.md). NodeMCU was checked: a reference for
 module choices, not a base (whole firmware, trusted scripts, no sandbox found).
 

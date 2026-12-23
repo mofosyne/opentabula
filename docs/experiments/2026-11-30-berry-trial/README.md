@@ -67,11 +67,14 @@ shared by both languages; Berry adds about 14 ms.
 
 ## Run it
 
+The Rust side no longer compiles against today's `rust/core`, whose `weather` module went in commit
+`da7934d`; check out the commit before that one to run it (there the folder is `/berry-trial`).
+
 Needs Berry's source in `.tools/berry/` (commit `9f6fbc9`, 11 Nov 2026, from
 `codeload.github.com/berry-lang/berry`), with the patch applied
 (`patch -p1 -d .tools/berry < patches/caught-error-stack.patch`), plus the setup
-in [../rust-trial](../rust-trial/README.md) and `../wasm-trial/build/native.pbm`
-(the C++ drawing to compare with; see [../wasm-trial](../wasm-trial/README.md)).
+in [rust-trial](../../../rust-trial/README.md) and `wasm-trial/build/native.pbm`
+(the C++ drawing to compare with; see [wasm-trial](../../../wasm-trial/README.md)).
 
 ```bash
 make
@@ -81,9 +84,9 @@ cd host && cargo +stable run --release --target x86_64-unknown-linux-gnu
 For the board, in `host/`:
 
 ```bash
-. ../../rust-trial/env.sh && cargo build --release
+. ../../../../rust-trial/env.sh && cargo build --release
 esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB -o target/berry-trial.bin target/xtensa-esp32s3-espidf/release/berry-trial
 esptool.py --chip esp32s3 --port /dev/ttyACM0 write_flash 0x10000 target/berry-trial.bin
 ```
 
-Restore the firmware with `pio run -d ../../firmware -e opentabula -t upload`.
+Restore the firmware with `pio run -d ../../../../firmware -e opentabula -t upload`.

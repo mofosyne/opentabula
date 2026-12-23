@@ -10,10 +10,10 @@ use opentabula_core::json::to_json;
 use opentabula_core::weather::parse_open_meteo;
 
 const LAYOUT: &str = include_str!("../../scripts/weather.be");
-const LUA_LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
+const LUA_LAYOUT: &str = include_str!("../../../../../firmware/scripts/weather.lua");
 /// The Lua layout and the same data drawn by the C++ on the PC.
-const EXPECTED: &[u8] = include_bytes!("../../../wasm-trial/build/native.pbm");
-const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
+const EXPECTED: &[u8] = include_bytes!("../../../../../wasm-trial/build/native.pbm");
+const FORECAST: &str = include_str!("../../../../../tests/fixtures/open-meteo.json");
 const MEMORY: usize = 512 * 1024;
 /// Berry instructions; set after measuring the layout.
 const LIMIT: u32 = 2_000_000;
