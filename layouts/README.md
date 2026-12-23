@@ -255,7 +255,7 @@ emulator offers `require` for now: the device gets it with the module system
 
 | File | Gives |
 |---|---|
-| [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point, x axis `ticks`), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
+| [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point, x axis `ticks`, `grid`: a labelled line at each round value that fits), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
 | [lib/feed.lua](lib/feed.lua) | `parse(text, limit)`: RSS 2.0, Atom or RSS 1.0 into `{ title, items = { { title, link, date, summary } } }`; an error for anything else. For sources |
 | [lib/forecast.lua](lib/forecast.lua) | `days(w, ctx)`: the weather slot's days from today on, so a forecast fetched yesterday does not show yesterday as today after midnight. Without a clock, the days as they are |
 | [lib/icons.lua](lib/icons.lua) | `weather(code, x, y, size)`: the weather screen's icons at any size; `kind(code)`, `describe(code)` |

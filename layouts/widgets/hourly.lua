@@ -63,5 +63,5 @@ function render(ctx)
     if today and now then text(WIDTH - 8, 6, "Now " .. now .. "°", { font = "sans24", align = "right" }) end
   end
   chart.line(4, top + 4, WIDTH - 12, HEIGHT - top - 8, values,
-    { unit = "°", fill = "dots", mark = midnight, ticks = ticks })
+    { unit = "°", fill = "dots", mark = midnight, ticks = ticks, grid = 1 })
 end

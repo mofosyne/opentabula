@@ -53,6 +53,24 @@ local function empty(x, y, w, h, opts)
   end
 end
 
+-- Grid levels for lo..hi in at most `most` steps: a step of 1, 2 or 5 times a power of
+-- ten, no finer than `finest`, with lo and hi moved out to whole steps.
+local function levels(lo, hi, most, finest)
+  local step = math.max(finest, (hi - lo) / math.max(1, most))
+  step = 10 ^ math.floor(math.log(step, 10) + 1e-9)
+  while true do
+    for _, m in ipairs({ 1, 2, 5 }) do
+      local s = step * m
+      if s >= finest - 1e-9 then
+        local a, b = math.floor(lo / s + 1e-9) * s, math.ceil(hi / s - 1e-9) * s
+        if b <= a then b = a + s end
+        if (b - a) / s <= most + 1e-9 then return a, b, s end
+      end
+    end
+    step = step * 10
+  end
+end
+
 -- A light grey line, for grid lines and markers that should not compete with data. (It was
 -- dotted before grey; `gap` is kept for widgets that pass it.)
 function chart.dotted(x1, y1, x2, y2, gap)
@@ -196,7 +214,9 @@ end
 -- mark (index of a point to mark with a dotted line, such as "now"),
 -- ticks (x axis labels: a list of {index, "text"}), labels (false to leave the
 -- value labels out), peaks (a swing: each high and low the line turns at by at least this
--- much is labelled with its value, in place of the labels on the left).
+-- much is labelled with its value, in place of the labels on the left), grid (a number: grey
+-- lines at round values, each labelled on the left, as many as fit the height, never closer
+-- than this, such as 1 for whole degrees; not with peaks).
 function chart.line(x, y, w, h, values, opts)
   opts = opts or {}
   local lo, hi = extent(values)
@@ -210,22 +230,34 @@ function chart.line(x, y, w, h, values, opts)
   local shared_axis = peaks and opts.ticks and axis == 0
   h = h - axis
   local show_labels = not peaks and opts.labels ~= false and h >= 2 * LABEL_H + 8 and w >= 120
-  local top_label, bottom_label = label(hi, opts), label(lo, opts)
-  if show_labels then
-    gutter = math.max(text_width(top_label, FONT), text_width(bottom_label, FONT)) + 8
-    text(x + gutter - 6, y, top_label, { font = FONT, align = "right" })
-    text(x + gutter - 6, y + h - LABEL_H, bottom_label, { font = FONT, align = "right" })
-  end
   -- The plot area keeps the line inside the box: labels sit level with its ends.
   local inset = width // 2 + 1
   local area_y = y + (peaks and LABEL_H or show_labels and LABEL_H // 2 or inset)
   local area_h = h - (peaks and 2 * LABEL_H or show_labels and LABEL_H or 2 * inset)
-  local area_x, area_w = x + gutter, w - gutter
-  if show_labels then
-    chart.dotted(area_x, area_y, x + w - 1, area_y)
-    chart.dotted(area_x, area_y + area_h - 1, x + w - 1, area_y + area_h - 1)
+  -- The values labelled: the top and bottom, or each grid level.
+  local marks = { hi, lo }
+  if show_labels and opts.grid then
+    local most = math.max(1, (area_h - 1) // (LABEL_H + 2))
+    local step
+    local finest = type(opts.grid) == "number" and opts.grid > 0 and opts.grid or 1
+    lo, hi, step = levels(lo, hi, most, finest)
+    marks = {}
+    for k = 0, math.floor((hi - lo) / step + 0.5) do marks[#marks + 1] = lo + k * step end
   end
+  if show_labels then
+    for _, v in ipairs(marks) do gutter = math.max(gutter, text_width(label(v, opts), FONT) + 8) end
+  end
+  local area_x, area_w = x + gutter, w - gutter
   local px, py = plotter(area_x + inset, area_y, area_w - 2 * inset, area_h, count(values), lo, hi)
+  if show_labels then
+    for _, v in ipairs(marks) do
+      local ly = py(v)
+      -- Level with its line: the top label at the top of the box, the bottom one at the bottom.
+      local ty = area_h > 1 and math.floor(y + (ly - area_y) * (h - LABEL_H) / (area_h - 1) + 0.5) or y
+      text(x + gutter - 6, ty, label(v, opts), { font = FONT, align = "right" })
+      chart.dotted(area_x, ly, x + w - 1, ly)
+    end
+  end
   if opts.fill then fill_under(values, px, py, area_y + area_h - 1, opts.fill) end
   if opts.mark and opts.mark >= 1 and opts.mark <= count(values) then
     chart.dotted(px(opts.mark), y, px(opts.mark), y + h - 1, 3)
