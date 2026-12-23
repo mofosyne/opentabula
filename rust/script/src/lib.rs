@@ -1016,7 +1016,7 @@ pub fn api_markdown() -> String {
              a source's private values); nil when there is none. The board's own sensors are \
              `slot(\"sensors\")` (`temp`, the room's temperature as best known, from a room sensor or else \
              the panel's controller, and `temp_from`, `room` or `panel`; `panel_temp`, `chip_temp`, \
-             `battery_volts`, `battery_percent`, `battery_days` (about how many days the battery has left, on battery only; `battery_days_from` says `settings` or, after a few days of readings, `measured`), `powered` (on USB or mains power), `wifi_rssi` (the last connection's signal, dBm), `last_fetch` (`ok`, or which sources failed), `fetched_at` (`HH:MM`, local, when a source last fetched), `read_at`, `history` for two days, `days` for 30) and, with a \
+             `battery_volts`, `battery_percent`, `battery_days` (about how many days the battery has left, on battery only; `battery_days_from` says `settings` or, after a few days of readings, `measured`), `powered` (on USB or mains power), `computer` (a computer is connected over USB), `wifi_rssi` (the last connection's signal, dBm), `last_fetch` (`ok`, or which sources failed), `fetched_at` (`HH:MM`, local, when a source last fetched), `read_at`, `history` for two days, `days` for 30) and, with a \
              room sensor, `slot(\"room\")` \
              (`temp`, `humidity`, `read_at`). Temperatures are in °C; the chip's is not the room's.",
         ),

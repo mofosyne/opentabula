@@ -260,6 +260,8 @@ pub struct Shared {
     pub battery_use: Option<lifetime::Use>,
     /// On USB or mains power, as last drawn.
     pub powered: bool,
+    /// A computer connected over USB, as last drawn.
+    pub computer: bool,
     /// The chosen intervals, in seconds; no sensor interval means the log is off.
     pub sensor_every: Option<i64>,
     pub calendar_every: i64,
@@ -326,6 +328,7 @@ impl Shared {
             .set("battery_days", left.map(|e| (e.days * 10.0).round() / 10.0))
             .set("battery_days_from", left.map_or("", |e| if e.measured { "measured" } else { "settings" }))
             .set("powered", self.powered)
+            .set("computer", self.computer)
             .set("chip_temp", self.chip.map(tenths))
             .set("panel_temp", self.panel_temp.map(tenths))
             // The room's temperature as best known: never the chip's.
@@ -415,6 +418,7 @@ impl Shared {
             .set("battery_days", self.battery_left().map(|e| (e.days * 10.0).round() / 10.0))
             .set("battery_days_from", self.battery_left().map_or("", |e| if e.measured { "measured" } else { "settings" }))
             .set("powered", self.powered)
+            .set("computer", self.computer)
             .set("uptime_s", self.started.elapsed().as_secs() as i64)
             .set("sleep", self.sleep_policy)
             .set("quiet", self.quiet.as_str())
@@ -843,6 +847,9 @@ struct Device {
     bar_until: Option<Instant>,
     /// This start was a wake on the timer.
     timer_woke: bool,
+    /// Whether a computer was connected, and whether on mains, when the screen was last drawn;
+    /// `None` until it is.
+    power_drawn: Option<(bool, bool)>,
     /// Something plugged into USB woke the device: when to look at what it is, once a computer
     /// has had time to connect. `None` after that.
     look_at_usb: Option<Instant>,
@@ -1231,7 +1238,9 @@ impl Device {
             let mut s = self.shared();
             s.battery_use = Some(battery_use);
             s.powered = conditions.usb_host || conditions.on_mains;
+            s.computer = conditions.usb_host;
         }
+        self.power_drawn = Some((conditions.usb_host, conditions.on_mains));
         let calendar_stale = self.calendar_stale();
         self.drawn_stale = calendar_stale;
         let context = self.shared().context();
@@ -4461,6 +4470,7 @@ fn main() {
         discharge: None,
         battery_use: None,
         powered: false,
+        computer: false,
         sensor_every: sensorlog::every(&config.sensors, false),
         calendar_every: fetchplan::calendar_every(&config.calendar_every),
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
@@ -4490,6 +4500,7 @@ fn main() {
         redraw_at: None,
         bar_until: None,
         timer_woke: cause == sleep::Cause::Timer,
+        power_drawn: None,
         look_at_usb: (cause == sleep::Cause::Usb)
             .then(|| Instant::now() + Duration::from_secs(opentabula_core::usbprobe::SETTLE_SECONDS)),
         charge: Default::default(),
@@ -4730,6 +4741,15 @@ fn main() {
                 device.look_at_usb = None;
             }
             device.read_sensors();
+        }
+        // Plugged in or unplugged: the screen may show it, and must not keep the old answer
+        // through a sleep. Not while a computer may still be connecting.
+        let supply = {
+            let c = device.conditions();
+            (c.awake >= opentabula_core::usbprobe::SETTLE_SECONDS).then_some((c.usb_host, c.on_mains))
+        };
+        if !asking && supply.is_some() && device.power_drawn.is_some_and(|drawn| Some(drawn) != supply) {
+            device.show_main_if_due(true);
         }
         if device.reading_due().is_some_and(|due| due <= rules::DUE_SLACK) {
             device.take_reading(Why::Awake);

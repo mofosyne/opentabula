@@ -107,8 +107,9 @@ otherwise, so a scene keeps its whole screen.
 ## The status bar
 
 The status widget (`layouts/widgets/status.lua`), drawn by the firmware across the bottom row
-over the scene: when the scene's first weather source last updated, the battery (with a plug
-on USB or mains power) and about how long it has left ([Days left](#days-left)), and the credit that source's data asks for. Set with `statusbar press|always|off` on the
+over the scene: when the scene's first weather source last updated, the battery (an
+icon that fills with its level, with a computer beside it when one is connected over USB, or a plug on
+other power) and about how long it has left ([Days left](#days-left)), and the credit that source's data asks for. Set with `statusbar press|always|off` on the
 console, the settings page, or `/settings/status-bar`:
 
 - `press` (the default): a short press of the top or bottom button on the main screen shows it.
@@ -116,6 +117,8 @@ console, the settings page, or `/settings/status-bar`:
   of its own.
 - `always`: shown all the time.
 - `off`: only the status line, for a low or empty battery or a slowed clock.
+
+While the device is awake, plugging in or unplugging redraws it (within 30 s for a charger).
 
 While the bar shows, each widget that reaches the bottom row ends a row higher and is drawn
 again to that smaller box, so the scene needs no room left for it. A widget only one row high
