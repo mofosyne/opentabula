@@ -85,7 +85,7 @@ Project name: **OpenTabula** (repo `opentabula`).
 ### Pin map (from the schematic)
 Source: [driver board schematic](https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf), "XIAO ePaper Monitor Kit v1.0", sheets 4-6. D-pin names match PlatformIO's `XIAO_ESP32S3_Plus` variant. See "Tested on hardware" below for what has been confirmed. v1.2 has the same pins, except that it draws the external flash's clock on GPIO11 and MOSI on GPIO13 (not tried; the firmware does not use that flash).
 
-The pin table, both schematics and how to modify the board: [board.md](board.md).
+The pin table, both schematics and how to modify the board: [the board's page](boards/seeed-ee04/README.md).
 
 - Button 3 is **GPIO5**, as Seeed's cookbook says. The earlier report of GPIO4 was wrong: GPIO4 is EPD BUSY.
 - All three buttons are RTC GPIOs (0-21) with pull-ups on an always-on rail, so each can wake from deep sleep.

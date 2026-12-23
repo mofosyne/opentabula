@@ -1,10 +1,10 @@
-# The board, and how to modify it
+# Seeed EE04 (TRMNL 7.5" OG DIY Kit): the board, and how to modify it
 
 For the Seeed TRMNL 7.5" (OG) DIY Kit: Seeed's XIAO ePaper Display Board EE04 with a XIAO ESP32-S3 Plus.
 
 Schematics, by Seeed:
 
-- [v1.2](hardware/seeed-ee04-schematic-v1.2.pdf) (2025-10-20; a copy, CC BY-SA 4.0,
+- [v1.2](schematic-v1.2.pdf) (2025-10-20; a copy, CC BY-SA 4.0,
   [from Seeed](https://files.seeedstudio.com/wiki/Epaper/EE04/XIAO_ePaper_Display_Board_EE04_SCH_V1.2.pdf)): SY6974B charger.
 - [v1.0](https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf)
   (2025-05-12, "ePaper Monitor Kit"): ETA6003 charger.
@@ -47,7 +47,7 @@ anything, check with a multimeter that 5V, 3V3 and GND are not joined.
 ### 1. USB power pin
 
 Lets the device tell any charger from battery power. Without it, a charger that leaves the USB data
-lines open looks like battery, and the device sleeps on it ([sleep.md](sleep.md)).
+lines open looks like battery, and the device sleeps on it ([sleep.md](../../sleep.md)).
 
 Two resistors, all on one edge of the XIAO (its pins 14, 13 and 10):
 
@@ -81,7 +81,7 @@ An SHT4x (address 0x44) or AHT20 (0x38) on a breakout board with its own pull-up
 - v1.2 has 300 pF capacitors on both lines (C64, C65, for NFC). They slow the bus: with 10k pull-ups the
   edges take about 2.5 µs (calculated), over the 1 µs I²C allows at the 100 kHz used. Remove
   them, or use about 3.3k pull-ups.
-- `i2c scan` on the USB console should name the sensor; then `room on`. More in [sensors.md](sensors.md).
+- `i2c scan` on the USB console should name the sensor; then `room on`. More in [sensors.md](../../sensors.md).
 
 ### 3. Charger data (v1.2 only)
 
