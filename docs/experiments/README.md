@@ -9,6 +9,8 @@ changes: each records what was measured, on which firmware, and what was still u
 
 Measurements of one board are with that board:
 
+- [Seeed EE04, chip cooling](../boards/seeed-ee04/experiments/2026-12-05-chip-cooling/README.md): the
+  chip's own temperature after Wi-Fi, over half an hour of short wakes.
 - [Seeed EE04, battery drain](../boards/seeed-ee04/experiments/2026-12-20-battery-drain/README.md): the
   battery's discharge curve, kept awake from full to empty (33.1 h). Gives the battery's figures in
   `rust/firmware/src/board.rs`.

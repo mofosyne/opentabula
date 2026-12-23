@@ -65,7 +65,7 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
   marked red), room temperature and humidity. Pointing at a chart, or touching it, shows the nearest
   reading and its time beside the title. Drawn in the browser from `/sensors.csv`. (A chart of the
   chip temperature against the time since Wi-Fi was on was removed on 2026-12-13, now that the
-  panel gives a better temperature; "How the chip cools" below keeps what it showed.)
+  panel gives a better temperature; the [chip cooling run](boards/seeed-ee04/experiments/2026-12-05-chip-cooling/README.md) keeps what it showed.)
 - The `clock`, `now` and `status` widgets add the temperature inside (`slot("sensors").temp`) where
   they have room, with a setting "Show the indoor temperature", on by default. The ready-made screen
   "Indoors and out" draws two days of it beside the weather. A screen that shows a reading is drawn
@@ -123,4 +123,4 @@ The firmware notes what the screen reads when it draws it.
 
 ## Tried on the board
 
-Results, how the chip cools after Wi-Fi, and what is left to try: [Seeed EE04](boards/seeed-ee04/sensors.md).
+Results, and what is left to try: [Seeed EE04](boards/seeed-ee04/sensors.md).

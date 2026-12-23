@@ -98,23 +98,9 @@ So on this board no charger bus was found on the free pins, as the v1.2 schemati
 
 ## How the chip cools
 
-From the 28 wakes above. The owner put the room at about 27 °C on a hot day; no thermometer was
-beside the board. USB stayed plugged in with the battery near full, which may add heat. Readings
-moved in steps of 1 °C.
-
-| Time since Wi-Fi was on | Chip temperature |
-|---|---|
-| 0 (Wi-Fi on, a few minutes after flashing) | 40 °C |
-| 52 s | 34 °C |
-| 2 min | 32 °C |
-| 3 min | 31 °C |
-| 5 to 7 min | 30 °C |
-| 8 to 27 min | 29 °C |
-| 28 to 29 min | 28 °C |
-
-- Within 1 °C of the last reading after about 8 minutes asleep; still creeping down at half an hour.
-- Awake with Wi-Fi again, it read 32 °C after 25 s and 34 °C after 55 s.
-- One run, at one room temperature. It does not say how far the chip sits from the air around it.
+After Wi-Fi, the chip read 40 °C, and took about 8 minutes asleep to come within 1 °C of where it
+ended (28 °C, in a room of about 27 °C). One run: [chip cooling, 2026-12-05](experiments/2026-12-05-chip-cooling/README.md).
+This is one reason the panel's own sensor is the default temperature.
 
 ## Time awake for a reading
 
