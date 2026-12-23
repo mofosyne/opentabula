@@ -8,6 +8,7 @@ For the Seeed TRMNL 7.5" (OG) DIY Kit: Seeed's XIAO ePaper Display Board EE04 wi
 | [panel.md](panel.md) | refresh times, partial refresh, grey |
 | [power.md](power.md) | USB and charger detection, sleep, measuring current |
 | [sensors.md](sensors.md) | temperature sensors, the I²C scan |
+| [battery drain test](experiments/2026-12-20-battery-drain/README.md) | the discharge curve, full to empty |
 | [opendisplay.md](opendisplay.md) | installing OpenDisplay's firmware instead |
 
 Schematics, by Seeed:

@@ -38,7 +38,7 @@ pub const USB_POWER: u8 = 8;
 /// (26 to 37). Pulling any of these low is safe for the chip.
 pub const FREE_PINS: [i32; 12] = [0, 8, 14, 15, 16, 17, 18, 21, 45, 46, 47, 48];
 
-/// The kit's battery, from one drain test of one cell (docs/experiments/2026-12-20-battery-drain).
+/// The kit's battery, from one drain test of one cell (docs/boards/seeed-ee04/experiments/2026-12-20-battery-drain).
 pub const BATTERY: Battery = Battery {
     // The share of run time left at each voltage, read while awake and drawing about 60 mA, which
     // is when the device reads it. Full is 4.15 V, where this board's charger stops (4.16 V seen

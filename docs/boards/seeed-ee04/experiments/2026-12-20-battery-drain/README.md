@@ -19,12 +19,12 @@ run time gone is about the share of charge used.
   (a reading about every 4.5 minutes), status bar always on.
 - Unplugged full at 4.15 V, 2026-12-20 13:28 UTC. Room temperature, indoors; the chip read 36 to
   41 °C, the panel 25 to 28 °C.
-- Ended when the firmware saw 3.40 V twice ([sleep.md](../../sleep.md), "Low and empty battery").
+- Ended when the firmware saw 3.40 V twice ([sleep.md](../../../../sleep.md), "Low and empty battery").
 
 **Log:** [log.csv](log.csv), copied from the device's
 `/sensors.csv`. Rows marked `awake` are the test; the `timer` rows after it are the hourly checks of
 the empty device; the last, `button`, is the wake after it was plugged in. The first rows, before
-13:28 UTC, are on USB. Columns: [sensors.md](../../sensors.md). Volts are read while awake, under load, so
+13:28 UTC, are on USB. Columns: [sensors.md](../../../../sensors.md). Volts are read while awake, under load, so
 a little below the resting voltage.
 
 ## Results

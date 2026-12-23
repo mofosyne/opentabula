@@ -1,7 +1,7 @@
 //! How long the battery may last: an estimate from what the device is set to do, corrected by
 //! how fast the charge has really gone down once there are a few days of readings to go on.
 //! The same model and figures as the website's battery page (site/battery.js), from the drain
-//! test (docs/experiments/2026-12-20-battery-drain). Pure: the host gives the readings and the
+//! test (docs/boards/seeed-ee04/experiments/2026-12-20-battery-drain). Pure: the host gives the readings and the
 //! settings, and the figures of its battery ([`Battery`]).
 
 use crate::clock;

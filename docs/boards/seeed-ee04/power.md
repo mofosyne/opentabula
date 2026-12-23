@@ -1,7 +1,7 @@
 # Power and sleep on this board
 
 What was tried and measured. The rules are in [sleep.md](../../sleep.md), the battery's discharge in the
-[drain test](../../experiments/2026-12-20-battery-drain/README.md).
+[drain test](experiments/2026-12-20-battery-drain/README.md).
 
 ## Probing the USB data lines (`usbprobe`)
 
