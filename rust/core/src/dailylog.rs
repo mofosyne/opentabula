@@ -196,7 +196,17 @@ mod tests {
     const DEC5: u32 = 1_796_428_800;
 
     fn reading(at: u32, panel: Option<i16>, millivolts: u16, why: Why) -> Reading {
-        Reading { at, millivolts, chip: Some(360), panel, why, awake_before: 0, room: None, wifi_off: None }
+        Reading {
+            at,
+            millivolts,
+            chip: Some(360),
+            panel,
+            why,
+            awake_before: 0,
+            room: None,
+            wifi_off: None,
+            totals: None,
+        }
     }
 
     #[test]

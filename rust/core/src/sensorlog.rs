@@ -23,7 +23,9 @@ pub const CHUNKS: u32 = 32;
 pub const CHUNK: usize = 48;
 /// Bytes of one reading as stored. Readings stored before the panel's temperature was logged
 /// have [`OLD_RECORD`] bytes and are still read.
-pub const RECORD: usize = 20;
+pub const RECORD: usize = 40;
+/// Without the totals, and older still, without the panel's temperature.
+pub const PANEL_RECORD: usize = 20;
 pub const OLD_RECORD: usize = 18;
 
 /// The owner's setting: "" for the default, "off", or minutes. `None`: off. A text that is
@@ -96,6 +98,25 @@ pub struct Reading {
     /// reset (or the reading is that old). Wi-Fi warms the chip, so this says how far to
     /// trust its temperature, and shows how fast it cools.
     pub wifi_off: Option<u16>,
+    /// What the device has done since its last reset; `None` in readings stored before this
+    /// was logged.
+    pub totals: Option<Totals>,
+}
+
+/// What costs charge, counted since the last reset: the difference between two readings is
+/// what happened between them, whatever it was (a button, the web page, a fetch).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    /// Seconds awake (the bootloader's time not included), and with the radio on.
+    pub awake: u32,
+    pub wifi: u32,
+    /// Panel refreshes of each kind.
+    pub partial: u32,
+    pub full: u16,
+    pub grey: u16,
+    /// Wakes of every kind, and those by a button.
+    pub wakes: u16,
+    pub buttons: u16,
 }
 
 const NO_WIFI_AGE: u16 = u16::MAX;
@@ -107,8 +128,9 @@ pub fn wifi_age(seconds: Option<i64>) -> Option<u16> {
 
 const NO_CHIP: i16 = i16::MIN;
 /// The first byte of every stored reading, so that erased or foreign bytes are not one; the
-/// old mark starts a reading of [`OLD_RECORD`] bytes, without the panel's temperature.
-const MARK: u8 = 0xA8;
+/// older marks start readings of [`PANEL_RECORD`] and [`OLD_RECORD`] bytes.
+const MARK: u8 = 0xA9;
+const PANEL_MARK: u8 = 0xA8;
 const OLD_MARK: u8 = 0xA7;
 const NO_HUMIDITY: u16 = u16::MAX;
 
@@ -125,6 +147,13 @@ pub fn encode(readings: &[Reading]) -> Vec<u8> {
         out.extend_from_slice(&r.room.map_or(NO_HUMIDITY, |c| c.humidity).to_le_bytes());
         out.extend_from_slice(&r.wifi_off.unwrap_or(NO_WIFI_AGE).to_le_bytes());
         out.extend_from_slice(&r.panel.unwrap_or(NO_CHIP).to_le_bytes());
+        let t = r.totals.unwrap_or_default();
+        for n in [t.awake, t.wifi, t.partial] {
+            out.extend_from_slice(&n.to_le_bytes());
+        }
+        for n in [t.full, t.grey, t.wakes, t.buttons] {
+            out.extend_from_slice(&n.to_le_bytes());
+        }
     }
     out
 }
@@ -136,6 +165,7 @@ pub fn decode(bytes: &[u8]) -> Vec<Reading> {
     while let Some(&mark) = rest.first() {
         let size = match mark {
             MARK => RECORD,
+            PANEL_MARK => PANEL_RECORD,
             OLD_MARK => OLD_RECORD,
             // Erased flash or something foreign: look for a reading at the next byte.
             _ => {
@@ -146,6 +176,8 @@ pub fn decode(bytes: &[u8]) -> Vec<Reading> {
         let Some(b) = rest.get(..size) else { break };
         rest = &rest[size..];
         let temperature = |at: usize| Some(i16::from_le_bytes([b[at], b[at + 1]])).filter(|t| *t != NO_CHIP);
+        let long = |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let short = |at: usize| u16::from_le_bytes([b[at], b[at + 1]]);
         let Some(&why) = WHYS.get(usize::from(b[1])) else { continue };
         out.push(Reading {
             why,
@@ -159,7 +191,16 @@ pub fn decode(bytes: &[u8]) -> Vec<Reading> {
             })
             .filter(|c| c.humidity != NO_HUMIDITY),
             wifi_off: Some(u16::from_le_bytes([b[16], b[17]])).filter(|s| *s != NO_WIFI_AGE),
-            panel: if size == RECORD { temperature(18) } else { None },
+            panel: if size >= PANEL_RECORD { temperature(18) } else { None },
+            totals: (size == RECORD).then(|| Totals {
+                awake: long(20),
+                wifi: long(24),
+                partial: long(28),
+                full: short(32),
+                grey: short(34),
+                wakes: short(36),
+                buttons: short(38),
+            }),
         });
     }
     out
@@ -256,7 +297,8 @@ pub fn best_temperature(room: Option<Climate>, panel: Option<i16>) -> Option<(i1
 }
 
 pub const CSV_HEADER: &str =
-    "time_utc,battery_volts,chip_celsius,room_celsius,room_humidity,why,awake_before_s,wifi_off_s,panel_celsius\n";
+    "time_utc,battery_volts,chip_celsius,room_celsius,room_humidity,why,awake_before_s,wifi_off_s,panel_celsius,\
+     awake_total_s,wifi_total_s,wakes,button_wakes,partial_refreshes,full_refreshes,grey_refreshes\n";
 
 /// A line of CSV for each reading; a value that is not known is left empty.
 pub fn csv(readings: &[Reading]) -> String {
@@ -290,6 +332,13 @@ pub fn csv(readings: &[Reading]) -> String {
         if let Some(panel) = r.panel {
             out.push_str(&format!("{:.1}", f32::from(panel) / 10.0));
         }
+        match r.totals {
+            Some(t) => out.push_str(&format!(
+                ",{},{},{},{},{},{},{}",
+                t.awake, t.wifi, t.wakes, t.buttons, t.partial, t.full, t.grey
+            )),
+            None => out.push_str(",,,,,,,"),
+        }
         out.push('\n');
     }
     out
@@ -309,6 +358,15 @@ mod tests {
             awake_before: 31,
             room: Some(Climate { temperature: 214, humidity: 456 }),
             wifi_off: Some(300),
+            totals: Some(Totals {
+                awake: 100_000,
+                wifi: 4000,
+                partial: 70_000,
+                full: 5,
+                grey: 6,
+                wakes: 48,
+                buttons: 2,
+            }),
         }
     }
 
@@ -373,13 +431,15 @@ mod tests {
             awake_before: 0,
             room: None,
             wifi_off: None,
+            totals: Some(Totals::default()),
         };
         let bytes = encode(&[reading(), unknown]);
         assert_eq!(bytes.len(), 2 * RECORD);
         assert_eq!(decode(&bytes), [reading(), unknown]);
         assert_eq!(
             csv(&decode(&bytes)),
-            "2026-12-05T01:02:03Z,3.905,-5.3,21.4,45.6,sensor,3.1,300,-1.2\n,,,,,start,0.0,,\n"
+            "2026-12-05T01:02:03Z,3.905,-5.3,21.4,45.6,sensor,3.1,300,-1.2,100000,4000,48,2,70000,5,6\n\
+             ,,,,,start,0.0,,,0,0,0,0,0,0,0\n"
         );
         // Erased flash, a cut-off record and an unknown reason are not readings.
         assert_eq!(decode(&[0xFF; 3 * RECORD]), []);
@@ -390,13 +450,20 @@ mod tests {
     }
 
     #[test]
-    fn reads_readings_stored_before_the_panel_was_logged() {
-        // An old reading: the same bytes without the last two, under the old mark.
+    fn reads_readings_stored_by_older_firmware() {
+        // Older readings: the first of the same bytes, under their own marks.
         let mut old = encode(&[reading()])[..OLD_RECORD].to_vec();
         old[0] = OLD_MARK;
-        // A chunk written partly before the update and partly after, with erased flash after.
-        let chunk = [&old[..], &encode(&[reading()]), &[0xFF; 5]].concat();
-        assert_eq!(decode(&chunk), [Reading { panel: None, ..reading() }, reading()]);
+        let mut panel = encode(&[reading()])[..PANEL_RECORD].to_vec();
+        panel[0] = PANEL_MARK;
+        // A chunk written partly before each update and partly after, with erased flash after.
+        let chunk = [&old[..], &panel, &encode(&[reading()]), &[0xFF; 5]].concat();
+        let no_totals = Reading { totals: None, ..reading() };
+        assert_eq!(decode(&chunk), [Reading { panel: None, ..no_totals }, no_totals, reading()]);
+        assert!(csv(&[no_totals]).ends_with(",-1.2,,,,,,,\n"));
+        let columns = |line: &str| line.trim_end().split(',').count();
+        assert_eq!(columns(&csv(&[no_totals])), columns(CSV_HEADER));
+        assert_eq!(columns(&csv(&[reading()])), columns(CSV_HEADER));
     }
 
     #[test]

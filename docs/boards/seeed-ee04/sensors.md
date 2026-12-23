@@ -96,6 +96,10 @@ So on this board no charger bus was found on the free pins, as the v1.2 schemati
 - The `sensors` widget on the panel, with one reading. The web graphs only in a browser on the PC,
   with made-up data.
 
+2026-12-24, plugged into a computer: the running totals added up across test sleeps (60, 78, then 89 s
+awake), and refreshes were counted. Plugged in, every wake counts as one by USB, so wakes by the timer, a
+button or for a reading alone, and their counts, are not yet tried with the totals.
+
 ## How the chip cools
 
 After Wi-Fi, the chip read 40 °C, and took about 8 minutes asleep to come within 1 °C of where it

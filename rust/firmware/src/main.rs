@@ -470,9 +470,11 @@ fn reading(
     chip: Option<i16>,
     panel: Option<i16>,
     room: Option<Climate>,
-    awake_ms: i64,
+    counts: &Counts,
     wifi_off: Option<u16>,
 ) -> Reading {
+    // Only a sleep that this reading ends has an awake time before it.
+    let awake_ms = if matches!(why, Why::Timer | Why::Button | Why::Sensor) { counts.last_awake_ms } else { 0 };
     Reading {
         at: wall_clock() as u32,
         millivolts: volts.map_or(0, |v| (v * 1000.0).round() as u16),
@@ -482,6 +484,7 @@ fn reading(
         awake_before: (awake_ms / 100).clamp(0, i64::from(u16::MAX)) as u16,
         room,
         wifi_off,
+        totals: Some(counts.totals(sleep::awake_ms(), net::radio_ms())),
     }
 }
 
@@ -538,15 +541,16 @@ fn sensor_wake(
     let room = if config.room { sensors.room() } else { None };
     let mut next = carried.clone();
     let wifi_off = sensorlog::wifi_age(carried.wifi_age.map(|age| age + slept));
-    next.readings.push(reading(Why::Sensor, volts, chip, panel_temp, room, carried.counts.last_awake_ms, wifi_off));
+    next.counts.sensor_wakes += 1;
+    next.readings.push(reading(Why::Sensor, volts, chip, panel_temp, room, &next.counts, wifi_off));
     if next.readings.len() >= sensorlog::BATCH || charge != Charge::Fine {
         flush_readings(&mut next.readings);
     }
     // Ages count from when the rest was saved: this reading was taken `slept` seconds after.
     next.reading_age = Some(-slept);
     next.charge = watch;
-    next.counts.sensor_wakes += 1;
     next.counts.last_awake_ms = sleep::awake_ms();
+    next.counts.awake_ms += next.counts.last_awake_ms;
     let left = carried.other_due - carried.slept(sleep::clock());
     let every = sensorlog::every(&config.sensors, high).unwrap_or(sensorlog::DEFAULT_EVERY);
     let Some(seconds) = rules::sleep_for(&[left, every]) else {
@@ -1035,8 +1039,7 @@ impl Device {
         if s.sensor_every.is_none() {
             return;
         }
-        let before = if matches!(why, Why::Timer | Why::Button) { s.sleep_counts.last_awake_ms } else { 0 };
-        let reading = reading(why, s.battery, s.chip, s.panel_temp, s.room, before, s.wifi_off);
+        let reading = reading(why, s.battery, s.chip, s.panel_temp, s.room, &s.sleep_counts, s.wifi_off);
         s.readings.push(reading);
         // With the battery running down, nothing waits in memory.
         if s.readings.len() >= sensorlog::BATCH || low {
@@ -1473,7 +1476,13 @@ impl Device {
                 }
                 let kind = if partial.is_some() { "partial" } else if grey { "grey" } else { "full" };
                 info!("panel: {kind} refresh, busy {ms} ms, {} ms in all", started.elapsed().as_millis());
-                self.shared().last_refresh = format!("{kind}, busy {ms} ms, {} since full", self.partials);
+                let mut s = self.shared();
+                match kind {
+                    "partial" => s.sleep_counts.partial += 1,
+                    "grey" => s.sleep_counts.grey += 1,
+                    _ => s.sleep_counts.full += 1,
+                }
+                s.last_refresh = format!("{kind}, busy {ms} ms, {} since full", self.partials);
             }
             Ok(None) => info!("panel: no completion signal"),
             Err(e) => info!("panel: {e}"),
@@ -3056,6 +3065,8 @@ impl Device {
         let mut counts = s.sleep_counts;
         counts.last_awake_ms = sleep::awake_ms();
         counts.last_sleep_s = seconds;
+        counts.awake_ms += counts.last_awake_ms;
+        counts.wifi_ms += net::radio_ms();
         Carried {
             saved_at: sleep::clock(),
             picture: self.picture,
@@ -3225,6 +3236,11 @@ impl Device {
                 n.button_wakes,
                 n.last_awake_ms,
                 n.last_sleep_s,
+            );
+            let t = n.totals(sleep::awake_ms(), net::radio_ms());
+            println!(
+                "since reset: {} s awake, {} s with the radio on, {} wakes ({} by a button); refreshes: {} partial, {} full, {} grey",
+                t.awake, t.wifi, t.wakes, t.buttons, t.partial, t.full, t.grey
             );
         } else {
             println!("usage: sleep | sleep auto|always|never | sleep test CYCLES [SECONDS]");

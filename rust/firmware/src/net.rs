@@ -34,6 +34,26 @@ pub fn random() -> u32 {
     unsafe { sys::esp_random() }
 }
 
+/// Since this start or wake: when the radio came on, if it is, and how long it was on before,
+/// in milliseconds. For the log: the radio costs the most charge.
+static RADIO: std::sync::Mutex<(Option<i64>, i64)> = std::sync::Mutex::new((None, 0));
+
+fn radio_is(on: bool) {
+    let now = crate::sleep::awake_ms();
+    let mut radio = RADIO.lock().unwrap();
+    match (on, radio.0) {
+        (true, None) => radio.0 = Some(now),
+        (false, Some(since)) => *radio = (None, radio.1 + now - since),
+        _ => {}
+    }
+}
+
+/// How long the radio has been on since this start or wake, in milliseconds.
+pub fn radio_ms() -> i64 {
+    let radio = RADIO.lock().unwrap();
+    radio.1 + radio.0.map_or(0, |since| crate::sleep::awake_ms() - since)
+}
+
 impl Net {
     /// Sets up the radio, off. The network interfaces exist from here on, so a
     /// web server can be started.
@@ -66,6 +86,7 @@ impl Net {
             ..Default::default()
         }))?;
         self.wifi.start()?;
+        radio_is(true);
         let joined = self.wifi.connect().and_then(|_| self.wifi.wait_netif_up());
         if let Err(e) = joined {
             self.radio_off();
@@ -81,6 +102,7 @@ impl Net {
             let _ = self.wifi.disconnect();
             let _ = self.wifi.stop();
         }
+        radio_is(false);
         self.joined = None;
         self.ap = false;
     }
@@ -97,6 +119,7 @@ impl Net {
             ..Default::default()
         }))?;
         self.wifi.start()?;
+        radio_is(true);
         self.ap = true;
         Ok(())
     }
@@ -133,7 +156,9 @@ impl Net {
     pub fn warm_up_radio(&mut self) {
         if !self.wifi.is_started().unwrap_or(false) {
             let _ = self.wifi.set_configuration(&Configuration::Client(Default::default()));
-            let _ = self.wifi.start();
+            if self.wifi.start().is_ok() {
+                radio_is(true);
+            }
         }
     }
 

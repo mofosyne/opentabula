@@ -33,8 +33,13 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
   sleep that ended, how long since Wi-Fi was on (`wifi_off_s`: 0 while it is, empty if not since
   the reset), and the panel's temperature (`panel_celsius`, last, so that older tools still read
   the rest). Wi-Fi warms the chip, so `wifi_off_s` says how far to trust its temperature.
-- Each reading takes 20 bytes in flash (18 before the panel's temperature was added). Readings
-  stored before that are still read, with no panel temperature. If the log has to shrink, the
+- After those, running totals since the last reset (since 2026-12-24): seconds awake
+  (`awake_total_s`) and with the radio on (`wifi_total_s`), wakes and those by a button, and panel
+  refreshes of each kind. The difference between two lines is what happened between them, whatever
+  it was: a button, the web page, a fetch. They start again from 0 at a line marked `start`. Not
+  counted: the bootloader's time (about 0.9 s a wake), and a wake by plugging in USB as a wake.
+- Each reading takes 40 bytes in flash (20 before the totals, 18 before the panel's temperature).
+  Older readings are still read, with those columns empty. If the log has to shrink, the
   chip's temperature is the one to drop (owner, 2026-12-13).
 - Readings wait in RTC memory and are written to flash six at a time (at once with a low battery).
   A reset or power cut loses those waiting. `sensors save` on the USB console writes them now;

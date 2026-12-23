@@ -7,7 +7,7 @@ use crate::json::{from_json, to_json};
 use crate::power::{Charge, ChargeWatch};
 use crate::press::PressEvent;
 use crate::schedule::{retry_delay, Status};
-use crate::sensorlog::{self, Reading};
+use crate::sensorlog::{self, Reading, Totals};
 use crate::slots::Value;
 
 /// After a reset or power-on, time to reach the device before it first sleeps.
@@ -240,6 +240,29 @@ pub struct Counts {
     pub last_awake_ms: i64,
     /// How long the last sleep was meant to be.
     pub last_sleep_s: i64,
+    /// Awake, and with the radio on, in all the wakes before this one.
+    pub awake_ms: i64,
+    pub wifi_ms: i64,
+    pub partial: i64,
+    pub full: i64,
+    pub grey: i64,
+}
+
+impl Counts {
+    /// For the sensor log: these and this wake's own time so far.
+    pub fn totals(&self, awake_ms: i64, wifi_ms: i64) -> Totals {
+        let long = |n: i64| u32::try_from(n.max(0)).unwrap_or(u32::MAX);
+        let short = |n: i64| u16::try_from(n.max(0)).unwrap_or(u16::MAX);
+        Totals {
+            awake: long((self.awake_ms + awake_ms) / 1000),
+            wifi: long((self.wifi_ms + wifi_ms) / 1000),
+            partial: long(self.partial),
+            full: short(self.full),
+            grey: short(self.grey),
+            wakes: short(self.timer_wakes + self.button_wakes + self.sensor_wakes),
+            buttons: short(self.button_wakes),
+        }
+    }
 }
 
 /// What is carried across sleep, besides what is in flash. It is held in memory that a
@@ -357,6 +380,11 @@ impl Carried {
             .set("button_wakes", self.counts.button_wakes)
             .set("last_awake_ms", self.counts.last_awake_ms)
             .set("last_sleep_s", self.counts.last_sleep_s)
+            .set("awake_ms", self.counts.awake_ms)
+            .set("wifi_ms", self.counts.wifi_ms)
+            .set("partial", self.counts.partial)
+            .set("full", self.counts.full)
+            .set("grey", self.counts.grey)
             .set("test_left", i64::from(self.test_left))
             .set("test_seconds", self.test_seconds);
         if let Some(calendar) = &self.calendar {
@@ -438,6 +466,11 @@ impl Carried {
                 sensor_wakes: int(v, "sensor_wakes").unwrap_or(0),
                 last_awake_ms: int(v, "last_awake_ms").unwrap_or(0),
                 last_sleep_s: int(v, "last_sleep_s").unwrap_or(0),
+                awake_ms: int(v, "awake_ms").unwrap_or(0),
+                wifi_ms: int(v, "wifi_ms").unwrap_or(0),
+                partial: int(v, "partial").unwrap_or(0),
+                full: int(v, "full").unwrap_or(0),
+                grey: int(v, "grey").unwrap_or(0),
             },
             test_left: count(v, "test_left"),
             test_seconds: int(v, "test_seconds").unwrap_or(0),
@@ -608,6 +641,7 @@ mod tests {
                 awake_before: 9,
                 room: None,
                 wifi_off: Some(0),
+                totals: Some(Totals { awake: 9, ..Totals::default() }),
             }],
             other_due: 7000,
             high_power: true,
@@ -633,10 +667,22 @@ mod tests {
                 sensor_wakes: 2,
                 last_awake_ms: 8000,
                 last_sleep_s: 1800,
+                awake_ms: 90_500,
+                wifi_ms: 30_000,
+                partial: 7,
+                full: 2,
+                grey: 3,
             },
             test_left: 2,
             test_seconds: 60,
         }
+    }
+
+    #[test]
+    fn totals_add_this_wake() {
+        let t = carried().counts.totals(1_600, 500);
+        assert_eq!((t.awake, t.wifi, t.wakes, t.buttons), (92, 30, 6, 1));
+        assert_eq!((t.partial, t.full, t.grey), (7, 2, 3));
     }
 
     #[test]
@@ -645,7 +691,7 @@ mod tests {
         assert!(carried().pack(&mut room));
         assert_eq!(Carried::unpack(&room), Some(carried()));
         // Too small for the calendar: the rest still goes.
-        let mut small = [0u8; 800];
+        let mut small = [0u8; 1000];
         assert!(carried().pack(&mut small));
         let back = Carried::unpack(&small).unwrap();
         assert_eq!((back.calendar, back.calendar_age, back.calendar_in), (None, None, 40_000));

@@ -120,6 +120,7 @@ mod tests {
             awake_before: 0,
             room: None,
             wifi_off: None,
+            totals: None,
         }
     }
 
