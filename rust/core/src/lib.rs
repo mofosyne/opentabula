@@ -15,6 +15,7 @@ pub mod fetchplan;
 pub mod firmware;
 pub mod font;
 mod fonts_data;
+pub mod i2cscan;
 pub mod ical;
 pub mod json;
 pub mod lifetime;

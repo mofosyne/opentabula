@@ -108,6 +108,33 @@ Sources, which can use the network, cannot read slots. The web page shows the sa
   datasheet was not read.
 - Cost in firmware: about 12 KB of the 2.33 MB image (a build with the driver stubbed out, compared).
 
+## I²C scan (`i2c`, not yet tried)
+
+To see what answers on a bus, and to look for one that is not on the v1.0 schematic: boards from
+2025/11/21 have the SY6974B charger, controlled over I²C (0x6B in Zephyr's binding), which could
+say whether USB power is there if its bus reaches the ESP32-S3 (docs/CONTEXT.md, docs/sleep.md).
+
+- `i2c scan`: the room sensor's bus on J4 (SDA GPIO41, SCL GPIO42), with the I²C peripheral.
+- `i2c pins`: which free GPIOs read high against the chip's pull-down, so something holds them up:
+  an I²C pull-up (a few kΩ), or a chip driving them. Expected: GPIO0, held up for the XIAO's BOOT
+  button; perhaps GPIO21, the XIAO's user LED (not checked).
+- `i2c scan SDA SCL`: two of those pins, by hand. Only lines held up by the board are scanned,
+  since a floating line could read as an answer from every address; they are only ever pulled
+  low or let go, never driven high, and are left as inputs without pulls afterwards.
+- Free pins (`opentabula_core::i2cscan::FREE_PINS`): 0, 8, 14 to 18, 21, 45 to 48. Not the
+  panel, buttons, battery, J4, USB, SPI1, console, flash or PSRAM.
+- Each address from 0x08 to 0x77 is sent with nothing after it (a write of no bytes, as
+  ESP-IDF's `i2cdetect`), which chips do not take as a command. Common chips are named, as a
+  guess: 0x38 AHT20, 0x44 SHT4x, 0x6B SY6974B charger, and a few more.
+
+Results (fill in when tried):
+
+| Board (charger U1) | `i2c scan` | `i2c pins` | Other buses found |
+|---|---|---|---|
+| | | | |
+
+Not built or tried when written (2026-12-23).
+
 ## Fetching only what is shown
 
 The firmware notes what the screen reads when it draws it.

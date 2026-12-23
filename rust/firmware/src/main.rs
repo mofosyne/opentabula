@@ -27,6 +27,7 @@ mod battery;
 mod builtin;
 mod captive;
 mod console;
+mod i2cscan;
 mod keep;
 mod logbook;
 mod mdns;
@@ -3232,6 +3233,41 @@ impl Device {
         }
     }
 
+    /// `i2c scan`: who answers on J4. `i2c pins`: which free pins something holds high, such
+    /// as an I²C pull-up. `i2c scan SDA SCL`: who answers on two of those (docs/sensors.md).
+    fn i2c_command(&mut self, rest: &str) {
+        use opentabula_core::i2cscan as scan;
+        let rest = rest.trim();
+        if rest == "pins" {
+            let high = i2cscan::pulled_high(&scan::FREE_PINS);
+            return println!(
+                "i2c pins: held high against a pull-down: {}; tried {:?}",
+                if high.is_empty() { "none".into() } else { format!("{high:?}") },
+                scan::FREE_PINS
+            );
+        }
+        let Some(pins) = rest.strip_prefix("scan").map(str::trim) else {
+            return println!("usage: i2c scan | i2c pins | i2c scan SDA SCL");
+        };
+        let (sda, scl) = if pins.is_empty() {
+            scan::J4
+        } else {
+            match scan::parse_pins(pins) {
+                Ok(pair) => pair,
+                Err(e) => return println!("i2c: {e}"),
+            }
+        };
+        let answer = if (sda, scl) == scan::J4 {
+            self.sensors.scan().ok_or_else(|| "no I2C bus on J4".to_string())
+        } else {
+            i2cscan::scan(sda, scl)
+        };
+        match answer {
+            Ok(found) => println!("i2c scan, SDA GPIO{sda}, SCL GPIO{scl}: {}", scan::describe(&found)),
+            Err(e) => println!("i2c scan, SDA GPIO{sda}, SCL GPIO{scl}: {e}"),
+        }
+    }
+
     fn usb_probe_command(&mut self, rest: &str) {
         match rest.trim() {
             "on" => {
@@ -4074,6 +4110,7 @@ impl Device {
             },
             "battery" => self.battery_command(rest, separator),
             "usbprobe" => self.usb_probe_command(rest),
+            "i2c" => self.i2c_command(rest),
             "sensors" => self.sensors_command(rest, separator),
             "room" => self.room_command(rest),
             "firmware" => match rest {
@@ -4149,7 +4186,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, networks, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], usbprobe [on|off|now], sensors [log|days|every MINUTES|off|default], room [on|off], calendar every [MINUTES], fetch, redraw, grey on|off, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], usbprobe [on|off|now], i2c [scan [SDA SCL]|pins], sensors [log|days|every MINUTES|off|default], room [on|off], calendar every [MINUTES], fetch, redraw, grey on|off, settings, \
                  ap, forget"
             ),
         }

@@ -7,6 +7,7 @@ use esp_idf_svc::hal::gpio::{Gpio41, Gpio42};
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver, I2C0};
 use esp_idf_svc::hal::units::FromValueType;
 use esp_idf_svc::sys;
+use opentabula_core::i2cscan;
 use opentabula_core::room::{self, Climate};
 
 /// How long a transfer may take, in 10 ms ticks.
@@ -23,14 +24,44 @@ impl Sensors {
         Sensors { pins: Some((i2c, sda, scl)), bus: None }
     }
 
-    /// The room, from whichever supported sensor answers.
-    pub fn room(&mut self) -> Option<Climate> {
+    /// The bus, set up the first time.
+    fn bus(&mut self) -> Option<&mut I2cDriver<'static>> {
         if let Some((i2c, sda, scl)) = self.pins.take() {
             let config = I2cConfig::new().baudrate(100.kHz().into()).sda_enable_pullup(true).scl_enable_pullup(true);
             self.bus = I2cDriver::new(i2c, sda, scl, &config).map_err(|e| log::info!("room: no I2C bus: {e}")).ok();
         }
-        let bus = self.bus.as_mut()?;
+        self.bus.as_mut()
+    }
+
+    /// The room, from whichever supported sensor answers.
+    pub fn room(&mut self) -> Option<Climate> {
+        let bus = self.bus()?;
         sht4x(bus).or_else(|| aht20(bus))
+    }
+
+    /// The addresses that answer on J4: each sent with nothing after it (a write of no
+    /// bytes, as ESP-IDF's i2cdetect does), which no chip takes as a command. `None` without
+    /// a bus.
+    pub fn scan(&mut self) -> Option<Vec<u8>> {
+        self.bus()?;
+        // The bus is always made on I2C0.
+        let port: sys::i2c_port_t = 0;
+        let mut found = Vec::new();
+        for address in i2cscan::FIRST..=i2cscan::LAST {
+            let answered = unsafe {
+                let cmd = sys::i2c_cmd_link_create();
+                sys::i2c_master_start(cmd);
+                sys::i2c_master_write_byte(cmd, address << 1, true);
+                sys::i2c_master_stop(cmd);
+                let result = sys::i2c_master_cmd_begin(port, cmd, TIMEOUT);
+                sys::i2c_cmd_link_delete(cmd);
+                result == sys::ESP_OK
+            };
+            if answered {
+                found.push(address);
+            }
+        }
+        Some(found)
     }
 }
 
