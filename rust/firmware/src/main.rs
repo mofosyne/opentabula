@@ -81,6 +81,7 @@ use opentabula_core::settings::{
 use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy};
 use opentabula_core::slots::Value;
 use opentabula_core::text::wrap;
+use opentabula_core::usbprobe::{worth_reading, Moment};
 use opentabula_script::fetch::{FetchEnv, MAX_BODY};
 use opentabula_script::library::{Library, LOCAL_URL};
 use opentabula_script::manifest::Manifest;
@@ -516,7 +517,8 @@ fn sensor_wake(
     }
     let measured = battery.as_mut().and_then(|b| b.volts());
     let volts = carried.test_millivolts.map(|mv| mv as f32 / 1000.0).or(measured);
-    let high = volts.is_none_or(|v| v >= MAINS_VOLTS);
+    // A charger may show on the USB data lines when the voltage does not say so.
+    let high = volts.is_none_or(|v| v >= MAINS_VOLTS) || (!sleep::usb_host() && usbprobe::probe().verdict().charger());
     let mut watch = carried.charge;
     let charge = watch.observe(volts, high, sleep::clock());
     // A charger appeared, or the battery's state changed.
@@ -848,6 +850,8 @@ struct Device {
     /// `usbprobe on`: read the USB data lines with each battery reading while no computer is
     /// seen, and log what they say when it changes. Lost on a reset or sleep.
     usb_probe_auto: bool,
+    /// The last power reading said mains: the voltage, or a charger on the USB data lines.
+    high_power: bool,
     /// The last reading of the lines, and when.
     usb_probe_last: Option<(opentabula_core::usbprobe::Lines, Instant)>,
     /// While a wake's fetches run: the screen is drawn once, after them.
@@ -1058,15 +1062,14 @@ impl Device {
         let measured = self.battery.as_mut().and_then(|b| b.volts());
         let volts = self.test_millivolts.map(|mv| mv as f32 / 1000.0).or(measured);
         let high = volts.is_none_or(|v| v >= MAINS_VOLTS);
+        let high = high || self.charger_on_usb(volts);
+        self.high_power = high;
         self.power_read_at = Instant::now();
         let on_mains = self.power.observe(high, self.epoch.elapsed().as_secs());
-        // A pretended voltage is also pretended to be all the power there is.
+        // With a pretended voltage a computer does not count as power; a charger on the data
+        // lines does, so that can be tried with a full battery.
         let usb = self.test_millivolts.is_none() && sleep::usb_host();
-        // Never with a computer on the port: it would see the device leave and come back.
-        if self.usb_probe_auto && !sleep::usb_host() {
-            self.usb_probe(false, volts);
-        }
-        let powered = usb || volts.is_none_or(|v| v >= MAINS_VOLTS);
+        let powered = usb || high;
         let before = self.charge.charge;
         let charge = self.charge.observe(volts, powered, sleep::clock());
         if charge != before {
@@ -3057,7 +3060,7 @@ impl Device {
             reading_age: self.last_reading.map(|(at, age)| secs(at.elapsed() + age)),
             readings: s.readings.clone(),
             other_due: 0,
-            high_power: s.battery.is_none_or(|v| v >= MAINS_VOLTS),
+            high_power: self.high_power,
             wifi_age: None,
         }
     }
@@ -3220,6 +3223,31 @@ impl Device {
         self.save();
         println!("quiet hours: {}", if chosen.is_empty() { "none" } else { &chosen });
         self.shared().quiet = chosen;
+    }
+
+    /// Whether the USB data lines show a charger, when the voltage does not already say mains.
+    /// Some chargers cannot be seen this way: `false` is not a sign of battery power.
+    fn charger_on_usb(&mut self, volts: Option<f32>) -> bool {
+        let usb_host = sleep::usb_host();
+        let moment = Moment {
+            high: volts.is_none_or(|v| v >= MAINS_VOLTS),
+            usb_host,
+            fresh_start: self.fresh_start,
+            awake: self.epoch.elapsed().as_secs(),
+            last: self.usb_probe_last.map(|(_, at)| at.elapsed().as_secs()),
+        };
+        let seen = |device: &Self| device.usb_probe_last.is_some_and(|(lines, _)| lines.verdict().charger());
+        let before = seen(self);
+        if self.usb_probe_auto && !usb_host {
+            self.usb_probe(false, volts);
+        } else if worth_reading(&moment) {
+            self.usb_probe_last = Some((usbprobe::probe(), Instant::now()));
+            if seen(self) != before {
+                println!("power: {}", if before { "the charger on USB is gone" } else { "a charger on USB" });
+            }
+        }
+        // An old answer says nothing about now: a computer may have taken the charger's place.
+        !usb_host && !moment.high && seen(self)
     }
 
     /// Reads the USB data lines (`usbprobe`); prints what they say if `always` or it changed.
@@ -4460,6 +4488,7 @@ fn main() {
         charge_changed: false,
         test_millivolts: None,
         usb_probe_auto: false,
+        high_power: false,
         usb_probe_last: None,
         holding_draw: false,
         draw_wanted: false,

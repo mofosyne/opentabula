@@ -13,7 +13,8 @@
 //!   USB frames.
 //! - With nothing on the lines, they follow the chip's pulls.
 //!
-//! Unverified on the board: the readings each kind of charger gives. Only the logic is here.
+//! On the board, one charger read as shorted and another as nothing (docs/sleep.md), so a
+//! charger seen here is sure, and none seen proves nothing. Only the logic is here.
 
 /// The four readings, `true` for high. `pulled_down`: D+ and D− each with a pull-down;
 /// `pulled_up`: each with a pull-up; `dm_with_dp_high`: D− with a pull-down while D+ is driven
@@ -90,9 +91,49 @@ impl Verdict {
     }
 }
 
+/// Seconds an answer is good for. Reading the lines makes a computer that is just connecting
+/// start over, so the several battery readings of one wake share one look at them.
+pub const KEEP_SECONDS: u64 = 25;
+/// Seconds after a reset in which a computer is left to connect in peace.
+pub const SETTLE_SECONDS: u64 = 10;
+
+/// What bears on reading the lines now, to tell whether a charger is there.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Moment {
+    /// The voltage already says mains power: nothing to find out.
+    pub high: bool,
+    /// A computer is talking to the device; it would see it leave and come back.
+    pub usb_host: bool,
+    /// This start was a reset or power-on, not a wake from sleep.
+    pub fresh_start: bool,
+    /// Seconds since this start or wake.
+    pub awake: u64,
+    /// Seconds since the lines were last read, if they were since then.
+    pub last: Option<u64>,
+}
+
+/// Whether to read the lines now.
+pub fn worth_reading(m: &Moment) -> bool {
+    let connecting = m.fresh_start && m.awake < SETTLE_SECONDS;
+    let known = m.last.is_some_and(|age| age < KEEP_SECONDS);
+    !(m.high || m.usb_host || connecting || known)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_lines_only_when_it_helps() {
+        let wake = Moment::default();
+        assert!(worth_reading(&wake), "on battery, at once after a wake");
+        assert!(!worth_reading(&Moment { high: true, ..wake }));
+        assert!(!worth_reading(&Moment { usb_host: true, ..wake }));
+        let reset = Moment { fresh_start: true, ..wake };
+        assert!(!worth_reading(&reset) && worth_reading(&Moment { awake: SETTLE_SECONDS, ..reset }));
+        assert!(!worth_reading(&Moment { last: Some(3), ..wake }), "one look serves a whole wake");
+        assert!(worth_reading(&Moment { last: Some(30), ..wake }), "and the power is read every 30 s");
+    }
 
     const OPEN: Lines =
         Lines { pulled_down: (false, false), pulled_up: (true, true), dm_with_dp_high: false, dm_with_dp_low: true };

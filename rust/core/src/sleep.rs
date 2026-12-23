@@ -61,7 +61,7 @@ pub struct Conditions {
     pub policy: Policy,
     /// A computer is talking to the device over USB.
     pub usb_host: bool,
-    /// The battery reading says mains.
+    /// The battery reading, or a charger on the USB data lines, says mains.
     pub on_mains: bool,
     /// A test from the USB console: behave as on battery.
     pub test: bool,
@@ -264,7 +264,7 @@ pub struct Carried {
     pub other_due: i64,
     /// Seconds since Wi-Fi was last on, if it has been since the reset.
     pub wifi_age: Option<i64>,
-    /// The battery read as mains power when it went to sleep.
+    /// The voltage or the USB data lines said mains power when it went to sleep.
     pub high_power: bool,
     pub zone: String,
     pub last_update: String,

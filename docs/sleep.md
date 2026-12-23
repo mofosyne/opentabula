@@ -26,8 +26,13 @@ Then the power decides:
 - **There is no USB power signal on this board.** ESP-IDF sees a computer on the USB port, but a
   charger without data can only be guessed from the battery voltage. In `auto`, a freshly charged
   battery therefore stays awake until it drops below 4.10 V (how long is not measured); `always`
-  avoids that, and then also sleeps on a charger. `usbprobe` (below) tells some
-  chargers by their data lines, not all; nothing uses its answer yet.
+  avoids that, and then also sleeps on a charger.
+- **Some chargers show on the USB data lines**, and count as 4.10 V or more, whatever the battery
+  reads ([below](#probing-the-usb-data-lines-usbprobe)). Others cannot be told from no cable; with
+  those the voltage decides alone. The lines are read only when the voltage does not already say
+  mains and no computer is connected: with the power every 30 seconds while awake (not in the first
+  10 seconds after a reset), and on each wake. Plugging in does not wake the device: it notices at
+  the next wake.
 - The choice is kept in flash. It is set on the console only; the web page has no control yet.
 
 ## While asleep
@@ -140,10 +145,11 @@ from. Not yet tried over a full charge on the board.
 
 - In the drain test, low came about 4 hours before empty while kept awake, at about 13 % left
   ([drain test](experiments/2026-12-20-battery-drain/README.md)). In normal use, which draws far less, that should be days (calculated).
-- Each state is left only 0.08 V above where it was entered. A computer on USB, or 4.10 V or more,
-  ends both.
+- Each state is left only 0.08 V above where it was entered. A computer on USB, 4.10 V or more, or a
+  charger seen on the USB data lines ends both.
 - **The two voltages are first guesses**, not taken from a discharge of this battery.
-- `battery test VOLTS` on the console pretends a reading (`battery test off` ends it).
+- `battery test VOLTS` on the console pretends a reading (`battery test off` ends it). A
+  computer does not count as power then; a charger seen on the data lines does.
   `status.json` has `charge`.
 
 ## Kept across sleep
@@ -168,7 +174,8 @@ from. Not yet tried over a full charge on the board.
 
 ## Probing the USB data lines (`usbprobe`)
 
-A test of whether the data lines can tell a charger from no data, without changing the board.
+Reads whether the data lines show a charger, without changing the board. The firmware does this
+by itself (see [When it sleeps](#when-it-sleeps)); the command is for looking at the readings.
 For a few milliseconds the USB peripheral lets go of D+ (GPIO20) and D− (GPIO19); they are read
 with the chip's own pulls and D+ driven, then given back. The logic is in `rust/core/src/usbprobe.rs`:
 
@@ -200,6 +207,10 @@ The two USB-A sockets were tried with the same cable, so the difference is the o
 therefore means a charger, but "nothing" does not mean battery: the Crest outlet reads the same as
 no cable. The voltage does not settle it either: with a nearly full battery it fell from 4.21 V to
 4.17 V within about two minutes, still plugged in.
+
+Used by the firmware, the same day, with a pretended 3.99 V: asleep, then plugged into the BAUHN
+outlet and woken with a button, it saw the charger 0.3 s after the wake and stayed awake ("on
+mains power"). Not tried: noticing a charger on a timer wake, and a computer that is itself asleep.
 
 Chargers that leave D+ and D− open
 (some USB-C ones) and cables without data wires read as nothing: the battery voltage stays the
