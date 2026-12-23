@@ -181,10 +181,10 @@ That writes its own partition table; the settings stay, kept data is lost.
 | Partition | Size | Holds |
 |---|---|---|
 | `nvs` | 20 KB | Settings, at the C++ firmware's place and format |
-| `otadata`, `app0`, `app1` | 4 MB each app | Two app slots, for over-the-air updates later |
-| `coredump` | 64 KB | Reserved for crash dumps |
+| `otadata`, `app0`, `app1` | 4 MB each app | Two app slots, for over-the-air updates |
+| `coredump` | 64 KB | Reserved for crash dumps; not used |
 | `keep` | 1 MB | Kept data sets (NVS): survives power cuts mid-write, spreads wear, one key per data set, written only when it changes |
-| `packages` | about 6.9 MB | Packages later (FAT): checked against their hash when loaded and fetched again if damaged |
+| `packages` | about 6.9 MB | Packages, in 16 fixed places (`pkgstore.rs`; no file system): checked against their hash when loaded |
 
 The table is built by `flash.sh` with ESP-IDF's `gen_esp32part.py`, not by the
 Rust build: the firmware reads it from flash.

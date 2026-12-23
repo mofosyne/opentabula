@@ -131,18 +131,11 @@ address shown after a short press of the middle button.</p>
 <p>To return to TRMNL's firmware, use <a href="https://usetrmnl.com/flash">TRMNL's web flasher</a> (DIY Kit firmware).</p>
 
 <h2>What gets written</h2>
-<table>
-  <tr><th>Part</th><th>Offset</th></tr>
-  <tr><td>Bootloader</td><td><code>0x0</code></td></tr>
-  <tr><td>Partition table (16 MB layout)</td><td><code>0x8000</code></td></tr>
-  <tr><td>Boot selector, blank so the first app starts</td><td><code>0xE000</code></td></tr>
-  <tr><td>Firmware</td><td><code>0x10000</code></td></tr>
-</table>
-<p class="muted">Saved settings live at <code>0x9000</code> and are only touched if you choose to erase; the new
-partition table keeps them where they were. Kept data and packages live further on, in partitions the firmware
-sets up by itself. The firmware offered here is the Rust one, built from the <code>main</code> branch by GitHub
-Actions. The older C++ firmware is in the repository (<code>firmware/</code>), frozen, and not offered. Flashing a
-device that runs it keeps its settings (leave "erase" off). The installer is
+<p>The bootloader, the partition table, a blank boot selector and the firmware: about 2.7 MB of the 16 MB. Saved
+settings, kept data and packages are only touched if you choose to erase.
+<a href="memory.html">See the map of flash and memory</a>.</p>
+<p class="muted">The firmware is the Rust one, built from the <code>main</code> branch by GitHub Actions. A device
+that runs the older C++ firmware keeps its settings (leave "erase" off). The installer is
 <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> (Apache-2.0), served from this site.</p>
 </main>
 <footer>OpenTabula · <a href="https://github.com/mofosyne/opentabula">source on GitHub</a></footer>

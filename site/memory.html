@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>What gets written, and where: OpenTabula</title>
+<meta name="description" content="A map of the flash and memory of a device running OpenTabula: what the installer writes, what the device saves, and what is free.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="name" href="./">OpenTabula</a>
+  <nav><a href="./">Home</a><a href="install.html">Install</a><a href="widgets.html">Widgets</a><a href="helper.html">Helper</a><a href="battery.html">Battery</a><a href="docs.html" aria-current="page">Docs</a><a href="https://github.com/mofosyne/opentabula">GitHub</a></nav>
+</header>
+<main>
+<h1>What gets written, and where</h1>
+<p class="lede">The kit has 16 MB of flash, which keeps its contents without power, and two kinds of working
+memory, which do not. The bars are to scale.</p>
+
+<h2>Flash: 16 MB</h2>
+<p class="keys"><span><i class="swatch s1"></i>Written when you install</span> <span><i class="swatch s2"></i>Written by the device as you use it</span>
+<span><i class="swatch free"></i>Empty</span></p>
+<div class="mem" role="img" aria-label="Map of the 16 MB of flash, to scale. The table below has the same figures.">
+  <div style="flex-grow:64" title="Start-up area, 64 KB: enlarged below"><i class="s1"></i></div>
+  <div style="flex-grow:2759.75" title="First program slot: firmware, 2.7 MB"><i class="s1"></i><span>Firmware<br><small>2.7 MB</small></span></div>
+  <div style="flex-grow:1336.25" title="First program slot: 1.3 MB of room to grow"><i class="free"></i></div>
+  <div style="flex-grow:4096" title="Second program slot, 4 MB: updates over Wi-Fi"><i class="s2"></i><span>Update slot<br><small>4 MB</small></span></div>
+  <div style="flex-grow:64" title="Reserved for crash dumps, 64 KB: not used"><i class="free"></i></div>
+  <div style="flex-grow:1024" class="tight" title="Kept data, 1 MB"><i class="s2"></i><span>Kept<br><small>1 MB</small></span></div>
+  <div style="flex-grow:7040" title="Packages, 6.9 MB: 16 places"><i class="s2"></i><span>Packages<br><small>6.9 MB, 16 places</small></span></div>
+</div>
+<p class="muted">Orange is space set aside: on a new device it is empty. The first 64 KB, enlarged 256 times:</p>
+<div class="mem" role="img" aria-label="The first 64 KB of flash, to scale.">
+  <div style="flex-grow:20.4375" title="Bootloader, 20 KB"><i class="s1"></i><span>Bootloader<br><small>20 KB</small></span></div>
+  <div style="flex-grow:11.5625" title="Room for the bootloader, 12 KB"><i class="free"></i></div>
+  <div style="flex-grow:4" title="Partition table, 4 KB"><i class="s1"></i></div>
+  <div style="flex-grow:20" title="Settings, 20 KB"><i class="s2"></i><span>Settings<br><small>20 KB</small></span></div>
+  <div style="flex-grow:8" title="Boot selector, 8 KB"><i class="s1"></i><span>Selector<br><small>8 KB</small></span></div>
+</div>
+
+<table>
+  <tr><th>Part</th><th>Starts at</th><th>Size</th><th>Holds</th></tr>
+  <tr><td class="nowrap"><i class="swatch s1"></i>Bootloader</td><td><code>0x0</code></td><td class="nowrap">32 KB</td><td>Starts the firmware, and goes back to the previous one if an update fails. Uses 20 KB.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s1"></i>Partition table</td><td><code>0x8000</code></td><td class="nowrap">4 KB</td><td>This layout.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s2"></i>Settings</td><td><code>0x9000</code></td><td class="nowrap">20 KB</td><td>Wi-Fi name and password, location, calendar address, scenes, schedule.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s1"></i>Boot selector</td><td><code>0xE000</code></td><td class="nowrap">8 KB</td><td>Which program slot to start. The installer writes it blank, so the first one starts.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s1"></i>Program slot 1</td><td><code>0x10000</code></td><td class="nowrap">4 MB</td><td>The firmware, 2.7 MB, with every built-in widget, font and web page.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s2"></i>Program slot 2</td><td><code>0x410000</code></td><td class="nowrap">4 MB</td><td>An update over Wi-Fi goes to the slot not in use, so the working one is still there if it fails.</td></tr>
+  <tr><td class="nowrap"><i class="swatch free"></i>Crash dumps</td><td><code>0x810000</code></td><td class="nowrap">64 KB</td><td>Reserved; nothing is written there today.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s2"></i>Kept data</td><td><code>0x820000</code></td><td class="nowrap">1 MB</td><td>The last forecast and feeds, the sensor log, tokens given to sources, the list of packages, and the calendar if you choose.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s2"></i>Packages</td><td><code>0x920000</code></td><td class="nowrap">6.9 MB</td><td>Up to 16 packages you approved, 400 KB each at most.</td></tr>
+</table>
+
+<h3>Updating, erasing and privacy</h3>
+<ul>
+  <li><strong>Updating with "erase" off</strong> rewrites only the blue parts. Settings, kept data and packages stay.</li>
+  <li><strong>Erasing</strong> clears all 16 MB first, so settings and passwords are gone too. Do this before giving the device away.</li>
+  <li><strong>The flash is not encrypted.</strong> Someone holding the device can read the Wi-Fi password, the calendar address and tokens from it over USB.</li>
+  <li>Calendar events are written to flash only if you turn that on. Otherwise they are in working memory, and in the sleep memory below.</li>
+</ul>
+
+<h2>Internal memory: 512 KB</h2>
+<p>Fast memory inside the chip. This is the tight one: Wi-Fi and secure connections need it.</p>
+<p class="keys"><span><i class="swatch s1"></i>The firmware itself</span> <span><i class="swatch s2"></i>In use while running</span> <span><i class="swatch s3"></i>Cache</span>
+<span><i class="swatch free"></i>Free</span></p>
+<div class="mem" role="img" aria-label="The 512 KB of internal memory, to scale.">
+  <div style="flex-grow:48" title="Cache for flash and PSRAM, 48 KB"><i class="s3"></i><span>Cache<br><small>48 KB</small></span></div>
+  <div style="flex-grow:109" title="Code that must not wait for flash, 109 KB"><i class="s1"></i><span>Code<br><small>109 KB</small></span></div>
+  <div style="flex-grow:42" title="Fixed data, 42 KB"><i class="s1"></i><span>Data<br><small>42 KB</small></span></div>
+  <div style="flex-grow:181" title="In use while running: Wi-Fi, stacks, connections, about 181 KB"><i class="s2"></i><span>In use<br><small>about 181 KB</small></span></div>
+  <div style="flex-grow:132" title="Free, about 132 KB"><i class="free"></i><span>Free<br><small>about 132 KB</small></span></div>
+</div>
+
+<h2>PSRAM: 8 MB</h2>
+<p>Slower memory beside the chip, for anything large. Nearly all of it is free.</p>
+<p class="keys"><span><i class="swatch s2"></i>In use while running</span> <span><i class="swatch lim"></i>Lua, only while a script runs</span> <span><i class="swatch free"></i>Free</span></p>
+<div class="mem" role="img" aria-label="The 8 MB of PSRAM, to scale.">
+  <div style="flex-grow:188" title="Two pictures of the screen, 188 KB"><i class="s2"></i></div>
+  <div style="flex-grow:129" title="Data sets, web, encryption, about 129 KB"><i class="s2"></i></div>
+  <div style="flex-grow:1024" class="tight" title="A running Lua script: at most 1 MB, given back when it ends"><i class="lim"></i><span>A Lua script<br><small>at most 1 MB</small></span></div>
+  <div style="flex-grow:6851" title="Free, about 6.7 MB"><i class="free"></i><span>Free<br><small>about 6.7 MB</small></span></div>
+</div>
+<table>
+  <tr><th>Use</th><th>Size</th><th></th></tr>
+  <tr><td class="nowrap"><i class="swatch s2"></i>Pictures of the screen</td><td class="nowrap">188 KB</td><td>The one being drawn and the one on the panel, each 800 × 480 in four greys.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s2"></i>Everything else</td><td>about 130 KB</td><td>Data sets, the web server, secure connections.</td></tr>
+  <tr><td class="nowrap"><i class="swatch lim"></i>Lua</td><td>at most 1 MB</td><td>The limit for one run. Drawing the default screen of five widgets took 102 KB.</td></tr>
+</table>
+
+<h2>Sleep memory: 8 KB</h2>
+<p>Asleep, the device switches off both memories above and keeps only this. 6 KB of it is set aside for what the
+next wake needs: when each fetch is due, sensor readings not yet in flash, and the calendar if it fits. A reset or power
+cut clears it.</p>
+
+<h2>Where the figures come from</h2>
+<p>Flash places and sizes are from the
+<a href="https://github.com/mofosyne/opentabula/blob/main/rust/firmware/partitions.csv">partition table</a>. The
+firmware, code and data sizes are from the build of 2026-12-24 and change a little with each version. Free memory was
+read once from a device on Wi-Fi the same day: 132 KB internal and 7.7 MB of PSRAM, between tasks. A secure connection or a
+script takes more for a moment; the lowest point has not been measured.</p>
+<p class="muted">All this is for the Seeed TRMNL 7.5" kit, the only
+<a href="https://github.com/mofosyne/opentabula/tree/main/docs/boards/seeed-ee04">board</a> supported so far.</p>
+</main>
+<footer>OpenTabula · <a href="https://github.com/mofosyne/opentabula">source on GitHub</a></footer>
+</body>
+</html>

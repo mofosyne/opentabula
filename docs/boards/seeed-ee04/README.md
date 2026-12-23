@@ -10,6 +10,7 @@ For the Seeed TRMNL 7.5" (OG) DIY Kit: Seeed's XIAO ePaper Display Board EE04 wi
 | [sensors.md](sensors.md) | temperature sensors, the I²C scan |
 | [chip cooling](experiments/2026-12-05-chip-cooling/README.md) | the chip's temperature after Wi-Fi, over half an hour |
 | [battery drain test](experiments/2026-12-20-battery-drain/README.md) | the discharge curve, full to empty |
+| [memory map](https://mofosyne.github.io/opentabula/memory.html) | what is in flash, internal memory and PSRAM |
 | [opendisplay.md](opendisplay.md) | installing OpenDisplay's firmware instead |
 
 Schematics, by Seeed:

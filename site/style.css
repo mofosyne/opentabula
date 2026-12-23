@@ -29,8 +29,8 @@ body {
 header, main, footer { max-width: 860px; margin: 0 auto; padding: 0 20px; }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; padding-top: 22px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 header .name { font-weight: 700; font-size: 1.25rem; color: var(--ink); text-decoration: none; margin-right: auto; }
-nav a { color: var(--muted); text-decoration: none; margin-left: 16px; }
-nav a:first-child { margin-left: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+nav a { color: var(--muted); text-decoration: none; }
 nav a[aria-current] { color: var(--ink); font-weight: 600; }
 main { padding-top: 10px; padding-bottom: 40px; }
 h1 { font-size: 1.9rem; line-height: 1.2; margin: 26px 0 10px; }
@@ -114,6 +114,20 @@ img.screen { width: 100%; max-width: 800px; border: 1px solid var(--line); borde
   .s2 { fill: #e76624; background: #e76624; }
   .s3 { fill: #00a888; background: #00a888; }
   .s4 { fill: #d28e05; background: #d28e05; }
+}
+@media (min-width: 600px) { .nowrap { white-space: nowrap; } }
+.free { background: var(--code-bg); box-shadow: inset 0 0 0 1px var(--line); }
+.lim { background: repeating-linear-gradient(45deg, #f47230 0 4px, var(--code-bg) 4px 8px); }
+.keys { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 0.95rem; }
+.mem { display: flex; gap: 2px; margin: 8px 0 16px; }
+.mem > div { flex: 0 1 0; min-width: 2px; }
+.mem i { display: block; height: 40px; border-radius: 3px; }
+.mem > div:hover i { opacity: 0.8; }
+.mem span { display: block; font-size: 0.85rem; line-height: 1.3; margin-top: 4px; }
+.mem small { color: var(--muted); }
+@media (max-width: 600px) {
+  .mem span { font-size: 0.68rem; white-space: nowrap; }
+  .mem .tight span { display: none; }
 }
 details { margin: 6px 0 14px; }
 summary { cursor: pointer; color: var(--muted); }
