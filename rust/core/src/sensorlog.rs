@@ -181,7 +181,8 @@ pub const HISTORY_FILL_MINUTES: i64 = 3 * 60;
 /// Also `hours`, `step_minutes` and `step_hours`. Readings taken with the clock unset are left out.
 pub fn history(readings: &[Reading], now: i64) -> Value {
     const STEPS: usize = (HISTORY_HOURS * 60 / HISTORY_STEP_MINUTES) as usize;
-    let mut sums = [[(0.0f64, 0u32); STEPS]; 6];
+    // On the heap: 18 KB would overflow the device's stack.
+    let mut sums = vec![vec![(0.0f64, 0u32); STEPS]; 6];
     for r in readings.iter().filter(|r| r.at != 0) {
         let age = now - i64::from(r.at);
         if !(0..HISTORY_HOURS * 3600).contains(&age) {
