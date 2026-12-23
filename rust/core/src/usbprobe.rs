@@ -94,7 +94,7 @@ impl Verdict {
 /// Seconds an answer is good for. Reading the lines makes a computer that is just connecting
 /// start over, so the several battery readings of one wake share one look at them.
 pub const KEEP_SECONDS: u64 = 25;
-/// Seconds after a reset in which a computer is left to connect in peace.
+/// Seconds after a reset, or a wake by something plugged into USB, in which a computer is left to connect in peace.
 pub const SETTLE_SECONDS: u64 = 10;
 
 /// What bears on reading the lines now, to tell whether a charger is there.
@@ -104,7 +104,8 @@ pub struct Moment {
     pub high: bool,
     /// A computer is talking to the device; it would see it leave and come back.
     pub usb_host: bool,
-    /// This start was a reset or power-on, not a wake from sleep.
+    /// A computer may be connecting: this start was a reset or power-on, or a wake by
+    /// something plugged into USB.
     pub fresh_start: bool,
     /// Seconds since this start or wake.
     pub awake: u64,

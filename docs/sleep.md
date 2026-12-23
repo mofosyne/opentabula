@@ -31,8 +31,7 @@ Then the power decides:
   reads ([below](#probing-the-usb-data-lines-usbprobe)). Others cannot be told from no cable; with
   those the voltage decides alone. The lines are read only when the voltage does not already say
   mains and no computer is connected: with the power every 30 seconds while awake (not in the first
-  10 seconds after a reset), and on each wake. Plugging in does not wake the device: it notices at
-  the next wake.
+  10 seconds after a reset), and on each wake. A sleeping device notices them at the next wake.
 - The choice is kept in flash. It is set on the console only; the web page has no control yet.
 
 ## While asleep
@@ -59,6 +58,13 @@ Then the power decides:
   its interval, doubling up to the longer of that and 2 hours), instead of retrying every 2
   minutes. For the forecast, every 30 minutes: 10, 30, 60, 120.
 
+- **Plugging into USB**, for a computer or a charger that joins the data lines. Asleep, the chip holds
+  D+ (GPIO20) high with its weak pull-up and D− (GPIO19) low; D+ going low wakes it, as a button
+  does. It then gives a computer 10 seconds to connect before it reads the lines for a charger, and
+  sleeps again if it finds neither. Finding either, on any wake, it fetches once, which puts it on
+  Wi-Fi. If D+ is low already when it goes to sleep (still plugged in, to a
+  computer that is itself asleep, for example), it is not watched until the next sleep. A charger
+  that leaves the lines open does not wake it. What this draws asleep is not measured.
 - **Sensor readings** have a schedule of their own, and may wake the board for a reading alone: see
   [sensors.md](sensors.md). What is fetched, and how often, depends on what the screen shows.
 
@@ -210,7 +216,17 @@ no cable. The voltage does not settle it either: with a nearly full battery it f
 
 Used by the firmware, the same day, with a pretended 3.99 V: asleep, then plugged into the BAUHN
 outlet and woken with a button, it saw the charger 0.3 s after the wake and stayed awake ("on
-mains power"). Not tried: noticing a charger on a timer wake, and a computer that is itself asleep.
+mains power"). Unplugged, it noticed within 30 s and slept 90 s later.
+
+Waking by plugging in, no button, the same day:
+
+| Plugged into | Result |
+|---|---|
+| A computer | woke ("usb") and connected |
+| BAUHN wall outlet | woke, saw the charger after 10.3 s, was on Wi-Fi with a fresh forecast after 17 s, and stayed awake |
+
+Not tried: a charger noticed on a timer wake, a computer that is itself asleep, other computers
+and hubs (the pull-down of one is near the chip's threshold), and the current drawn asleep.
 
 Chargers that leave D+ and D− open
 (some USB-C ones) and cables without data wires read as nothing: the battery voltage stays the

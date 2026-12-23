@@ -18,6 +18,9 @@ const DP: i32 = 20;
 const CONF0: usize = 0x6003_8000 + 0x18;
 /// USB_SERIAL_JTAG_USB_PAD_ENABLE: set, the USB PHY has the pads.
 const PAD_ENABLE: u32 = 1 << 14;
+/// USB_SERIAL_JTAG_DP_PULLUP (set after a reset) and USB_SERIAL_JTAG_PAD_PULL_OVERRIDE (clear).
+const DP_PULLUP: u32 = 1 << 9;
+const PULL_OVERRIDE: u32 = 1 << 8;
 /// IO_MUX_GPIOn_REG: DR_REG_IO_MUX_BASE (0x6000_9000) + 0x04 + 4 × n. Kept and put back whole:
 /// the pin's function and its pulls.
 const fn io_mux(pin: i32) -> usize {
@@ -25,6 +28,19 @@ const fn io_mux(pin: i32) -> usize {
 }
 /// Long enough for the lines and a cable to settle through the 45 kΩ pulls.
 const SETTLE_US: u32 = 2000;
+
+/// Takes the pads from the USB peripheral, for the sleep that watches them.
+pub fn release_pads() {
+    let conf0 = CONF0 as *mut u32;
+    unsafe { conf0.write_volatile(conf0.read_volatile() & !PAD_ENABLE) }
+}
+
+/// Gives them to it, as after a reset. ESP-IDF's pull functions, used on GPIO20, also take over
+/// the D+ pull-up that tells a computer a device is there: without it back, the port is dead.
+pub fn take_pads() {
+    let conf0 = CONF0 as *mut u32;
+    unsafe { conf0.write_volatile(conf0.read_volatile() & !PULL_OVERRIDE | DP_PULLUP | PAD_ENABLE) }
+}
 
 /// Reads the lines and gives the pads back to USB.
 pub fn probe() -> Lines {

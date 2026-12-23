@@ -843,6 +843,9 @@ struct Device {
     bar_until: Option<Instant>,
     /// This start was a wake on the timer.
     timer_woke: bool,
+    /// Something plugged into USB woke the device: when to look at what it is, once a computer
+    /// has had time to connect. `None` after that.
+    look_at_usb: Option<Instant>,
     charge: ChargeWatch,
     charge_changed: bool,
     /// A console test: the battery voltage to pretend.
@@ -2959,6 +2962,7 @@ impl Device {
                 || self.injected.iter().any(Option::is_some),
             awake: self.epoch.elapsed().as_secs(),
             fresh_start: self.fresh_start,
+            usb_settling: self.look_at_usb.is_some(),
             since_press: self.pressed_at.map(|at| at.elapsed().as_secs()),
             battery_empty: self.charge.charge == Charge::Empty,
         }
@@ -3232,7 +3236,7 @@ impl Device {
         let moment = Moment {
             high: volts.is_none_or(|v| v >= MAINS_VOLTS),
             usb_host,
-            fresh_start: self.fresh_start,
+            fresh_start: self.fresh_start || self.look_at_usb.is_some(),
             awake: self.epoch.elapsed().as_secs(),
             last: self.usb_probe_last.map(|(_, at)| at.elapsed().as_secs()),
         };
@@ -4258,6 +4262,7 @@ fn firmware_line(version: &str, note: &str) -> String {
 
 fn main() {
     esp_idf_svc::sys::link_patches();
+    sleep::let_go_of_usb();
     logbook::init();
     net::keep_addresses_out_of_the_log();
     let mut console = console::Console::start();
@@ -4343,13 +4348,14 @@ fn main() {
         sleep::Cause::Start => "start",
         sleep::Cause::Timer => "timer",
         sleep::Cause::Buttons(_) => "button",
+        sleep::Cause::Usb => "usb",
     };
     info!("opentabula: woke by {woke}");
     let mut sleep_counts = carried.as_ref().map(|c| c.counts).unwrap_or_default();
     match cause {
         sleep::Cause::Timer => sleep_counts.timer_wakes += 1,
         sleep::Cause::Buttons(_) => sleep_counts.button_wakes += 1,
-        sleep::Cause::Start => {}
+        sleep::Cause::Start | sleep::Cause::Usb => {}
     }
 
     // The end of the hardware address tells devices apart.
@@ -4484,6 +4490,8 @@ fn main() {
         redraw_at: None,
         bar_until: None,
         timer_woke: cause == sleep::Cause::Timer,
+        look_at_usb: (cause == sleep::Cause::Usb)
+            .then(|| Instant::now() + Duration::from_secs(opentabula_core::usbprobe::SETTLE_SECONDS)),
         charge: Default::default(),
         charge_changed: false,
         test_millivolts: None,
@@ -4540,7 +4548,7 @@ fn main() {
     // Before Wi-Fi starts: a battery under load reads lower, and the chip warms.
     device.take_reading(match cause {
         sleep::Cause::Start => Why::Start,
-        sleep::Cause::Timer => Why::Timer,
+        sleep::Cause::Timer | sleep::Cause::Usb => Why::Timer,
         sleep::Cause::Buttons(_) => Why::Button,
     });
     // Not on a timer wake, unless something then keeps the device awake.
@@ -4571,6 +4579,8 @@ fn main() {
     let mut last_refresh = Instant::now() - REFRESH_AT_MOST;
     let mut down_since: Option<Instant> = None;
     let mut awake_because = "";
+    // A start fetches by itself; a wake joins Wi-Fi only if something is due.
+    let mut went_online = cause == sleep::Cause::Start;
     let start = Instant::now();
     loop {
         if let Some(line) = console.poll() {
@@ -4714,7 +4724,11 @@ fn main() {
             device.show_main_if_due(false);
         }
         // The power is watched even when nothing else happens.
-        if device.power_read_at.elapsed() >= POWER_EVERY {
+        let settled = device.look_at_usb.is_some_and(|at| Instant::now() >= at);
+        if settled || device.power_read_at.elapsed() >= POWER_EVERY {
+            if settled {
+                device.look_at_usb = None;
+            }
             device.read_sensors();
         }
         if device.reading_due().is_some_and(|due| due <= rules::DUE_SLACK) {
@@ -4746,6 +4760,15 @@ fn main() {
             Ok(()) => device.go_to_sleep(&mut power, down),
             // Something keeps a woken device up: it should be reachable.
             Err(_) if conditions.awake >= rules::MIN_AWAKE => {
+                // Woken and staying up on a computer or a charger: on the network too.
+                let powered = conditions.usb_host || (conditions.on_mains && !conditions.usb_settling);
+                if !went_online && powered && !asking && device.network_held().is_none() {
+                    went_online = true;
+                    if !device.wifi_on() {
+                        info!("wifi: on power after a wake, fetching to go online");
+                        device.fetch_soon();
+                    }
+                }
                 if !serving && device.net.is_some() {
                     services = start_services(&shared, &suffix);
                     serving = true;

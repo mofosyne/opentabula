@@ -79,6 +79,8 @@ pub struct Conditions {
     pub awake: u64,
     /// This start was not a wake from sleep.
     pub fresh_start: bool,
+    /// Something was plugged into USB and woke the device; what it is, is not known yet.
+    pub usb_settling: bool,
     /// Seconds since a button was last pressed, if one was since this start.
     pub since_press: Option<u64>,
     /// The battery reads empty: sleep, whatever the setting or the pages open, so as not to
@@ -119,6 +121,8 @@ pub fn may_sleep(c: &Conditions) -> Result<(), &'static str> {
         Err("server mode is on")
     } else if c.work_waiting {
         Err("a change waits to be applied")
+    } else if c.usb_settling {
+        Err("something was plugged into USB")
     } else if c.since_press.is_some_and(|s| s < GRACE_AFTER_PRESS) {
         Err("a button was just pressed")
     } else if c.awake < if c.fresh_start { GRACE_AFTER_START } else { MIN_AWAKE } {
@@ -488,7 +492,7 @@ mod tests {
     #[test]
     fn sleeps_on_battery_only_when_nothing_is_going_on() {
         assert_eq!(may_sleep(&battery()), Ok(()));
-        let blocked: [fn(&mut Conditions); 9] = [
+        let blocked: [fn(&mut Conditions); 10] = [
             |c| c.on_trial = true,
             |c| c.firmware_busy = true,
             |c| c.approval_waiting = true,
@@ -496,6 +500,7 @@ mod tests {
             |c| c.settings_open = true,
             |c| c.server_mode = true,
             |c| c.work_waiting = true,
+            |c| c.usb_settling = true,
             |c| c.since_press = Some(GRACE_AFTER_PRESS - 1),
             |c| c.awake = MIN_AWAKE - 1,
         ];
