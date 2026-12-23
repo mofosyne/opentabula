@@ -1,8 +1,8 @@
 -- Status widget: OpenTabula (setting name), when a source last fetched (or that the last
--- fetch failed), the battery (an icon that fills with its level, after a computer when one is
--- connected over USB or a plug on other power) and about how long it has left, the Wi-Fi
--- signal at the last connection, the temperature indoors (setting indoor, on by default: the room sensor's, else the panel
--- controller's) and the credit the linked data asks for, if any. The firmware's status bar
+-- fetch failed), the battery's level (after a battery that fills with it, a USB plug when a
+-- computer is connected, or a mains plug on other power) and about how long it has left, the Wi-Fi
+-- signal at the last connection, the temperature indoors (setting indoor, on by default: the room
+-- sensor's, else the panel controller's) and the credit the linked data asks for, if any. The firmware's status bar
 -- draws it across the bottom row.
 -- If the data is old, a black bar says so, so old numbers are not read as today's.
 -- Data: slot("weather"), slot("sensors"). Draw API: docs/api.md
@@ -19,12 +19,14 @@ local function plug(x, y)
   rect(x + 5, y + 15, 2, 4, { fill = true })
 end
 
--- A computer's screen on its stand, 20 x 17.
-local function computer(x, y)
-  rect(x, y, 20, 13, { fill = true })
-  rect(x + 2, y + 2, 16, 9, { fill = true, color = WHITE })
-  rect(x + 8, y + 13, 4, 2, { fill = true })
-  rect(x + 4, y + 15, 12, 2, { fill = true })
+-- A USB plug on its side, 29 x 14: the cable, the grip, and the metal end with its two holes.
+local function usb(x, y)
+  rect(x, y + 6, 4, 2, { fill = true })
+  rect(x + 4, y, 12, 14, { fill = true })
+  rect(x + 16, y + 1, 13, 12, { fill = true })
+  rect(x + 16, y + 2, 12, 10, { fill = true, color = WHITE })
+  rect(x + 20, y + 4, 4, 2, { fill = true })
+  rect(x + 20, y + 8, 4, 2, { fill = true })
 end
 
 -- A battery on its side, 28 x 14, filled to percent.
@@ -36,7 +38,7 @@ local function cell(x, y, percent)
   if percent > 0 then rect(x + 4, y + 4, math.max(1, level), 6, { fill = true }) end
 end
 
--- Spaces at least w wide: room in the line of text for icons drawn over it.
+-- Spaces at least w wide: room in the line of text for an icon drawn over it.
 local function room_for(w)
   local space = ""
   while text_width(space, "sans18") < w do space = space .. " " end
@@ -75,17 +77,20 @@ function render(ctx)
     parts[#parts + 1] = "Fetched " .. hours.ampm(fetched)
   end
   local battery, battery_at
-  local source, source_w -- the icon for the power, before the battery's
+  local icon -- one: what the power comes from
   local percent = ctx.battery()
   if percent then
     -- About how long it has left, on battery: from the settings, then from how fast it has gone down.
     local days = board and type(board.battery_days) == "number" and board.battery_days
+    local icon_w = 28
     if board and board.computer == true then
-      source, source_w = computer, 28
+      icon, icon_w = function(x, y) usb(x, y + 2) end, 29
     elseif board and board.powered == true then
-      source, source_w = plug, 20
+      icon, icon_w = plug, 12
+    else
+      icon = function(x, y) cell(x, y + 2, percent) end
     end
-    battery = room_for((source_w or 0) + 34) .. percent .. "%"
+    battery = room_for(icon_w + 6) .. percent .. "%"
     parts[#parts + 1] = battery .. (days and (" (" .. span(days) .. " left)") or "")
     battery_at = #parts
   end
@@ -105,7 +110,7 @@ function render(ctx)
     return width(table.concat(parts, "   ")) <= room
   end
   -- Short of room: the credit without its label ("Open-Meteo.com" still credits it), then
-  -- without the Wi-Fi signal, the time the battery has left and the name.
+  -- without the Wi-Fi signal, the time the battery has left, the name and the temperature.
   if not fits() and credit then credit = credit:gsub("^[^:]*:%s*", "") end
   if not fits() and wifi and parts[#parts] == wifi then parts[#parts] = nil end
   if not fits() and battery_at then parts[battery_at] = battery end
@@ -113,6 +118,7 @@ function render(ctx)
     table.remove(parts, 1)
     if battery_at then battery_at = battery_at - 1 end
   end
+  if not fits() and battery_at then parts[battery_at + 1] = nil end
   -- Still too long (a narrow strip): the credit keeps at most 40 % and the rest is cut.
   local credit_w = credit and math.min(width(credit), WIDTH * 4 // 10) or 0
   local left_w = WIDTH - 48 - (credit and credit_w + 24 or 0)
@@ -120,10 +126,9 @@ function render(ctx)
     local before = table.concat(parts, "   ", 1, battery_at - 1)
     local x = 24 + (battery_at > 1 and width(before .. "   ") or 0)
     if x + width(battery) <= 24 + left_w then
-      if source then source(x, y) end
-      cell(x + (source_w or 0), y + 2, percent)
+      icon(x, y)
     else
-      -- No room for the icons with their number: neither, nor what follows.
+      -- No room for the icon with its number: neither, nor what follows.
       for i = #parts, battery_at, -1 do parts[i] = nil end
     end
   end

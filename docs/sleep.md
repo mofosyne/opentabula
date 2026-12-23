@@ -107,8 +107,8 @@ otherwise, so a scene keeps its whole screen.
 ## The status bar
 
 The status widget (`layouts/widgets/status.lua`), drawn by the firmware across the bottom row
-over the scene: when the scene's first weather source last updated, the battery (an
-icon that fills with its level, with a computer beside it when one is connected over USB, or a plug on
+over the scene: when the scene's first weather source last updated, the battery's
+level (after a battery that fills with it, a USB plug when a computer is connected, or a mains plug on
 other power) and about how long it has left ([Days left](#days-left)), and the credit that source's data asks for. Set with `statusbar press|always|off` on the
 console, the settings page, or `/settings/status-bar`:
 
