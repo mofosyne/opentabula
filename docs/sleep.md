@@ -26,8 +26,8 @@ Then the power decides:
 - **There is no USB power signal on this board.** ESP-IDF sees a computer on the USB port, but a
   charger without data can only be guessed from the battery voltage. In `auto`, a freshly charged
   battery therefore stays awake until it drops below 4.10 V (how long is not measured); `always`
-  avoids that, and then also sleeps on a charger. `usbprobe` (below) is a first try at telling a
-  charger by its data lines; nothing uses its answer yet.
+  avoids that, and then also sleeps on a charger. `usbprobe` (below) tells some
+  chargers by their data lines, not all; nothing uses its answer yet.
 - The choice is kept in flash. It is set on the console only; the web page has no control yet.
 
 ## While asleep
@@ -191,8 +191,15 @@ The registers were checked against ESP-IDF's definitions. Tried on the board, 20
 | On the port | Reading | |
 |---|---|---|
 | A computer | `d00 u00 h0 l0` | twice; the console came back within 6 s, no restart |
-| A charger | not tried | |
-| Nothing (battery) | not tried | |
+| BAUHN wall outlet, USB-A socket | `d00 u11 h1 l0` (shorted) | the same for 2.5 minutes |
+| BAUHN wall outlet, USB-C socket | shorted | the same for 90 s |
+| Crest wall outlet, USB-A socket | `d00 u11 h0 l1` (nothing) | charging, 4.21 V; the same for 90 s |
+| Nothing (battery) | `d00 u11 h0 l1` (nothing) | |
+
+The two USB-A sockets were tried with the same cable, so the difference is the outlet's. "Shorted"
+therefore means a charger, but "nothing" does not mean battery: the Crest outlet reads the same as
+no cable. The voltage does not settle it either: with a nearly full battery it fell from 4.21 V to
+4.17 V within about two minutes, still plugged in.
 
 Chargers that leave D+ and D− open
 (some USB-C ones) and cables without data wires read as nothing: the battery voltage stays the
