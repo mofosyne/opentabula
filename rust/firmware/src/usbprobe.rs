@@ -5,8 +5,9 @@
 //! back, so this runs on its own only when no computer is seen. What the readings mean is in
 //! `opentabula_core::usbprobe`.
 //!
-//! Not built or tried on the board when written (2026-12-23): the register and its bit are
-//! from ESP-IDF's `soc/usb_serial_jtag_reg.h` for the ESP32-S3, as remembered, not checked.
+//! The addresses and the bit were checked against ESP-IDF 5.5's `usb_serial_jtag_reg.h`,
+//! `io_mux_reg.h` and `reg_base.h` for the ESP32-S3. Tried on the board with a computer
+//! connected (2026-12-23); not yet with a charger.
 
 use esp_idf_svc::sys::*;
 use opentabula_core::usbprobe::Lines;

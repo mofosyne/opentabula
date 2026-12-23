@@ -3,7 +3,7 @@
 //! the lines only ever pulled low or let go (open drain), never driven high. The pins are left
 //! as inputs with no pulls afterwards. Which pins may be used is in `opentabula_core::i2cscan`.
 //!
-//! Not built or tried on the board when written (2026-12-23).
+//! `pulled_high` was tried on the board (2026-12-23). `scan` was not: no pair of pins to try.
 
 use esp_idf_svc::sys::*;
 use opentabula_core::i2cscan::{FIRST, LAST};

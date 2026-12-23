@@ -127,13 +127,14 @@ say whether USB power is there if its bus reaches the ESP32-S3 (docs/CONTEXT.md,
   ESP-IDF's `i2cdetect`), which chips do not take as a command. Common chips are named, as a
   guess: 0x38 AHT20, 0x44 SHT4x, 0x6B SY6974B charger, and a few more.
 
-Results (fill in when tried):
+Results:
 
 | Board (charger U1) | `i2c scan` | `i2c pins` | Other buses found |
 |---|---|---|---|
-| | | | |
+| The owner's (U1 not read yet), 2026-12-23 | nothing answers (no room sensor fitted) | GPIO0 only, twice | none |
 
-Not built or tried when written (2026-12-23).
+So on this board no charger bus was found on the free pins. A bus whose pull-ups are missing or
+unpowered would not show up this way. `i2c scan SDA SCL` has not been tried on a pair.
 
 ## Fetching only what is shown
 

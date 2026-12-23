@@ -166,7 +166,7 @@ from. Not yet tried over a full charge on the board.
 - `sleep test CYCLES [SECONDS]`: the next sleeps ignore USB and mains power, each at most
   `SECONDS` long if given. Everything else that keeps it awake still does. A reset ends the test.
 
-## Probing the USB data lines (`usbprobe`, not yet tried)
+## Probing the USB data lines (`usbprobe`)
 
 A test of whether the data lines can tell a charger from no data, without changing the board.
 For a few milliseconds the USB peripheral lets go of D+ (GPIO20) and D− (GPIO19); they are read
@@ -186,9 +186,15 @@ with the chip's own pulls and D+ driven, then given back. The logic is in `rust/
 - To try a charger: on the computer, `sleep never` and `usbprobe on`; move the cable to the
   charger; read the Log tab (`/log.txt`) over Wi-Fi. Then `sleep auto` again.
 
-Not built or tried when written (2026-12-23). Unchecked: the register that hands the pads to
-the USB peripheral (USB_SERIAL_JTAG_CONF0, bit 14, from ESP-IDF as remembered), that the
-console comes back afterwards, and what each charger reads. Chargers that leave D+ and D− open
+The registers were checked against ESP-IDF's definitions. Tried on the board, 2026-12-23:
+
+| On the port | Reading | |
+|---|---|---|
+| A computer | `d00 u00 h0 l0` | twice; the console came back within 6 s, no restart |
+| A charger | not tried | |
+| Nothing (battery) | not tried | |
+
+Chargers that leave D+ and D− open
 (some USB-C ones) and cables without data wires read as nothing: the battery voltage stays the
 fallback.
 
