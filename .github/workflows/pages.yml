@@ -32,13 +32,13 @@ jobs:
 
       - name: Build the firmware
         run: |
-          . rust-trial/env.sh
+          . rust/esp/env.sh
           cd rust/firmware
           ./build.sh
 
       - name: Make the flash images
         run: |
-          . rust-trial/env.sh
+          . rust/esp/env.sh
           cd rust/firmware
           out=target/xtensa-esp32s3-espidf/release
           mkdir -p target/image

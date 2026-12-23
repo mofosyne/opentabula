@@ -1,5 +1,5 @@
 # The firmware's own copy of Lua, without the libraries a script may not use.
-set(lua "${CMAKE_CURRENT_LIST_DIR}/../../../firmware/lib/lua/src")
+set(lua "${CMAKE_CURRENT_LIST_DIR}/../../../../../../firmware/lib/lua/src")
 file(GLOB sources "${lua}/*.c")
 foreach(name liolib loslib loadlib linit ldblib lcorolib)
     list(REMOVE_ITEM sources "${lua}/${name}.c")

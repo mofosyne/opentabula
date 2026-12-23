@@ -1,8 +1,8 @@
 # Script languages for the device
 
 **Status: research, 2026-11-30. Leaning to keep Lua (2026-12-01):** no
-candidate beat it on the board (see [the Berry trial](experiments/2026-11-30-berry-trial/README.md)
-and [../wasm-trial](../wasm-trial/README.md)), and its quirks can be eased
+candidate beat it on the board (see [the Berry trial](experiments/2026-11-29-language-trials/berry-trial/README.md)
+and [the WebAssembly trial](experiments/2026-11-29-language-trials/wasm-trial/README.md)), and its quirks can be eased
 by the host (strict mode for globals, documented gotchas). Apart from Lua,
 nothing here has been run on the board. It comes from project pages, docs and
 parts of source code. "Not found" means not found in what was read. Footprints
@@ -72,7 +72,7 @@ only roughly.
 | Language | Syntax | Size claim | Host caps memory | Host stops a runaway | Licence | Latest seen |
 |---|---|---|---|---|---|---|
 | Lua | Own, `end` blocks | **Measured in our firmware (ESP32-S3): 79 KB core, 114 KB with the libraries we include** | Allocator, **tested** | Hook, **tested** | MIT | 5.5.1, 2026 |
-| Berry | Lua-like, `def`/`end`, classes | Claims under 40 KiB; **measured on our board 133 KB at `-O2`, as Lua's 130 KB** | **Tested: host allocator, 512 KB cap** | **Tested: hook plus jump past `try`** | MIT | master Nov 2026; in Tasmota. See [the Berry trial](experiments/2026-11-30-berry-trial/README.md) |
+| Berry | Lua-like, `def`/`end`, classes | Claims under 40 KiB; **measured on our board 133 KB at `-O2`, as Lua's 130 KB** | **Tested: host allocator, 512 KB cap** | **Tested: hook plus jump past `try`** | MIT | master Nov 2026; in Tasmota. See [the Berry trial](experiments/2026-11-29-language-trials/berry-trial/README.md) |
 | Wren | Class-based, braces, fibers | VM under 4,000 semicolons | Allocator; out-of-memory unclear | None found | MIT | 0.4.0, 2021 |
 | Gravity | Swift-like, classes, fibers | under 200 KB (64-bit) | Stack and recursion limits | `setaborted` flag | MIT | 0.9.9, Oct 2026 |
 | Squirrel | C-like, classes, generators, coroutines | about 7k lines of C++, 100 to 150 KB | Global allocator only, not per VM | **No**: its debug hook cannot abort (source read) | MIT | 3.2, 2022 |

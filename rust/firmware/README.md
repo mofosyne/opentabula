@@ -159,7 +159,7 @@ firmwares keeps them.
 
 ## Build and flash
 
-Needs the setup in [../../rust-trial](../../rust-trial/README.md) (Rust for
+Needs the setup in [rust/esp](../esp/README.md) (Rust for
 Xtensa, PlatformIO's ESP-IDF).
 
 ```bash

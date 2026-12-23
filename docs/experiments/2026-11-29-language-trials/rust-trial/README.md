@@ -7,23 +7,14 @@ It runs the project's C copy of Lua under memory and instruction limits, draws
 on the panel, joins the Wi-Fi network saved by the C++ firmware, and makes one
 HTTPS request to Open-Meteo for default coordinates.
 
-## Setup (Linux, as done on 2026-11-29)
+## Setup
 
-Needs: [espup](https://github.com/esp-rs/espup)
-(`espup install --targets esp32s3 --std --toolchain-version 1.100.0.0`),
-`cargo +stable install ldproxy --version 0.3.5 --locked`, and PlatformIO with
-this project's firmware built once, whose ESP-IDF 5.5.5, compiler, CMake and
-Ninja are reused (`env.sh`).
-
-```bash
-cd rust-trial && python3 -m venv .venv
-.venv/bin/pip install -r ~/.platformio/packages/framework-espidf/tools/requirements/requirements.core.txt -c <(grep -v '^#' requirements-pins.txt) pyyaml
-```
+The same as the firmware's: [rust/esp](../../../../rust/esp/README.md).
 
 ## Build, flash, watch
 
 ```bash
-. ./env.sh && cargo build --release
+. ../../../../rust/esp/env.sh && cargo build --release
 esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB -o target/rust-trial.bin target/xtensa-esp32s3-espidf/release/rust-trial
 esptool.py --chip esp32s3 --port /dev/ttyACM0 write_flash 0x10000 target/rust-trial.bin
 ```
@@ -31,7 +22,7 @@ esptool.py --chip esp32s3 --port /dev/ttyACM0 write_flash 0x10000 target/rust-tr
 Only the application is written: the C++ firmware's bootloader, partition table
 and saved settings stay. Results are printed on the USB console as `trial: PASS`
 or `trial: FAIL` lines. To restore the firmware:
-`pio run -d ../firmware -e opentabula -t upload`.
+`pio run -d ../../../../firmware -e opentabula -t upload`.
 
 ## Results (2026-11-29, on the board)
 

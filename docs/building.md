@@ -12,7 +12,7 @@ On battery the device may be asleep, and asleep it has no USB port: press its mi
 to wake it first. It stays awake while a computer is connected.
 
 Needs the Rust toolchain for the ESP32-S3 (espup) and the ESP-IDF that PlatformIO installs;
-setup is in [rust-trial/README.md](../rust-trial/README.md#setup-linux-as-done-on-2026-11-29).
+setup is in [rust/esp/README.md](../rust/esp/README.md).
 With the board on USB:
 
 ```bash
@@ -76,7 +76,7 @@ the Rust host: `opentabula-emu api > docs/api.md`.
 | `firmware/src/bringup/` | Hardware test: `pio run -e bringup -t upload` |
 | `firmware/src/partialtest/` | Partial refresh experiment: `pio run -e partialtest -t upload` |
 | `tests/` | PC tests and renderer |
-| `rust-trial/` | Test that Rust works on the board (see its README) |
+| `rust/esp/` | Setup for building the Rust firmware (see its README) |
 | `tools/` | Font generator, Wi-Fi setup |
 
 Design notes: [CONTEXT.md](CONTEXT.md). Third-party material:

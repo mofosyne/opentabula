@@ -5,10 +5,10 @@
 #   ./flash.sh full   bootloader, partition table (partitions.csv) and the
 #                     application; needed once, when coming from the C++
 #                     firmware. Settings stay (same place); kept data starts empty.
-# Needs ../../rust-trial/env.sh (Rust for Xtensa, PlatformIO's ESP-IDF).
+# Needs ../esp/env.sh (Rust for Xtensa, PlatformIO's ESP-IDF).
 set -euo pipefail
 cd "$(dirname "$0")"
-. ../../rust-trial/env.sh
+. ../esp/env.sh
 port=${PORT:-/dev/ttyACM0}
 idf=${IDF_PATH:-$HOME/.platformio/packages/framework-espidf}
 ./build.sh

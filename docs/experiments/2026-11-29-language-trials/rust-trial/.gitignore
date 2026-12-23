@@ -1,5 +1,4 @@
 target/
-.venv/
 .embuild/
 sdkconfig
 components_esp32s3.lock

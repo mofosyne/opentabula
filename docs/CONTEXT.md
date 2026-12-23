@@ -290,7 +290,8 @@ then pushes toward black for 0, 4, 10 or 24 frames (arguments: `panel grey W L D
 /tests/         C++ host tests and PC renderer
 /tools/         font generator, setup scripts
 /docs/          this file, plan, app contract, script languages, api.md
-/rust-trial/, /wasm-trial/   throwaway trials with results (Berry: docs/experiments/)
+/rust/esp/      setup for building the firmware (env.sh)
+/docs/experiments/   trials and measurements with results: languages, battery
 later: /editor/ (browser editor and preview), /flasher/
 ```
 
@@ -345,7 +346,7 @@ Smaller: confirm the bring-up picture matches exactly (border, 1 px stripes); ex
 
 ## Firmware language (Rust, agreed 2026-11-29)
 
-The user would rather use Rust or pure C than C++, and asked for a Rust trial first. `rust-trial/` passed on the board: sandboxed C Lua called from Rust, panel refresh, Wi-Fi, network time, HTTPS (see its README for results and what was not tried). The user agreed to port to Rust; the C++ firmware stays until Rust matches it. Done: `rust/core` (drawing, fonts, slots, JSON, PNG, button, weather parser, settings and web rules, pages, calendar reader; no dependencies, `unsafe` forbidden), with ported tests and random-input comparison against the C++ (same results on three sets of about 99,000 cases each after the last fix). Not ported: script host, anything on hardware. The C++ calendar work is paused: parser (`ical.cpp`, host tests, repeat dates compared with python-dateutil), setting, fetch and viewing lock are written and pass host tests; events are not yet drawn by `weather.lua` and the web page has no calendar form. Agreed split either way: common, heavy or sensitive work is built in and fills slots; Lua is for choosing and drawing.
+The user would rather use Rust or pure C than C++, and asked for a Rust trial first. [It](experiments/2026-11-29-language-trials/rust-trial/README.md) passed on the board: sandboxed C Lua called from Rust, panel refresh, Wi-Fi, network time, HTTPS (see its README for results and what was not tried). The user agreed to port to Rust; the C++ firmware stays until Rust matches it. Done: `rust/core` (drawing, fonts, slots, JSON, PNG, button, weather parser, settings and web rules, pages, calendar reader; no dependencies, `unsafe` forbidden), with ported tests and random-input comparison against the C++ (same results on three sets of about 99,000 cases each after the last fix). Not ported: script host, anything on hardware. The C++ calendar work is paused: parser (`ical.cpp`, host tests, repeat dates compared with python-dateutil), setting, fetch and viewing lock are written and pass host tests; events are not yet drawn by `weather.lua` and the web page has no calendar form. Agreed split either way: common, heavy or sensitive work is built in and fills slots; Lua is for choosing and drawing.
 
 Calendar privacy design: address never shown or logged; accepted only over the access point or USB; with a calendar set, `/screen.png` (main screen) and `/slots.json` need the device code.
 
@@ -355,7 +356,7 @@ Apps (Lua with a layout, a thin client, anything else) as WebAssembly modules on
 
 ### WebAssembly trial result (2026-11-29, on the board)
 
-Lua inside WAMR works and is contained (identical picture, errors and limits behave) but is too slow: the weather layout took 5.0 s against 46 ms native, over the 1 s target. See [../wasm-trial/README.md](../wasm-trial/README.md). What the engine design does next is not yet decided; the proposal is a native Lua engine behind the same capabilities, with WebAssembly kept for compiled apps once their speed is measured.
+Lua inside WAMR works and is contained (identical picture, errors and limits behave) but is too slow: the weather layout took 5.0 s against 46 ms native, over the 1 s target. See [the trial](experiments/2026-11-29-language-trials/wasm-trial/README.md). What the engine design does next is not yet decided; the proposal is a native Lua engine behind the same capabilities, with WebAssembly kept for compiled apps once their speed is measured.
 
 ### Script language direction (2026-12-01)
 
@@ -365,7 +366,7 @@ talks to change slowly enough that firmware updates can carry new built-in
 modules. Capabilities stay language-neutral, so WebAssembly could be added later.
 Common and heavy work (JSON, time, text fitting, QR, images) goes in built-in
 Rust modules loaded with `require`. Berry was tried and not chosen
-([the Berry trial](experiments/2026-11-30-berry-trial/README.md)); other languages compared in
+([the Berry trial](experiments/2026-11-29-language-trials/berry-trial/README.md)); other languages compared in
 [script-languages.md](script-languages.md). NodeMCU was checked: a reference for
 module choices, not a base (whole firmware, trusted scripts, no sandbox found).
 

@@ -4,7 +4,7 @@
 # Lua), so cargo alone can link old C code with new Rust code, which crashes.
 set -euo pipefail
 cd "$(dirname "$0")"
-. ../../rust-trial/env.sh
+. ../esp/env.sh
 # The version in the image's description is set when ESP-IDF configures: a new one counts too.
 now=$( (git describe --always --dirty; cat ../script/csrc/* ../../firmware/lib/lua/src/*.[ch] components/lua_host/CMakeLists.txt) | sha256sum)
 stamp=target/c-sources.sha256

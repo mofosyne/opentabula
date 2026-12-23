@@ -31,14 +31,14 @@ jobs:
 
       - name: Build the firmware
         run: |
-          . rust-trial/env.sh
+          . rust/esp/env.sh
           cd rust/firmware
           ./build.sh
           cargo clippy --release -- -D warnings
 
       - name: Check the image fits its app slot (4 MB, partitions.csv)
         run: |
-          . rust-trial/env.sh
+          . rust/esp/env.sh
           cd rust/firmware
           esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB \
             -o target/opentabula.bin target/xtensa-esp32s3-espidf/release/opentabula

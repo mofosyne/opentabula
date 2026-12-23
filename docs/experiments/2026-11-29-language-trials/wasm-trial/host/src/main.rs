@@ -10,8 +10,8 @@ use opentabula_core::weather::parse_open_meteo;
 const ENGINE: &[u8] = include_bytes!("../../build/engine.wasm");
 /// The same layout and data drawn by the C++ on the PC.
 const EXPECTED: &[u8] = include_bytes!("../../build/native.pbm");
-const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
-const FORECAST: &str = include_str!("../../../tests/fixtures/open-meteo.json");
+const LAYOUT: &str = include_str!("../../../../../../firmware/scripts/weather.lua");
+const FORECAST: &str = include_str!("../../../../../../tests/fixtures/open-meteo.json");
 /// About five times what the weather layout needs (found with `--instructions`).
 const LIMIT: i32 = 32_000_000;
 

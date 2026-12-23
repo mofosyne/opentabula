@@ -3,8 +3,8 @@
 set -e
 cd "$(dirname "$0")/.."
 sdk="$PWD/.tools/wasi-sdk/wasi-sdk-34.0-x86_64-linux"
-lua=../firmware/lib/lua/src
-core=../firmware/lib/core/src
+lua=../../../../firmware/lib/lua/src
+core=../../../../firmware/lib/core/src
 out=build/guest
 mkdir -p "$out"
 # Lua raises errors with setjmp/longjmp: legacy WebAssembly exception handling,

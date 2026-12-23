@@ -1,13 +1,13 @@
 # The Xtensa Rust toolchain, ESP-IDF 5.5.5 with its compiler, CMake and Ninja,
 # and the Python packages, restored from GitHub's cache or downloaded once.
 # Used by the firmware build in CI and by the website build, so both are
-# identical. After it: `. rust-trial/env.sh && rust/firmware/build.sh`.
+# identical. After it: `. rust/esp/env.sh && rust/firmware/build.sh`.
 name: ESP32 Rust build setup
 description: Toolchain, ESP-IDF and caches for building rust/firmware
 runs:
   using: composite
   steps:
-    - name: Versions (pinned to what the board sessions use, rust-trial/README.md)
+    - name: Versions (pinned to what the board sessions use, rust/esp/README.md)
       shell: bash
       run: |
         echo "ESPUP_VERSION=v0.19.0" >> "$GITHUB_ENV"
@@ -100,17 +100,17 @@ runs:
     - name: Cache the Python packages
       uses: actions/cache@v4
       with:
-        path: rust-trial/.venv
-        key: venv-${{ runner.os }}-${{ hashFiles('rust-trial/requirements-pins.txt') }}-espidf-5.5.5-v1
+        path: rust/esp/.venv
+        key: venv-${{ runner.os }}-${{ hashFiles('rust/esp/requirements-pins.txt') }}-espidf-5.5.5-v1
 
     - name: Python packages for the ESP-IDF build
       shell: bash
       run: |
-        if [ ! -x rust-trial/.venv/bin/python ]; then
-          python3 -m venv rust-trial/.venv
-          rust-trial/.venv/bin/pip install \
+        if [ ! -x rust/esp/.venv/bin/python ]; then
+          python3 -m venv rust/esp/.venv
+          rust/esp/.venv/bin/pip install \
             -r ~/.platformio/packages/framework-espidf/tools/requirements/requirements.core.txt \
-            -c <(grep -v '^#' rust-trial/requirements-pins.txt) pyyaml
+            -c <(grep -v '^#' rust/esp/requirements-pins.txt) pyyaml
         fi
 
     - name: Cache the build

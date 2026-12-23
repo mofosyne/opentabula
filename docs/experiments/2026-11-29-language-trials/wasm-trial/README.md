@@ -51,11 +51,11 @@ Needs, in `.tools/` (ignored by git), the unpacked
 [wasi-sdk 34](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-34)
 (`.tools/wasi-sdk/`) and
 [WAMR 2.4.6 source](https://github.com/bytecodealliance/wasm-micro-runtime/releases/tag/WAMR-2.4.6)
-(`.tools/wamr/`), plus the setup in [../rust-trial](../rust-trial/README.md).
+(`.tools/wamr/`), plus the setup in [rust/esp](../../../../rust/esp/README.md).
 
 ```bash
 ./guest/build.sh
-make -C ../tests build/render && (cd ../tests && build/render ../firmware/scripts/weather.lua ../wasm-trial/build/native.pbm fixtures/open-meteo.json)
+make -C ../../../../tests build/render && (cd ../../../../tests && build/render ../firmware/scripts/weather.lua "$OLDPWD/build/native.pbm" fixtures/open-meteo.json)
 cmake -S pc -B build/pc && cmake --build build/pc -j8
 cd host && cargo +stable run --release --target x86_64-unknown-linux-gnu -- --instructions
 ```
@@ -63,11 +63,11 @@ cd host && cargo +stable run --release --target x86_64-unknown-linux-gnu -- --in
 For the board, in `host/`:
 
 ```bash
-. ../../rust-trial/env.sh && cargo build --release
+. ../../../../../rust/esp/env.sh && cargo build --release
 esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB -o target/wasm-trial.bin target/xtensa-esp32s3-espidf/release/wasm-trial
 esptool.py --chip esp32s3 --port /dev/ttyACM0 write_flash 0x10000 target/wasm-trial.bin
 ```
 
-Restore the firmware with `pio run -d ../../firmware -e opentabula -t upload`.
+Restore the firmware with `pio run -d ../../../../../firmware -e opentabula -t upload`.
 After changing `sdkconfig.defaults`, run
 `cargo clean --release -p esp-idf-sys` and check the generated `sdkconfig`.
