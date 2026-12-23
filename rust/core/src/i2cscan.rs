@@ -2,9 +2,9 @@
 //! answer may be. The firmware does the reading.
 //!
 //! Why: boards from 2025/11/21 have the SY6974B charger, which is controlled over I²C (address
-//! 0x6B in Zephyr's binding) and could say whether USB power is there; whether its bus reaches
-//! the ESP32-S3, and on which pins, is not known (docs/CONTEXT.md). A scan of the room sensor's
-//! bus (J4) and of pins that look pulled up finds out without the newer schematic.
+//! 0x6B in Zephyr's binding) and could say whether USB power is there. The v1.2 schematic, found
+//! after this was written, shows its bus does not reach the ESP32-S3 (docs/CONTEXT.md), as the
+//! scan found; it is kept for sensors on J4 and boards that were modified.
 
 /// GPIOs the firmware and the board leave alone, as far as docs/CONTEXT.md says: not the panel,
 /// buttons, battery, J4, USB (19, 20), the SPI1 pins (11 to 13, 39, 40), the console (43, 44)

@@ -23,7 +23,8 @@ Then the power decides:
 | `always` | awake | sleeps | sleeps |
 | `never` | awake | awake | awake |
 
-- **There is no USB power signal on this board.** ESP-IDF sees a computer by its USB frames, and some
+- **There is no USB power signal on this board**, and its charger is not wired to the processor
+  ([schematics](CONTEXT.md#2-hardware-seeed-trmnl-75-og-diy-kit)). ESP-IDF sees a computer by its USB frames, and some
   chargers show on the USB data lines ([below](#probing-the-usb-data-lines-usbprobe)). They are looked
   at every 30 seconds while awake, when a computer goes, and on each wake; not in the first 10 seconds
   after a reset, when a computer may be connecting.

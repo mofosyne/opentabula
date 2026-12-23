@@ -79,10 +79,11 @@ Project name: **OpenTabula** (repo `opentabula`).
 - MCU board: XIAO ePaper Display Dev Board with **XIAO ESP32-S3 Plus**; panel 7.5" mono, 800x480; 2000 mAh Li-ion; no enclosure included.
 - Buttons: 3 user buttons (KEY1-3), RESET, plus **BOOT on the XIAO module itself** (not on the driver board's labelled row).
 - Read from the board with esptool 5.3.0 (2026-11-28): ESP32-S3 (QFN56) rev v0.2, 40 MHz crystal, **16 MB quad flash**, **8 MB embedded PSRAM**. Matches PlatformIO's `seeed_xiao_esp32_s3_plus` board file (OPI PSRAM); tablo's README figure of 8 MB flash does not apply to this unit.
-- Seeed also notes the PMIC changed from ETA6003 to SY6974B on 2025/11/21 (product page); check which revision you have if charging misbehaves. The schematic below (v1.0, 2025-05-12) shows the ETA6003.
+- Seeed also notes the PMIC changed from ETA6003 to SY6974B on 2025/11/21 (product page); check which revision you have if charging misbehaves. The first schematic below (v1.0, 2025-05-12) shows the ETA6003; the [EE04 schematic v1.2](https://files.seeedstudio.com/wiki/Epaper/EE04/XIAO_ePaper_Display_Board_EE04_SCH_V1.2.pdf) (2025-10-20) shows the SY6974B.
+- **The charger cannot be read by the firmware, on either** (v1.2 read 2026-12-23, sheets 4 and 5). On v1.2 the SY6974B (U12) has I²C and an interrupt line, but SY_SCL, SY_SDA and SY_INT go only to pull-ups (R137, R113, R61); STAT only drives the green light; its USB D+/D- pins go only to test points. USB's 5 V reaches no GPIO. Reading it would take soldered wires, for example from R113 and R137 to the unfitted J4 (GPIO41, GPIO42); not tried. Which version the owner's board is has not been checked; the [`i2c` results](sensors.md#ic-scan-i2c) fit both.
 
 ### Pin map (from the schematic)
-Source: [driver board schematic](https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf), "XIAO ePaper Monitor Kit v1.0", sheets 4-6. D-pin names match PlatformIO's `XIAO_ESP32S3_Plus` variant. See "Tested on hardware" below for what has been confirmed.
+Source: [driver board schematic](https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf), "XIAO ePaper Monitor Kit v1.0", sheets 4-6. D-pin names match PlatformIO's `XIAO_ESP32S3_Plus` variant. See "Tested on hardware" below for what has been confirmed. v1.2 has the same pins, except that it draws the external flash's clock on GPIO11 and MOSI on GPIO13 (not tried; the firmware does not use that flash).
 
 | Signal | XIAO pin | GPIO | Notes |
 |---|---|---|---|
@@ -134,8 +135,8 @@ From the v1.0 driver board schematic (sheets 3 to 6); nothing here tried on the 
 - **The NTC is battery safety only:** pin 2 of the battery connector J3 goes to the
   charger U1 (ETA6003) NTC pin through R21 6.8k / R22 47k. It is not wired to the
   ESP32-S3, and the ETA6003 has no data link, so firmware cannot read it. Boards
-  from 2025/11/21 use the SY6974B charger instead; what that one exposes is not
-  checked.
+  from 2025/11/21 use the SY6974B charger instead, whose data lines are not wired to
+  the ESP32-S3 either (section 2 above).
 - **"Touch Connector" (I²C)** is in the block diagram but on no sheet; probably not
   on this board. The XIAO's I²C-labelled pins are taken: D4 (GPIO5) is button 3,
   D5 (GPIO6) is ADC_EN.

@@ -108,11 +108,13 @@ Sources, which can use the network, cannot read slots. The web page shows the sa
   datasheet was not read.
 - Cost in firmware: about 12 KB of the 2.33 MB image (a build with the driver stubbed out, compared).
 
-## I²C scan (`i2c`, not yet tried)
+## I²C scan (`i2c`)
 
 To see what answers on a bus, and to look for one that is not on the v1.0 schematic: boards from
 2025/11/21 have the SY6974B charger, controlled over I²C (0x6B in Zephyr's binding), which could
-say whether USB power is there if its bus reaches the ESP32-S3 (docs/CONTEXT.md, docs/sleep.md).
+say whether USB power is there if its bus reached the ESP32-S3. It does not: the
+[v1.2 schematic](https://files.seeedstudio.com/wiki/Epaper/EE04/XIAO_ePaper_Display_Board_EE04_SCH_V1.2.pdf),
+found later, takes its lines only to pull-ups (docs/CONTEXT.md). The scan stays useful for sensors on J4.
 
 - `i2c scan`: the room sensor's bus on J4 (SDA GPIO41, SCL GPIO42), with the I²C peripheral.
 - `i2c pins`: which free GPIOs read high against the chip's pull-down, so something holds them up:
@@ -133,8 +135,7 @@ Results:
 |---|---|---|---|
 | The owner's (U1 not read yet), 2026-12-23 | nothing answers (no room sensor fitted) | GPIO0 only, twice | none |
 
-So on this board no charger bus was found on the free pins. A bus whose pull-ups are missing or
-unpowered would not show up this way. `i2c scan SDA SCL` has not been tried on a pair.
+So on this board no charger bus was found on the free pins, as the v1.2 schematic says. `i2c scan SDA SCL` has not been tried on a pair.
 
 ## Fetching only what is shown
 
