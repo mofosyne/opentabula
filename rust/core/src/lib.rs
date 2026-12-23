@@ -24,6 +24,7 @@ pub mod pages;
 pub mod password;
 pub mod png;
 pub mod power;
+pub mod powerpin;
 pub mod press;
 pub mod qr;
 pub mod redraw;

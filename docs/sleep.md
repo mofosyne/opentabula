@@ -28,6 +28,15 @@ Then the power decides:
   chargers show on the USB data lines ([below](#probing-the-usb-data-lines-usbprobe)). They are looked
   at every 30 seconds while awake, when a computer goes, and on each wake; not in the first 10 seconds
   after a reset, when a computer may be connecting.
+- **A board with a power pin is recognised by itself** (`rust/core/src/powerpin.rs`). None exists yet; one
+  is [to be asked of Seeed](https://github.com/mofosyne/opentabula/issues/16): USB's 5 V through 100 kΩ to
+  GPIO8, and 150 kΩ to ground. With each power reading the pin is pulled low and let go, then high and let
+  go. Resistors take it to their level at once and then it alone decides about chargers; a bare pin
+  stays where it was left, and the data lines are used as above. The log says which, as `power pin:`.
+  Tried on the board 2026-12-24 on pins that have resistors: GPIO0 (held up) read as power, GPIO6 (100 kΩ
+  to ground) as no power, and GPIO8 as bare, five times each. The divider itself was not tried.
+  Such a board also needs a wake on that pin, which is not written: nothing here can try it. Anything
+  else wired to GPIO8 (D9) that holds it high would be taken for power.
 - **A charger that leaves the data lines open counts as battery power.** It still charges the battery;
   the device sleeps, and is not always reachable. For a device that is always on such a charger, set
   `sleep never`: that also allows server mode. A low or empty battery is still minded.

@@ -34,6 +34,7 @@ mod mdns;
 mod net;
 mod panel;
 mod pkgstore;
+mod powerpin;
 mod sensors;
 mod sleep;
 mod store;
@@ -67,6 +68,7 @@ use opentabula_core::pages::{
 };
 use opentabula_core::lifetime::{self, Estimate};
 use opentabula_core::power::{self, Charge, ChargeWatch, Quiet};
+use opentabula_core::powerpin::PowerPin;
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::redraw;
 use opentabula_core::room::Climate;
@@ -497,6 +499,11 @@ fn flush_readings(readings: &mut Vec<Reading>) {
     }
 }
 
+/// Whether a charger is there, looked at once: the power pin, else the USB data lines.
+fn usb_power() -> bool {
+    powerpin::read().power().unwrap_or_else(|| usbprobe::probe().verdict().charger())
+}
+
 /// A timer wake that is only for a sensor reading does that and nothing else: no Wi-Fi,
 /// layout or panel. Returns if this wake is for more, or something about the power has
 /// changed that the screen or the owner should know of.
@@ -518,7 +525,7 @@ fn sensor_wake(
     }
     let measured = battery.as_mut().and_then(|b| b.volts());
     let volts = carried.test_millivolts.map(|mv| mv as f32 / 1000.0).or(measured);
-    let high = volts.is_none() || sleep::usb_host() || usbprobe::probe().verdict().charger();
+    let high = volts.is_none() || sleep::usb_host() || usb_power();
     let mut watch = carried.charge;
     let charge = watch.observe(volts, high, sleep::clock());
     // A charger appeared, or the battery's state changed.
@@ -858,6 +865,8 @@ struct Device {
     usb_probe_auto: bool,
     /// The last power reading found some: a computer, a charger that can be told, or no battery.
     high_power: bool,
+    /// What the power pin last said (`powerpin`).
+    power_pin: Option<PowerPin>,
     /// Whether a computer was connected at that reading.
     usb_host_read: bool,
     /// The last reading of the lines, and when.
@@ -3239,9 +3248,17 @@ impl Device {
         self.shared().quiet = chosen;
     }
 
-    /// Whether the USB data lines show a charger.
-    /// Some chargers cannot be seen this way: `false` is not a sign of battery power.
+    /// Whether there is a charger: by the power pin on a board that has one, else by the USB
+    /// data lines. Those do not show every charger: `false` from them is not a sign of battery.
     fn charger_on_usb(&mut self, volts: Option<f32>) -> bool {
+        let pin = powerpin::read();
+        if self.power_pin != Some(pin) {
+            println!("power pin: {}", pin.describe());
+            self.power_pin = Some(pin);
+        }
+        if let Some(power) = pin.power() {
+            return power;
+        }
         let usb_host = sleep::usb_host();
         let moment = Moment {
             no_battery: volts.is_none(),
@@ -4509,6 +4526,7 @@ fn main() {
         test_millivolts: None,
         usb_probe_auto: false,
         high_power: false,
+        power_pin: None,
         usb_host_read: false,
         usb_probe_last: None,
         holding_draw: false,
