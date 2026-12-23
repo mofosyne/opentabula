@@ -26,7 +26,8 @@ Then the power decides:
 - **There is no USB power signal on this board.** ESP-IDF sees a computer on the USB port, but a
   charger without data can only be guessed from the battery voltage. In `auto`, a freshly charged
   battery therefore stays awake until it drops below 4.10 V (how long is not measured); `always`
-  avoids that, and then also sleeps on a charger.
+  avoids that, and then also sleeps on a charger. `usbprobe` (below) is a first try at telling a
+  charger by its data lines; nothing uses its answer yet.
 - The choice is kept in flash. It is set on the console only; the web page has no control yet.
 
 ## While asleep
@@ -164,6 +165,32 @@ from. Not yet tried over a full charge on the board.
   long it was awake before the last sleep. `status.json` has the same.
 - `sleep test CYCLES [SECONDS]`: the next sleeps ignore USB and mains power, each at most
   `SECONDS` long if given. Everything else that keeps it awake still does. A reset ends the test.
+
+## Probing the USB data lines (`usbprobe`, not yet tried)
+
+A test of whether the data lines can tell a charger from no data, without changing the board.
+For a few milliseconds the USB peripheral lets go of D+ (GPIO20) and D− (GPIO19); they are read
+with the chip's own pulls and D+ driven, then given back. The logic is in `rust/core/src/usbprobe.rs`:
+
+| Code | Reads as |
+|---|---|
+| `h1 l0` (D− follows D+) | D+ and D− shorted: a BC 1.2 charger (at most 200 Ω between them) |
+| `d1x` or `dx1` | a line held high against a pull-down: a charger driving the lines, Apple-style |
+| `u00` | both pulled down: a computer or hub, or a charger holding them low (a hint only: 15 kΩ against about 45 kΩ is near the threshold) |
+| `d00 u11 h0 l1` | nothing on the lines: battery alone, a cable without data wires, or a charger leaving them open |
+
+- `usbprobe now`: once, at once. With a computer on the port the console goes for a moment;
+  the answer is also on the Log tab.
+- `usbprobe on`: with each battery reading while no computer is seen, logged when it changes;
+  `usbprobe off`; `usbprobe` alone says the last answer. Lost on a reset or sleep.
+- To try a charger: on the computer, `sleep never` and `usbprobe on`; move the cable to the
+  charger; read the Log tab (`/log.txt`) over Wi-Fi. Then `sleep auto` again.
+
+Not built or tried when written (2026-12-23). Unchecked: the register that hands the pads to
+the USB peripheral (USB_SERIAL_JTAG_CONF0, bit 14, from ESP-IDF as remembered), that the
+console comes back afterwards, and what each charger reads. Chargers that leave D+ and D− open
+(some USB-C ones) and cables without data wires read as nothing: the battery voltage stays the
+fallback.
 
 ## Tried on the board
 

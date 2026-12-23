@@ -37,6 +37,7 @@ mod sensors;
 mod sleep;
 mod store;
 mod update;
+mod usbprobe;
 mod web;
 
 use std::sync::{Arc, Mutex};
@@ -843,6 +844,11 @@ struct Device {
     charge_changed: bool,
     /// A console test: the battery voltage to pretend.
     test_millivolts: Option<i64>,
+    /// `usbprobe on`: read the USB data lines with each battery reading while no computer is
+    /// seen, and log what they say when it changes. Lost on a reset or sleep.
+    usb_probe_auto: bool,
+    /// The last reading of the lines, and when.
+    usb_probe_last: Option<(opentabula_core::usbprobe::Lines, Instant)>,
     /// While a wake's fetches run: the screen is drawn once, after them.
     holding_draw: bool,
     draw_wanted: bool,
@@ -1055,6 +1061,10 @@ impl Device {
         let on_mains = self.power.observe(high, self.epoch.elapsed().as_secs());
         // A pretended voltage is also pretended to be all the power there is.
         let usb = self.test_millivolts.is_none() && sleep::usb_host();
+        // Never with a computer on the port: it would see the device leave and come back.
+        if self.usb_probe_auto && !sleep::usb_host() {
+            self.usb_probe(false, volts);
+        }
         let powered = usb || volts.is_none_or(|v| v >= MAINS_VOLTS);
         let before = self.charge.charge;
         let charge = self.charge.observe(volts, powered, sleep::clock());
@@ -3211,6 +3221,52 @@ impl Device {
         self.shared().quiet = chosen;
     }
 
+    /// Reads the USB data lines (`usbprobe`); prints what they say if `always` or it changed.
+    fn usb_probe(&mut self, always: bool, volts: Option<f32>) {
+        let lines = usbprobe::probe();
+        let changed = self.usb_probe_last.is_none_or(|(last, _)| last != lines);
+        self.usb_probe_last = Some((lines, Instant::now()));
+        if always || changed {
+            let battery = volts.map_or("battery not read".into(), |v| format!("battery {v:.2} V"));
+            println!("usbprobe: {}: {}; {battery}", lines.code(), lines.verdict().describe());
+        }
+    }
+
+    fn usb_probe_command(&mut self, rest: &str) {
+        match rest.trim() {
+            "on" => {
+                self.usb_probe_auto = true;
+                println!(
+                    "usbprobe: on until a reset or sleep: with each battery reading while no computer is seen, \
+                     logged when it changes (Log tab, /log.txt). With a charger: sleep never first"
+                );
+            }
+            "off" => {
+                self.usb_probe_auto = false;
+                println!("usbprobe: off");
+            }
+            "now" => {
+                println!("usbprobe: the USB console goes for a moment; the answer is in the log too");
+                FreeRtos::delay_ms(100);
+                let volts = self.battery.as_mut().and_then(|b| b.volts());
+                self.usb_probe(true, volts);
+            }
+            "" => {
+                let auto = if self.usb_probe_auto { "on" } else { "off" };
+                match self.usb_probe_last {
+                    Some((lines, at)) => println!(
+                        "usbprobe: {auto}; last, {} s ago: {}: {}",
+                        at.elapsed().as_secs(),
+                        lines.code(),
+                        lines.verdict().describe()
+                    ),
+                    None => println!("usbprobe: {auto}; no reading yet"),
+                }
+            }
+            _ => println!("usage: usbprobe [on|off|now]"),
+        }
+    }
+
     fn battery_command(&mut self, rest: &str, separator: char) {
         let mut rest = rest;
         let first = console::take_word(&mut rest, separator);
@@ -4017,6 +4073,7 @@ impl Device {
                 },
             },
             "battery" => self.battery_command(rest, separator),
+            "usbprobe" => self.usb_probe_command(rest),
             "sensors" => self.sensors_command(rest, separator),
             "room" => self.room_command(rest),
             "firmware" => match rest {
@@ -4092,7 +4149,7 @@ impl Device {
             }
             _ => println!(
                 "commands: status, wifi SSID PASSWORD, networks, location LAT LON [NAME], calendar URL|off, name NAME|off, \
-                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], sensors [log|days|every MINUTES|off|default], room [on|off], calendar every [MINUTES], fetch, redraw, grey on|off, settings, \
+                 scene [NAME|off], secret ID KEY ADDRESS|remove, password NEW|remove, hosts [forget], package [add URL|update ID|remove ID|unload ID|load ID], button top|middle|bottom [hold], firmware [check|install], sleep [auto|always|never|test N [SECONDS]], quiet [HH:MM-HH:MM|off], schedule [RULES|off], battery [test VOLTS|off], usbprobe [on|off|now], sensors [log|days|every MINUTES|off|default], room [on|off], calendar every [MINUTES], fetch, redraw, grey on|off, settings, \
                  ap, forget"
             ),
         }
@@ -4365,6 +4422,8 @@ fn main() {
         charge: Default::default(),
         charge_changed: false,
         test_millivolts: None,
+        usb_probe_auto: false,
+        usb_probe_last: None,
         holding_draw: false,
         draw_wanted: false,
         fresh_start: carried.is_none(),
