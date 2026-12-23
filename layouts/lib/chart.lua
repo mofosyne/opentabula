@@ -235,9 +235,8 @@ function chart.line(x, y, w, h, values, opts)
   local placed = {}
   local function taken(l, r, t, b)
     for _, p in ipairs(placed) do
-      if l < p[2] + 6 and r + 6 > p[1] and t < p[4] and b > p[3] then return true end
+      if l < p[2] + 6 and r + 6 > p[1] and t < p[4] and b > p[3] then return p end
     end
-    return false
   end
   if axis > 0 or shared_axis then
     -- Below the labels of the lows; or in their row, where there is no room for two.
@@ -266,11 +265,20 @@ function chart.line(x, y, w, h, values, opts)
       local half = text_width(name, FONT) // 2
       local cx = math.max(x + half, math.min(x + w - 1 - half, px(turn[1])))
       local above, below = py(turn[2]) - LABEL_H - 1, py(turn[2]) + width + 1
-      -- A high above its point; a low below, else above where a time mark is in the way.
-      for _, ty in ipairs(turn[3] and { above } or { below, above }) do
-        if not taken(cx - half, cx + half, ty, ty + LABEL_H) then
-          text(cx, ty, name, { font = FONT, align = "center" })
-          placed[#placed + 1] = { cx - half, cx + half, ty, ty + LABEL_H }
+      -- A high above its point, a low below. Where a time mark is in a low's way, just left or
+      -- right of the mark: above the point it would sit on the line.
+      local ty = turn[3] and above or below
+      local spots = { cx }
+      local mark = not turn[3] and taken(cx - half, cx + half, ty, ty + LABEL_H)
+      if mark then
+        local left, right = mark[1] - 14 - half, mark[2] + 14 + half
+        ty = mark[3] -- level with it
+        spots = cx - left <= right - cx and { left, right } or { right, left }
+      end
+      for _, sx in ipairs(spots) do
+        if sx - half >= x and sx + half <= x + w and not taken(sx - half, sx + half, ty, ty + LABEL_H) then
+          text(sx, ty, name, { font = FONT, align = "center" })
+          placed[#placed + 1] = { sx - half, sx + half, ty, ty + LABEL_H }
           break
         end
       end
