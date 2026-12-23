@@ -97,9 +97,8 @@ Sources, which can use the network, cannot read slots. The web page shows the sa
 
 - Supported: Sensirion SHT4x (address 0x44) and Aosong AHT20 (0x38), on a breakout board with its own
   pull-ups.
-- Wiring: SDA to GPIO41 and SCL to GPIO42 (header J4, not fitted on the board), power and ground from
-  an always-on 3.3 V point. Which J4 pin is which, and where to take power, check against Seeed's
-  schematic before soldering.
+- Wiring: SDA to GPIO41 and SCL to GPIO42 (header J4, not fitted on the board), 3.3 V and
+  ground from the XIAO's pins. Read [board.md](board.md#2-room-sensor) before soldering.
 - Turn on with `room on` on the USB console; off by default, and then the pins are left alone.
 - The SHT4x handling follows
   [Sensirion's datasheet](https://sensirion.com/resource/datasheet/sht4x) (version 7.3, sections 4.4
@@ -113,7 +112,7 @@ Sources, which can use the network, cannot read slots. The web page shows the sa
 To see what answers on a bus, and to look for one that is not on the v1.0 schematic: boards from
 2025/11/21 have the SY6974B charger, controlled over I²C (0x6B in Zephyr's binding), which could
 say whether USB power is there if its bus reached the ESP32-S3. It does not: the
-[v1.2 schematic](https://files.seeedstudio.com/wiki/Epaper/EE04/XIAO_ePaper_Display_Board_EE04_SCH_V1.2.pdf),
+[v1.2 schematic](hardware/seeed-ee04-schematic-v1.2.pdf),
 found later, takes its lines only to pull-ups (docs/CONTEXT.md). The scan stays useful for sensors on J4.
 
 - `i2c scan`: the room sensor's bus on J4 (SDA GPIO41, SCL GPIO42), with the I²C peripheral.

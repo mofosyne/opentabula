@@ -20,6 +20,11 @@ The C++ firmware's Open-Meteo parser and the weather and clothing icons are adap
 ## Weather data
 [Open-Meteo](https://open-meteo.com/), CC BY 4.0 data; free API for non-commercial use.
 
+## Board schematic
+`docs/hardware/seeed-ee04-schematic-v1.2.pdf`: "XIAO ePaper Display Board EE04", Rev v1.2, by
+[Seeed Studio](https://wiki.seeedstudio.com/epaper_ee04/), unchanged. CC BY-SA 4.0, as its title blocks
+say (https://creativecommons.org/licenses/by-sa/4.0/). A document beside the code, not part of the firmware.
+
 ## Places and map (website only)
 
 The helper page's location search uses places from [GeoNames](https://www.geonames.org/),

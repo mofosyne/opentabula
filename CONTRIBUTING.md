@@ -6,6 +6,7 @@ wrote or that has a compatible licence, and say where it came from.
 
 ## Start here
 - [docs/CONTEXT.md](docs/CONTEXT.md): principles and architecture.
+- [docs/board.md](docs/board.md): the board's pins and schematic.
 - [docs/plan.md](docs/plan.md): phases; [docs/board-todo.md](docs/board-todo.md): what needs a real board.
 - [layouts/README.md](layouts/README.md): writing widgets and scenes (Lua).
 

@@ -47,6 +47,7 @@ If you want pictures pushed to a battery display the moment something changes,
 ## More
 
 - [Using the device](docs/device.md): web interface, settings, updates, known gaps
+- [The board](docs/board.md): pins, schematic, and how to modify it
 - [Building from source](docs/building.md), and the emulator for layouts without a board
 - [Widgets and layouts](layouts/README.md), [API](docs/api.md), [design notes](docs/CONTEXT.md)
 

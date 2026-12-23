@@ -85,21 +85,7 @@ Project name: **OpenTabula** (repo `opentabula`).
 ### Pin map (from the schematic)
 Source: [driver board schematic](https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf), "XIAO ePaper Monitor Kit v1.0", sheets 4-6. D-pin names match PlatformIO's `XIAO_ESP32S3_Plus` variant. See "Tested on hardware" below for what has been confirmed. v1.2 has the same pins, except that it draws the external flash's clock on GPIO11 and MOSI on GPIO13 (not tried; the firmware does not use that flash).
 
-| Signal | XIAO pin | GPIO | Notes |
-|---|---|---|---|
-| EPD SCK | D8 | 7 | |
-| EPD MOSI | D10 | 9 | no MISO to the panel |
-| EPD CS | D7 | 44 | U0RXD |
-| EPD DC | - | 10 | |
-| EPD RST | - | 38 | |
-| EPD BUSY | D3 | 4 | |
-| PWR_EN | D6 | 43 | U0TXD; high = VCC_3V3 on (panel and external flash); 100k pulldown |
-| BUTTON1 | D1 | 2 | active low, external 10k pull-up, 100 nF |
-| BUTTON2 | D2 | 3 | same; GPIO3 is an S3 strapping pin |
-| BUTTON3 | D4 | 5 | same |
-| BAT_ADC | D0 | 1 | VBAT through 10k/10k divider (x2) |
-| ADC_EN | D5 | 6 | high = divider powered; 100k pulldown |
-| Ext. flash CS | - | 40 | SPI1: SCK 13, MOSI 11, MISO 12 |
+The pin table, both schematics and how to modify the board: [board.md](board.md).
 
 - Button 3 is **GPIO5**, as Seeed's cookbook says. The earlier report of GPIO4 was wrong: GPIO4 is EPD BUSY.
 - All three buttons are RTC GPIOs (0-21) with pull-ups on an always-on rail, so each can wake from deep sleep.
