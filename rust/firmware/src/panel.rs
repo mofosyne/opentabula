@@ -1,5 +1,5 @@
 //! UC8179 full and partial refresh, as in firmware/src/hw/epd_uc8179.cpp. The partial
-//! refresh's command values follow Seeed's UC8179_Defines.h (docs/CONTEXT.md, "Partial refresh").
+//! refresh's command values follow Seeed's UC8179_Defines.h (docs/boards/seeed-ee04/panel.md, "Partial refresh").
 
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Input, Output, PinDriver};

@@ -13,7 +13,7 @@
 //!   USB frames.
 //! - With nothing on the lines, they follow the chip's pulls.
 //!
-//! On the board, one charger read as shorted and another as nothing (docs/sleep.md), so a
+//! On the board, one charger read as shorted and another as nothing (docs/boards/seeed-ee04/power.md), so a
 //! charger seen here is sure, and none seen proves nothing. Only the logic is here.
 
 /// The four readings, `true` for high. `pulled_down`: D+ and D− each with a pull-down;

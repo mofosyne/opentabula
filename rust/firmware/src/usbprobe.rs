@@ -7,7 +7,7 @@
 //!
 //! The addresses and the bit were checked against ESP-IDF 5.5's `usb_serial_jtag_reg.h`,
 //! `io_mux_reg.h` and `reg_base.h` for the ESP32-S3. Tried on the board (2026-12-23) with a
-//! computer, two chargers and nothing connected: the results are in `docs/sleep.md`.
+//! computer, two chargers and nothing connected: the results are in `docs/boards/seeed-ee04/power.md`.
 
 use esp_idf_svc::sys::*;
 use opentabula_core::usbprobe::Lines;

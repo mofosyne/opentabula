@@ -1,7 +1,7 @@
 # Sensors and the sensor log
 
 **Status, 2026-12-05:** built into the Rust firmware, with host tests, and tried on the board on USB
-power only ("Tried on the board"). No room sensor has been connected.
+power only ([what was tried](boards/seeed-ee04/sensors.md#tried-on-the-board)). No room sensor has been connected.
 
 Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 `rust/firmware/src/sensors.rs` and `main.rs`.
@@ -11,8 +11,8 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
 | Reading | Note |
 |---|---|
 | Battery voltage | through the divider, switched on only for the reading |
-| Panel temperature | the panel controller's (UC8179) own sensor: whole degrees, ± 2 °C, -25 to 50 °C. Away from the chip and the radio, so nearer the room's. Read in about 170 ms without powering the panel on ([CONTEXT.md](CONTEXT.md), "Temperature sensing"). Other panels: [epaper-temperature.md](epaper-temperature.md) |
-| Chip temperature | the ESP32-S3's own. Not the room's: Espressif advises against that use ([CONTEXT.md](CONTEXT.md), "Temperature sensing"). See "How the chip cools" |
+| Panel temperature | the panel controller's (UC8179) own sensor: whole degrees, ± 2 °C, -25 to 50 °C. Away from the chip and the radio, so nearer the room's. Read in about 170 ms without powering the panel on ([the board's notes](boards/seeed-ee04/sensors.md)). Other panels: [epaper-temperature.md](epaper-temperature.md) |
+| Chip temperature | the ESP32-S3's own. Not the room's: Espressif advises against that use ([the board's notes](boards/seeed-ee04/sensors.md), with how the chip cools) |
 | Room temperature and humidity | only with a sensor you fit, and turned on |
 
 ## The log
@@ -97,8 +97,9 @@ Sources, which can use the network, cannot read slots. The web page shows the sa
 
 - Supported: Sensirion SHT4x (address 0x44) and Aosong AHT20 (0x38), on a breakout board with its own
   pull-ups.
-- Wiring: SDA to GPIO41 and SCL to GPIO42 (header J4, not fitted on the board), 3.3 V and
-  ground from the XIAO's pins. Read [the board's page](boards/seeed-ee04/README.md#2-room-sensor) before soldering.
+- Wiring depends on the board: [Seeed EE04](boards/seeed-ee04/README.md#2-room-sensor).
+- `i2c scan` on the USB console says what answers on the sensor's bus
+  ([details](boards/seeed-ee04/sensors.md)).
 - Turn on with `room on` on the USB console; off by default, and then the pins are left alone.
 - The SHT4x handling follows
   [Sensirion's datasheet](https://sensirion.com/resource/datasheet/sht4x) (version 7.3, sections 4.4
@@ -106,35 +107,6 @@ Sources, which can use the network, cannot read slots. The web page shows the sa
   [aht20-driver](https://docs.rs/aht20-driver/latest/src/aht20_driver/lib.rs.html) crate; its
   datasheet was not read.
 - Cost in firmware: about 12 KB of the 2.33 MB image (a build with the driver stubbed out, compared).
-
-## I²C scan (`i2c`)
-
-To see what answers on a bus, and to look for one that is not on the v1.0 schematic: boards from
-2025/11/21 have the SY6974B charger, controlled over I²C (0x6B in Zephyr's binding), which could
-say whether USB power is there if its bus reached the ESP32-S3. It does not: the
-[v1.2 schematic](boards/seeed-ee04/schematic-v1.2.pdf),
-found later, takes its lines only to pull-ups (docs/CONTEXT.md). The scan stays useful for sensors on J4.
-
-- `i2c scan`: the room sensor's bus on J4 (SDA GPIO41, SCL GPIO42), with the I²C peripheral.
-- `i2c pins`: which free GPIOs read high against the chip's pull-down, so something holds them up:
-  an I²C pull-up (a few kΩ), or a chip driving them. Expected: GPIO0, held up for the XIAO's BOOT
-  button; perhaps GPIO21, the XIAO's user LED (not checked).
-- `i2c scan SDA SCL`: two of those pins, by hand. Only lines held up by the board are scanned,
-  since a floating line could read as an answer from every address; they are only ever pulled
-  low or let go, never driven high, and are left as inputs without pulls afterwards.
-- Free pins (`opentabula_core::i2cscan::FREE_PINS`): 0, 8, 14 to 18, 21, 45 to 48. Not the
-  panel, buttons, battery, J4, USB, SPI1, console, flash or PSRAM.
-- Each address from 0x08 to 0x77 is sent with nothing after it (a write of no bytes, as
-  ESP-IDF's `i2cdetect`), which chips do not take as a command. Common chips are named, as a
-  guess: 0x38 AHT20, 0x44 SHT4x, 0x6B SY6974B charger, and a few more.
-
-Results:
-
-| Board (charger U1) | `i2c scan` | `i2c pins` | Other buses found |
-|---|---|---|---|
-| The owner's (U1 not read yet), 2026-12-23 | nothing answers (no room sensor fitted) | GPIO0 only, twice | none |
-
-So on this board no charger bus was found on the free pins, as the v1.2 schematic says. `i2c scan SDA SCL` has not been tried on a pair.
 
 ## Fetching only what is shown
 
@@ -151,49 +123,4 @@ The firmware notes what the screen reads when it draws it.
 
 ## Tried on the board
 
-2026-12-05, on USB power:
-
-- 28 wakes for a reading alone (`sensors every 1`, `sleep test 1`), about 61 s apart. None used
-  Wi-Fi or refreshed the panel. Then the forecast fell due, the board woke fully, fetched it, and
-  left the panel alone because the picture was the same. `sensor_wakes` counted them and
-  `/sensors.csv` had one line for each.
-- Readings reached flash six at a time.
-- `room on` with nothing connected: "none answers", no hang.
-- A clock-only screen put the next forecast at about 03:30. The fetch itself was not waited for.
-- The `sensors` widget on the panel, with one reading. The web graphs only in a browser on the PC,
-  with made-up data.
-
-## How the chip cools
-
-From the 28 wakes above. The owner put the room at about 27 °C on a hot day; no thermometer was
-beside the board. USB stayed plugged in with the battery near full, which may add heat. Readings
-moved in steps of 1 °C.
-
-| Time since Wi-Fi was on | Chip temperature |
-|---|---|
-| 0 (Wi-Fi on, a few minutes after flashing) | 40 °C |
-| 52 s | 34 °C |
-| 2 min | 32 °C |
-| 3 min | 31 °C |
-| 5 to 7 min | 30 °C |
-| 8 to 27 min | 29 °C |
-| 28 to 29 min | 28 °C |
-
-- Within 1 °C of the last reading after about 8 minutes asleep; still creeping down at half an hour.
-- Awake with Wi-Fi again, it read 32 °C after 25 s and 34 °C after 55 s.
-- One run, at one room temperature. It does not say how far the chip sits from the air around it.
-
-## Time awake for a reading
-
-`last_awake_ms` was 124 ms, but it leaves out starting up. The log's clock already read about 0.9 s
-when the program began, so a wake for a reading is about 1 s. Where the 0.9 s goes was not broken
-down; the PSRAM memory test at start is a likely part. Things to try are in
-[sleep.md](sleep.md), "Measuring".
-
-## To try on the board
-
-- On the battery alone.
-- The chip and panel temperatures against a thermometer.
-- A calendar-only screen: one forecast a day, the calendar at the chosen interval.
-- The panel's `sensors` widget with two days of readings.
-- A real SHT4x or AHT20 at J4.
+Results, how the chip cools after Wi-Fi, and what is left to try: [Seeed EE04](boards/seeed-ee04/sensors.md).

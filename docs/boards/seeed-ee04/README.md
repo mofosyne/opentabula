@@ -2,6 +2,14 @@
 
 For the Seeed TRMNL 7.5" (OG) DIY Kit: Seeed's XIAO ePaper Display Board EE04 with a XIAO ESP32-S3 Plus.
 
+| More | |
+|---|---|
+| [hardware.md](hardware.md) | what was read from the schematics and tried; the bootloader |
+| [panel.md](panel.md) | refresh times, partial refresh, grey |
+| [power.md](power.md) | USB and charger detection, sleep, measuring current |
+| [sensors.md](sensors.md) | temperature sensors, the I²C scan |
+| [opendisplay.md](opendisplay.md) | installing OpenDisplay's firmware instead |
+
 Schematics, by Seeed:
 
 - [v1.2](schematic-v1.2.pdf) (2025-10-20; a copy, CC BY-SA 4.0,

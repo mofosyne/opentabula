@@ -1,7 +1,7 @@
 # Grey levels: plan
 
 **Status, 2026-12-22:** steps 1 to 4 done: the canvas, Lua (`LIGHT`, `DARK`), the emulator and the device draw grey; charts, weather icons and the week use it. Step 5 (longer checks on the board) to do. The panel shows 4 levels with our own waveforms (`panel grey`
-on the USB console; [CONTEXT.md](CONTEXT.md#grey-levels-trial-2026-12-22)).
+on the USB console; what was seen: [panel.md](boards/seeed-ee04/panel.md#grey-levels)).
 
 ## The idea: keep the 1-bit frame, add a second plane
 
@@ -36,16 +36,7 @@ A picture with no grey has a tone plane equal to the frame, and is shown as now.
    - `/screen.png` in 2 bits.
 4. **Widgets**, where grey helps and text stays black: the fill under graphs, grid lines, the
    shading of weather icons, the week's lows and rain.
-Seen on the board, 2026-12-22: the balanced waveform (2.4 s) gave a clean screen, with the
-light fill and crisp text (the owner's look, indoors, after one refresh). With step 4, the small
-dark grey text (the week's lows and rain, 18 px) read fine too (2026-12-22, the same way).
-
-The white was a little less bright than after the stock refresh. On the board (2026-12-23,
-the owner's look): a longer white drive (48 frames) made no difference; VCOM near 0 V (0x82 =
-0x00, from 0x26) helped; ending white with a push toward white, instead of 24 idle frames,
-helped more. Both are now the defaults. The grey refresh takes 2.9 s. Switching between the two
-(`grey on` / `grey off` on the USB console, same scene), the owner saw the same white.
-
+   Tried on the board: [panel.md](boards/seeed-ee04/panel.md#grey-levels).
 5. **Check on the board:** refresh time and charge used, against the 3.9 s full refresh; ghosting
    after many grey refreshes; the shades in the cold (frame counts may need the panel's
    temperature); the VCOM value (0x82), now a guess.

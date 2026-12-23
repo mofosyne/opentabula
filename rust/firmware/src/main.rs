@@ -1083,7 +1083,7 @@ impl Device {
         self.usb_host_read = sleep::usb_host();
         let usb = self.test_millivolts.is_none() && self.usb_host_read;
         // The voltage says nothing sure about power: full and plugged in it falls slowly, and on
-        // battery it can sit still for hours (docs/sleep.md). No battery to read: powered.
+        // battery it can sit still for hours (docs/boards/seeed-ee04/power.md). No battery to read: powered.
         let powered = usb || volts.is_none() || self.charger_on_usb(volts);
         self.high_power = powered;
         self.power_read_at = Instant::now();
@@ -3294,7 +3294,7 @@ impl Device {
     }
 
     /// `i2c scan`: who answers on J4. `i2c pins`: which free pins something holds high, such
-    /// as an I²C pull-up. `i2c scan SDA SCL`: who answers on two of those (docs/sensors.md).
+    /// as an I²C pull-up. `i2c scan SDA SCL`: who answers on two of those (docs/boards/seeed-ee04/sensors.md).
     fn i2c_command(&mut self, rest: &str) {
         use opentabula_core::i2cscan as scan;
         let rest = rest.trim();

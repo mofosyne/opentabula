@@ -582,7 +582,7 @@ battery life when unused.
 - **Chip temperature** through `status/1` (`ctx.chip_temp()`) and
   `/status.json`: device health, and a rough room reading on wakes that only
   redraw, before Wi-Fi has warmed the chip. Espressif warns it is not accurate
-  for ambient temperature ([CONTEXT.md](CONTEXT.md), section 2).
+  for ambient temperature ([the board's notes](boards/seeed-ee04/sensors.md)).
 - **No reading during deep sleep:** the low-power coprocessor reaches only
   GPIO0 to GPIO21, and the J4 pins are not among them.
 - Lua drivers for other sensors are [deferred](#deferred).

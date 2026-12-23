@@ -42,7 +42,7 @@ every 30 minutes to 3 hours, by screen), so changes are not instant. It can read
 [Home Assistant](docs/home-assistant.md) without an add-on.
 
 If you want pictures pushed to a battery display the moment something changes,
-[OpenDisplay](https://opendisplay.org/) may suit you better ([on this board](docs/opendisplay-firmware.md)).
+[OpenDisplay](https://opendisplay.org/) may suit you better ([on this board](docs/boards/seeed-ee04/opendisplay.md)).
 
 ## More
 

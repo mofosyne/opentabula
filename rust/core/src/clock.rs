@@ -1,7 +1,7 @@
 //! Scenes that show the time of day: how often they are redrawn, and when the panel may take a
 //! partial refresh instead of a full one. Times are local, in seconds since 1970-01-01.
 //!
-//! On battery the intervals follow Waveshare's advice for a 7.5" panel (docs/CONTEXT.md, "Partial
+//! On battery the intervals follow Waveshare's advice for a 7.5" panel (docs/boards/seeed-ee04/panel.md, "Partial
 //! refresh"): at least 180 s between refreshes, and a full refresh after several partial ones.
 //! On mains power the owner chose every minute (2026-12-13), with partial refreshes; whether that
 //! wears the panel is not known. The battery levels are a first guess, not yet measured.

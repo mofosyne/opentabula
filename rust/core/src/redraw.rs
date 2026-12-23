@@ -7,7 +7,7 @@ use crate::slots::Value;
 
 const DAY: i64 = 86_400;
 /// The panel is refreshed at least this often, changed or not (the maker's advice for a panel
-/// of this size, docs/CONTEXT.md, "Partial refresh").
+/// of this size, docs/boards/seeed-ee04/panel.md, "Partial refresh").
 pub const REFRESH_AT_LEAST: i64 = DAY;
 /// A wake lands this long after the moment it is for, so that the moment has passed.
 const AFTER: i64 = 5;

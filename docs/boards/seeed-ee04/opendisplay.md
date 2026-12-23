@@ -5,7 +5,7 @@ This is **not OpenTabula**. It replaces OpenTabula on the board with
 finished pictures over Bluetooth. Choose it if you want a display that something else draws on.
 Choose OpenTabula if you want the display to look after itself (Wi-Fi, Lua widgets, no hub).
 To keep OpenTabula and still feed it from Home Assistant, see
-[opentabula-terminal.md](opentabula-terminal.md) instead.
+[opentabula-terminal.md](../../opentabula-terminal.md) instead.
 
 **Status: not tried on this board.** The board and panel choices below come from the owner's reading
 of the OpenDisplay setup page. The steps for Home Assistant come from its documentation. Nobody has
@@ -14,7 +14,7 @@ yet flashed the kit and watched it work. Tell us what you find.
 ## What you need
 
 - The kit: XIAO ePaper Display Board with XIAO ESP32-S3 Plus, 7.5" mono panel, 800 x 480
-  (see [CONTEXT.md](CONTEXT.md)).
+  (see [the board](README.md)).
 - Chrome or Edge on a computer with a USB cable (the OpenDisplay tools use the browser's USB and
   Bluetooth access).
 - For Home Assistant: version 2026.4 or later (the Home Assistant pages now also ask for 2026.12.2 or
@@ -36,7 +36,7 @@ yet flashed the kit and watched it work. Tell us what you find.
 To go back, use the [OpenTabula installer](https://mofosyne.github.io/opentabula/).
 
 Not confirmed: that the panel draws correctly (our panel controller is the UC8179, see
-`CONTEXT.md`), and that the toolbox's ESP32-S3 entry works with Home Assistant's Bluetooth
+[the panel](panel.md)), and that the toolbox's ESP32-S3 entry works with Home Assistant's Bluetooth
 integration. Seeed's own wiki documents only nRF52840 boards for OpenDisplay.
 
 ## 2. Add it to Home Assistant

@@ -3,7 +3,7 @@
 OpenTabula is a display that **polls**. It asks Home Assistant for the state of a few entities,
 and its own Lua widgets draw them. Home Assistant needs no add-on and no integration for this: it
 only has to answer its normal REST API. If you want Home Assistant to push finished pictures to a
-display instead, that is a different kind of device: see [opendisplay-firmware.md](opendisplay-firmware.md).
+display instead, that is a different kind of device: see [opendisplay.md](boards/seeed-ee04/opendisplay.md).
 
 **Status:** the source (`layouts/sources/homeassistant.lua`) is tested against made-up answers in the
 emulator. It has **not been tried against a real Home Assistant**. The Home Assistant side below is

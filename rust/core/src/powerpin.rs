@@ -1,5 +1,5 @@
 //! A pin that says whether USB power is there, on a board that has one. Today's boards do not
-//! (docs/CONTEXT.md); a divider from USB's 5 V to a free pin (100 kΩ, and 150 kΩ to ground) has
+//! (docs/boards/seeed-ee04); a divider from USB's 5 V to a free pin (100 kΩ, and 150 kΩ to ground) has
 //! been drafted as a request to Seeed. A board gives no revision number to read, so the pin is
 //! asked: pulled low and let go, then pulled high and let go. A bare pin stays where it was
 //! left for a moment; resistors take it to their level at once.

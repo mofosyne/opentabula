@@ -74,102 +74,11 @@ What follows from this:
 
 Project name: **OpenTabula** (repo `opentabula`).
 
-## 2. Hardware (Seeed TRMNL 7.5" OG DIY Kit)
+## 2. Hardware
 
-- MCU board: XIAO ePaper Display Dev Board with **XIAO ESP32-S3 Plus**; panel 7.5" mono, 800x480; 2000 mAh Li-ion; no enclosure included.
-- Buttons: 3 user buttons (KEY1-3), RESET, plus **BOOT on the XIAO module itself** (not on the driver board's labelled row).
-- Read from the board with esptool 5.3.0 (2026-11-28): ESP32-S3 (QFN56) rev v0.2, 40 MHz crystal, **16 MB quad flash**, **8 MB embedded PSRAM**. Matches PlatformIO's `seeed_xiao_esp32_s3_plus` board file (OPI PSRAM); tablo's README figure of 8 MB flash does not apply to this unit.
-- Seeed also notes the PMIC changed from ETA6003 to SY6974B on 2025/11/21 (product page); check which revision you have if charging misbehaves. The first schematic below (v1.0, 2025-05-12) shows the ETA6003; the [EE04 schematic v1.2](https://files.seeedstudio.com/wiki/Epaper/EE04/XIAO_ePaper_Display_Board_EE04_SCH_V1.2.pdf) (2025-10-20) shows the SY6974B.
-- **The charger cannot be read by the firmware, on either** (v1.2 read 2026-12-23, sheets 4 and 5). On v1.2 the SY6974B (U12) has I²C and an interrupt line, but SY_SCL, SY_SDA and SY_INT go only to pull-ups (R137, R113, R61); STAT only drives the green light; its USB D+/D- pins go only to test points. USB's 5 V reaches no GPIO. Reading it would take soldered wires, for example from R113 and R137 to the unfitted J4 (GPIO41, GPIO42); not tried. Which version the owner's board is has not been checked; the [`i2c` results](sensors.md) fit both.
-
-### Pin map (from the schematic)
-Source: [driver board schematic](https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf), "XIAO ePaper Monitor Kit v1.0", sheets 4-6. D-pin names match PlatformIO's `XIAO_ESP32S3_Plus` variant. See "Tested on hardware" below for what has been confirmed. v1.2 has the same pins, except that it draws the external flash's clock on GPIO11 and MOSI on GPIO13 (not tried; the firmware does not use that flash).
-
-The pin table, both schematics and how to modify the board: [the board's page](boards/seeed-ee04/README.md).
-
-- Button 3 is **GPIO5**, as Seeed's cookbook says. The earlier report of GPIO4 was wrong: GPIO4 is EPD BUSY.
-- All three buttons are RTC GPIOs (0-21) with pull-ups on an always-on rail, so each can wake from deep sleep.
-- U0TXD/U0RXD are used as PWR_EN and EPD CS, so keep the console on USB Serial/JTAG, not UART0. The ROM boot log will wiggle PWR_EN.
-- The driver board has its own 4 MB SPI flash (U5, ZB25VQ32) **(presence on this board unverified)**. A font chip (U6) is marked not fitted.
-- Panel controller: UC8179 (Seeed_GFX `BOARD_SCREEN_COMBO 502`, `USE_XIAO_EPAPER_DISPLAY_BOARD_EE04`, per the Seeed Arduino cookbook).
-- Battery formula in the cookbook: `volts = adc/4095 * 3.6 * 2.0 * 0.968`.
-
-### Tested on hardware (2026-11-28, `firmware/` bring-up build)
-- Panel refresh command sequence runs on pins SCK 7, MOSI 9, CS 44, DC 10, RST 38, BUSY 4 with PWR_EN 43 high. BUSY idles high, goes **low while refreshing**, and returns high after 3.87 s (full refresh). tablo's `board.h` comment says the opposite polarity. The test pattern is visible on the panel. **(Exact match with the expected image, including orientation, border and 1 px stripes, not yet confirmed.)**
-- Battery ADC (GPIO1, enable GPIO6) reads 4.19-4.20 V on USB power, using `analogReadMilliVolts` x2.
-- External flash (U5): **no response** to JEDEC ID at CS 40 (MISO follows the internal pull). Probably not fitted; check the board by eye. Do not plan on it.
-- Buttons: all three confirmed. Presses registered on GPIO2 (button 1), GPIO3 (button 2) and GPIO5 (button 3), active low.
-- Own minimal UC8179 driver in `firmware/src/hw/epd_uc8179.cpp`; no third-party libraries.
-
-Build, flash and watch:
-
-```bash
-~/.platformio/penv/bin/pio run -d firmware -e bringup -t upload
-```
-
-```bash
-~/.platformio/penv/bin/pio device monitor -d firmware
-```
-
-Serial commands in this build: `i` prints the report, `r` redraws.
-
-### Temperature sensing (schematic check, 2026-12-01)
-
-From the v1.0 driver board schematic (sheets 3 to 6); nothing here tried on the board.
-
-- **No sensor chip** on the driver board.
-- **The NTC is battery safety only:** pin 2 of the battery connector J3 goes to the
-  charger U1 (ETA6003) NTC pin through R21 6.8k / R22 47k. It is not wired to the
-  ESP32-S3, and the ETA6003 has no data link, so firmware cannot read it. Boards
-  from 2025/11/21 use the SY6974B charger instead, whose data lines are not wired to
-  the ESP32-S3 either (section 2 above).
-- **"Touch Connector" (I²C)** is in the block diagram but on no sheet; probably not
-  on this board. The XIAO's I²C-labelled pins are taken: D4 (GPIO5) is button 3,
-  D5 (GPIO6) is ADC_EN.
-- **Free pins for an external sensor:** GPIO41 and GPIO42 (RX1/TX1) go only to J4,
-  a 2-pin 2.54 mm footprint marked not fitted, so a header there could carry I²C
-  (3.3 V and GND from elsewhere). D9 (GPIO8) is not connected on the driver board.
-  GPIO39/40 are SPI1 chip selects for the font chip (not fitted) and the flash
-  (did not respond, see above).
-- **The ESP32-S3's internal sensor** measures the chip, not the room. Espressif:
-  it "can reflect the temperature changes very well but it can't give a precise
-  measurement value. So it's not recommended to use it for ambient temperature
-  measurement" ([ESP-IDF temperature sensor](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/temp_sensor.html);
-  driver `driver/temperature_sensor.h`). Still worth having (user, 2026-12-01):
-  as device health, and as a rough reading on a wake that only redraws the
-  screen without starting Wi-Fi, when the chip has had least time to heat itself.
-  How close it gets to room temperature then is to be measured.
-- **The panel controller's sensor (found 2026-12-13):** the UC8179 on the panel has its own
-  temperature sensor: -25 to 50 °C, ± 2 °C, read in whole degrees ([UC8179 datasheet v0.6](https://www.crystalfontz.com/controllers/uploaded/UC8179.pdf),
-  "Temperature Sensor Calibration (TSC)", 0x40). The board's SPI only sends, but the controller
-  answers on the same data line (GPIO9) when DC is high, so the firmware reads it by turning that
-  pin into an input and clocking by hand (`rust/firmware/src/panel.rs`, `read_back`). Tried on the
-  board: the revision command (0x70) answers chip revision `0x0C`, as the datasheet gives, which
-  shows the reads are aligned; the temperature read 25 °C while the ESP32-S3 read 36 °C, with no
-  thermometer beside it. The temperature command takes its own reading without the panel being
-  powered on (170 ms against 360 ms with it). It is the default temperature for widgets
-  (`slot("sensors").temp`) unless a room sensor is fitted. Also readable: status flags (0x71,
-  answered `0x13`: powered off, not busy), the low-supply flag (0x51, `0x01`: normal), and the
-  panel glass check (0x44), which answered `0x00` ("panel broken") with and without power-on
-  although the screen works. The check sends a signal round a conductive loop along the edge of the
-  glass, from pin CHKGO back to CHKGI, and the datasheet says to leave CHKGO open if unused
-  ("Panel Break Check"), so this panel most likely has no loop. Not confirmed: the panel's own
-  specification was not found. Not used by the firmware. An LM75-type sensor wired to the
-  controller's own I²C pins could be read through it (0x41 to 0x43); the board has none.
-  Other panels and boards: [epaper-temperature.md](epaper-temperature.md).
-- **Idea (user, 2026-12-01): an external I²C sensor read from Lua** as a showcase
-  app, for example indoor against outdoor temperature with the chart library.
-  Proposed instead (2026-12-01): a built-in `room` connector, since power and pins
-  belong to the host and sensing is a side feature; Lua drivers deferred. See
-  [app-contract.md](app-contract.md), "Sensors" and "Waking and power". Deep sleep
-  is to be implemented (user); built 2026-12-05 ([sleep.md](sleep.md)).
-
-### Entering the bootloader
-- Hold BOOT, tap RESET, release BOOT. Or unplug, hold BOOT, plug in USB, release.
-- The USB Serial/JTAG port disappears in deep sleep, so a sleeping frame shows no port. ROM download mode ignores the app firmware.
-- The orange LED on the module is the user LED (GPIO21), not a bootloader indicator. Test with a serial port appearing.
-- After flashing, press RESET or power-cycle.
-- Recovery path used so far: the TRMNL web flasher https://usetrmnl.com/flash (DIY Kit firmware, FW 1.5.12 or newer per Seeed).
+One board is supported so far, Seeed's TRMNL 7.5" (OG) DIY Kit (EE04): ESP32-S3, 800 x 480 black and white
+panel, three buttons, 2000 mAh battery. Everything about it is in
+[boards/seeed-ee04](boards/seeed-ee04/README.md); the firmware's side of it is `rust/firmware/src/board.rs`.
 
 ## 3. What was learned about FrameOS (why we are not using it)
 
@@ -250,25 +159,11 @@ On the settings page, Up starts the access point instead of changing page; Down 
 
 All three wake from deep sleep. GPIO3 is a strapping pin; holding Select through a reset is not expected to matter with default eFuses **(unverified)**.
 
-### Partial refresh (used by the Rust firmware for small changes, such as a clock)
-The Rust firmware (`rust/firmware/src/panel.rs`, rules in `rust/core/src/clock.rs`) uses a partial refresh when at most half the screen changed, a full refresh was done less than an hour ago, and fewer than 30 partial ones since. After a sleep it draws the old picture again from the time and battery it was drawn with, and uses it only if its hash matches the picture on the panel; otherwise it does a full refresh. Not yet checked over days, or in the cold.
-Measured on this board (2026-11-29), BUSY time: full 3.86 s, partial 0.88 s (4.3 s and 1.19 s including reset, transfer and power off). User judged the framed area clean after 10 partial updates (one visual check, indoors; temperature range and long-term effect untested). Test: `pio run -d firmware -e partialtest -t upload`.
-- Command values (forced temperature `E0 02`, `E5 6E`; window `91`/`90`) follow Seeed's [UC8179_Defines.h](https://github.com/Seeed-Studio/Seeed_GFX/blob/master/TFT_Drivers/UC8179_Defines.h), which showed no licence statement; the driver code is our own. A UC8179 datasheet has not been read.
-- [Waveshare's precautions](https://www.waveshare.com/wiki/7.5inch_e-Paper_HAT_Manual) for a 7.5" panel (not confirmed to be this one): full refresh after several partial ones or the image can be damaged; refresh interval of at least 180 s recommended; at least one refresh every 24 hours.
+### Partial refresh and grey
+How the panel is driven, with what was measured: [panel.md](boards/seeed-ee04/panel.md). The design of grey
+drawing: [grey.md](grey.md).
 
-### Grey levels (trial, 2026-12-22)
-The panel shows 4 grey levels with waveforms loaded into the controller's registers, as TRMNL's
-firmware does since 1.6 ([its blog post](https://trmnl.com/blog/custom-luts)). `panel grey` on the
-USB console draws four bands, white to black, with waveforms of our own (`Panel::show_grey`): the
-pixel's bits in the 0x10 and 0x13 buffers pick one of four tables; each clears, drives to white,
-then pushes toward black for 0, 4, 10 or 24 frames (arguments: `panel grey W L D B VCOM`).
-- On this board: the owner saw 4 distinct shades. BUSY 1.87 s, 2.3 s in all, at room temperature.
-  Not tried cold, nor checked for ghosting or over time.
-- This first trial's waveform was not DC balanced, and its VCOM (0x82 = 0x26) a guess. The one
-  in use now is balanced, with VCOM 0x00: [grey.md](grey.md).
-- GxEPD2_4G has 4-grey tables for this panel (GDEY075T7), but no licence, so none were copied.
-- Not used for drawing yet: frames, the draw API, PNGs and the emulator are 1 bit.
-
+## 6. Repo layout
 
 ```
 /firmware/      C++ firmware (current device; replaced by the Rust one)
@@ -276,6 +171,7 @@ then pushes toward black for 0, 4, 10 or 24 frames (arguments: `panel grey W L D
 /rust/...       Rust firmware (to come, phase 1 of plan.md)
 /tests/         C++ host tests and PC renderer
 /tools/         font generator, setup scripts
+/docs/boards/   each supported board: pins, schematic, measurements
 /docs/          this file, plan, app contract, script languages, api.md
 /rust/esp/      setup for building the firmware (env.sh)
 /docs/experiments/   trials and measurements with results: languages, battery
@@ -315,7 +211,6 @@ Preference: stick to an open standard; not TRMNL BYOD (commercial platform; the 
 ## 8. Open questions / next steps
 
 Superseded for ordering by [plan.md](plan.md) (2026-12-01); the history below is kept.
-
 
 Done: schematic pin map, flash/PSRAM check, panel and button bring-up, Lua host + `render()` + draw API with PC preview, weather connector (Open-Meteo, adapted from crosspoint-reader).
 

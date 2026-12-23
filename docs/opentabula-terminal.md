@@ -2,7 +2,7 @@
 
 The goal: keep OpenTabula on the board, and let an OpenDisplay sender push pictures to it over
 Wi-Fi, through an OpenDisplay app written in Lua. To run OpenDisplay's own firmware instead, see
-[opendisplay-firmware.md](opendisplay-firmware.md).
+[opendisplay.md](boards/seeed-ee04/opendisplay.md).
 
 **Status: not built.** There is no OpenDisplay app and no way to write one yet. This page says what
 is planned and what works today. Nothing here was tried on the board.

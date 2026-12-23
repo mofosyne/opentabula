@@ -52,7 +52,7 @@ The colour panels also have the narrowest working range: 15 to 35 °C for the 7.
 
 | Board | Panel controller | Panel's sensor usable? | Board sensor |
 |---|---|---|---|
-| TRMNL 7.5" OG DIY kit (OpenTabula's board) | UC8179 | **Yes, tried** | None ([CONTEXT.md](CONTEXT.md), "Temperature sensing") |
+| TRMNL 7.5" OG DIY kit (OpenTabula's board) | UC8179 | **Yes, tried** | None ([notes](boards/seeed-ee04/sensors.md)) |
 | Seeed reTerminal E1001 (7.5" mono) | UC8179 (Zephyr: `ultrachip,uc8179`) | Likely, the same way, if its data line is wired as on our board; not checked | SHT40 (cnx-software and a pinout page; [Seeed wiki](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/)) |
 | Seeed reTerminal E1002 (7.3" Spectra 6) | ED2208-GCA | Unknown | "Temperature, humidity sensors" ([Seeed wiki](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1002/)); part not confirmed |
 | Seeed reTerminal E1003 (10.3" grey) | IT8951 | Not established | "Temperature and humidity sensor" (Zephyr page); part not confirmed |

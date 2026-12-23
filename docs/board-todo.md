@@ -31,12 +31,12 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
    **To try:** the "Screen" list and calendar form in a browser against the board, over the
    access point, News allowed with the top button, and a real calendar (never commit it).
 
-9. **Deep sleep** ([sleep.md](sleep.md), "Not tried"). Unplug USB with `sleep always` set: does it
+9. **Deep sleep** ([power.md](boards/seeed-ee04/power.md#not-tried)). Unplug USB with `sleep always` set: does it
    sleep, wake on time and wake on each button (top and bottom refresh, middle opens settings, held
    middle the access point)? Leave it over midnight and with quiet hours set. Then measure the sleep
    current and the charge of a wake, and check the low and empty voltages as the battery runs down.
 
-10. **Sensors and fetch schedule** ([sensors.md](sensors.md), "To try on the board"): wakes for a
+10. **Sensors and fetch schedule** ([sensors.md](boards/seeed-ee04/sensors.md#to-try-on-the-board)): wakes for a
    reading alone tried on USB power; not on the battery, and with no room sensor. A wake takes about
    1 s, mostly starting up.
 

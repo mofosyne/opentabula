@@ -3,7 +3,7 @@
 //!
 //! Why: boards from 2025/11/21 have the SY6974B charger, which is controlled over I²C (address
 //! 0x6B in Zephyr's binding) and could say whether USB power is there. The v1.2 schematic, found
-//! after this was written, shows its bus does not reach the ESP32-S3 (docs/CONTEXT.md), as the
+//! after this was written, shows its bus does not reach the ESP32-S3 (docs/boards/seeed-ee04), as the
 //! scan found; it is kept for sensors on J4 and boards that were modified.
 
 /// Addresses a scan tries: 0x08 to 0x77 (0x00 to 0x07 and 0x78 to 0x7F are reserved by the
