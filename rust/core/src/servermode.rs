@@ -11,6 +11,13 @@ pub struct Refusal {
     pub message: &'static str,
 }
 
+/// Whether the power lets the device serve: on mains as far as it can tell, or with sleep set to
+/// never, the owner's word that it is always powered (some chargers cannot be told from none).
+/// Only for serving: such a device still minds a low battery.
+pub fn power_allows(on_mains: bool, never_sleeps: bool) -> bool {
+    on_mains || never_sleeps
+}
+
 /// Whether a request to an app or a push may be answered now.
 pub fn serving(on: bool, on_mains: bool) -> Result<(), Refusal> {
     if !on {
@@ -29,7 +36,10 @@ pub fn may_ask_to_turn_on(on: bool, on_mains: bool) -> Result<(), Refusal> {
         return Err(Refusal { status: 409, message: "Server mode is already on." });
     }
     if !on_mains {
-        return Err(Refusal { status: 409, message: "Server mode needs the device on mains power." });
+        return Err(Refusal {
+            status: 409,
+            message: "Server mode needs mains power. On a charger the device cannot recognise, set sleep to never.",
+        });
     }
     Ok(())
 }
@@ -43,14 +53,14 @@ pub fn stays_on(on: bool, on_mains: bool) -> bool {
 /// The reason to show when `stays_on` turned it off.
 pub const TURNED_OFF_ON_BATTERY: &str = "Server mode turned off: the device is on battery.";
 
-/// How many low readings in a row, over at least [`LOW_SECONDS`], mean the device is on
-/// battery: one dip while the radio or the panel is busy does not.
+/// How many readings without power in a row, over at least [`LOW_SECONDS`], mean the device is
+/// on battery.
 pub const LOW_READINGS: u32 = 3;
 pub const LOW_SECONDS: u64 = 90;
 
-/// Mains or battery, judged from voltage readings. The host says whether each reading was
-/// high enough for mains; the first one decides, and after that mains is given up only
-/// when low readings persist. One high reading restores it.
+/// Mains or battery, judged over readings. The host says whether each found power; the first
+/// decides, and after that mains is given up only when readings without it persist, so a
+/// computer that restarts does not end server mode. One reading with power restores it.
 #[derive(Debug, Default)]
 pub struct PowerWatch {
     mains: bool,
@@ -126,6 +136,11 @@ mod tests {
         assert!(serving(false, true).unwrap_err().message.contains("off"));
         assert!(serving(true, false).unwrap_err().message.contains("battery"));
         assert_eq!(serving(false, false).unwrap_err().status, 503);
+    }
+
+    #[test]
+    fn a_device_that_never_sleeps_may_serve() {
+        assert!(power_allows(true, false) && power_allows(false, true) && !power_allows(false, false));
     }
 
     #[test]

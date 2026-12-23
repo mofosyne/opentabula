@@ -100,8 +100,8 @@ pub const SETTLE_SECONDS: u64 = 10;
 /// What bears on reading the lines now, to tell whether a charger is there.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Moment {
-    /// The voltage already says mains power: nothing to find out.
-    pub high: bool,
+    /// There is no battery to read, so the device must be powered: nothing to find out.
+    pub no_battery: bool,
     /// A computer is talking to the device; it would see it leave and come back.
     pub usb_host: bool,
     /// A computer may be connecting: this start was a reset or power-on, or a wake by
@@ -117,7 +117,7 @@ pub struct Moment {
 pub fn worth_reading(m: &Moment) -> bool {
     let connecting = m.fresh_start && m.awake < SETTLE_SECONDS;
     let known = m.last.is_some_and(|age| age < KEEP_SECONDS);
-    !(m.high || m.usb_host || connecting || known)
+    !(m.no_battery || m.usb_host || connecting || known)
 }
 
 #[cfg(test)]
@@ -128,7 +128,7 @@ mod tests {
     fn reads_the_lines_only_when_it_helps() {
         let wake = Moment::default();
         assert!(worth_reading(&wake), "on battery, at once after a wake");
-        assert!(!worth_reading(&Moment { high: true, ..wake }));
+        assert!(!worth_reading(&Moment { no_battery: true, ..wake }));
         assert!(!worth_reading(&Moment { usb_host: true, ..wake }));
         let reset = Moment { fresh_start: true, ..wake };
         assert!(!worth_reading(&reset) && worth_reading(&Moment { awake: SETTLE_SECONDS, ..reset }));

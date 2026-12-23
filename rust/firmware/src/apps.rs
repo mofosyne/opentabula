@@ -105,7 +105,7 @@ fn answer_once(shared: &Mutex<Shared>, method: &str, target: &str, content_type:
     };
     let prepared = {
         let s = shared.lock().unwrap();
-        if let Err(refusal) = servermode::serving(s.server_mode, s.on_mains) {
+        if let Err(refusal) = servermode::serving(s.server_mode, s.may_serve()) {
             return Some(pages::error_reply("Apps", refusal.status, refusal.message));
         }
         match &route {
@@ -153,7 +153,7 @@ pub fn push(shared: &Mutex<Shared>, id: &str, key: Option<&str>, body: &[u8]) ->
     for _ in 0..ATTEMPTS {
         let (found, stored) = {
             let s = shared.lock().unwrap();
-            if let Err(refusal) = servermode::serving(s.server_mode, s.on_mains) {
+            if let Err(refusal) = servermode::serving(s.server_mode, s.may_serve()) {
                 return plain(refusal.status, refusal.message);
             }
             match find(&s, id).filter(|(f, _)| f.manifest.push) {

@@ -858,15 +858,12 @@ only one page app (the check refuses two). A page app is a built-in source or a 
   or `POST /settings/servermode` (with the settings code) only asks; the panel shows what
   it allows and it turns on after the top button is held; `server off` or the same POST with
   `off` turns it off at once. Kept in flash. While off, `/apps` and `/data` answer 503.
-- **Mains power:** taken to be a battery reading of 4.10 V or more, or no battery. The first
-  guess, 4.19 V (the C++ bring-up note), is above the 4.14 V the owner's board reads on USB
-  with a charged battery (2026-12-03), so server mode could never be turned on; 4.10 V is
-  below that. It is still a heuristic, **not measured on battery alone**: a full battery just
-  unplugged passes until it sags, and a flat battery being charged reads low. Both fail safe
-  (server mode turns itself off after a while; or is refused). Found to be on battery, the
-  device turns server mode off and says so in the status. **Since 2026-12-04** one low reading is
-  not enough (the board, on USB, turned server mode off once while busy): it takes three in a row
-  over at least 90 s (`servermode::PowerWatch`), and the power is read every 30 s while serving.
+- **Mains power:** a computer on USB, a charger the USB data lines reveal, or no battery
+  ([sleep.md](sleep.md#when-it-sleeps)). Some chargers cannot be told from none: with those, set
+  `sleep never`, which counts as mains for server mode. Found to be on battery, the device turns
+  server mode off and says so in the status, after three readings in a row over at least 90 s
+  (`servermode::PowerWatch`), and not before it has looked at the port after a restart. Until
+  2026-12-23 a battery reading of 4.10 V or more counted as mains.
 - **Push keys:** `key SOURCE_ID` on the console makes a key (16 random bytes, 32 hex digits),
   shows it once and keeps only its SHA-256; a new key ends the old one. A push needs the key
   in `X-Key`, and a source with no key yet refuses with 403.

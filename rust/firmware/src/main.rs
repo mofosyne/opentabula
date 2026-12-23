@@ -116,14 +116,6 @@ const CALENDAR_MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_BATCH: usize = 4;
 /// An unanswered request to approve a new address lapses after this long.
 const APPROVAL_LAPSES: Duration = Duration::from_secs(10 * 60);
-/// At or above this the device is taken to be on mains power (USB), or to have no battery.
-/// Measured 2026-12-03 on the owner's board: 4.14 V on USB with a charged battery (the
-/// 4.19 V first guessed from the C++ bring-up notes is above that, which made server mode
-/// impossible to turn on). Not measured on battery alone, so this is a heuristic: a fully
-/// charged battery just unplugged also passes until it sags below this, and a flat battery
-/// being charged reads below it. Both fail safe: the first turns server mode off after a
-/// while, the second refuses it. A sure answer needs a USB power signal the board lacks.
-const MAINS_VOLTS: f32 = 4.10;
 /// How often the power is read while server mode is on.
 const POWER_EVERY: Duration = Duration::from_secs(30);
 
@@ -273,6 +265,11 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// Whether the power lets the device serve ([`servermode::power_allows`]).
+    pub fn may_serve(&self) -> bool {
+        servermode::power_allows(self.on_mains, self.sleep_policy == Policy::Never.name())
+    }
+
     /// Whether the screen holds private data: a calendar is set, or a shown widget reads a
     /// source whose manifest says `"private": true`.
     pub fn private_data(&self) -> bool {
@@ -521,8 +518,7 @@ fn sensor_wake(
     }
     let measured = battery.as_mut().and_then(|b| b.volts());
     let volts = carried.test_millivolts.map(|mv| mv as f32 / 1000.0).or(measured);
-    // A charger may show on the USB data lines when the voltage does not say so.
-    let high = volts.is_none_or(|v| v >= MAINS_VOLTS) || (!sleep::usb_host() && usbprobe::probe().verdict().charger());
+    let high = volts.is_none() || sleep::usb_host() || usbprobe::probe().verdict().charger();
     let mut watch = carried.charge;
     let charge = watch.observe(volts, high, sleep::clock());
     // A charger appeared, or the battery's state changed.
@@ -847,11 +843,11 @@ struct Device {
     bar_until: Option<Instant>,
     /// This start was a wake on the timer.
     timer_woke: bool,
-    /// Whether a computer was connected, and whether on mains, when the screen was last drawn;
+    /// Whether a computer was connected, and whether on any power, when the screen was last drawn;
     /// `None` until it is.
     power_drawn: Option<(bool, bool)>,
-    /// Something plugged into USB woke the device: when to look at what it is, once a computer
-    /// has had time to connect. `None` after that.
+    /// After a reset, or a wake by something plugged into USB: when to look at what is there,
+    /// once a computer has had time to connect. `None` after that.
     look_at_usb: Option<Instant>,
     charge: ChargeWatch,
     charge_changed: bool,
@@ -860,8 +856,10 @@ struct Device {
     /// `usbprobe on`: read the USB data lines with each battery reading while no computer is
     /// seen, and log what they say when it changes. Lost on a reset or sleep.
     usb_probe_auto: bool,
-    /// The last power reading said mains: the voltage, or a charger on the USB data lines.
+    /// The last power reading found some: a computer, a charger that can be told, or no battery.
     high_power: bool,
+    /// Whether a computer was connected at that reading.
+    usb_host_read: bool,
     /// The last reading of the lines, and when.
     usb_probe_last: Option<(opentabula_core::usbprobe::Lines, Instant)>,
     /// While a wake's fetches run: the screen is drawn once, after them.
@@ -1071,15 +1069,15 @@ impl Device {
     fn read_battery(&mut self) {
         let measured = self.battery.as_mut().and_then(|b| b.volts());
         let volts = self.test_millivolts.map(|mv| mv as f32 / 1000.0).or(measured);
-        let high = volts.is_none_or(|v| v >= MAINS_VOLTS);
-        let high = high || self.charger_on_usb(volts);
-        self.high_power = high;
+        // With a pretended voltage a computer does not count as power; a charger does.
+        self.usb_host_read = sleep::usb_host();
+        let usb = self.test_millivolts.is_none() && self.usb_host_read;
+        // The voltage says nothing sure about power: full and plugged in it falls slowly, and on
+        // battery it can sit still for hours (docs/sleep.md). No battery to read: powered.
+        let powered = usb || volts.is_none() || self.charger_on_usb(volts);
+        self.high_power = powered;
         self.power_read_at = Instant::now();
-        let on_mains = self.power.observe(high, self.epoch.elapsed().as_secs());
-        // With a pretended voltage a computer does not count as power; a charger on the data
-        // lines does, so that can be tried with a full battery.
-        let usb = self.test_millivolts.is_none() && sleep::usb_host();
-        let powered = usb || high;
+        let on_mains = self.power.observe(powered, self.epoch.elapsed().as_secs());
         let before = self.charge.charge;
         let charge = self.charge.observe(volts, powered, sleep::clock());
         if charge != before {
@@ -1095,7 +1093,9 @@ impl Device {
             s.charge = charge;
             s.on_mains = on_mains;
             s.sensor_every = sensorlog::every(&self.config.sensors, on_mains);
-            let off = s.server_mode && !servermode::stays_on(s.server_mode, on_mains);
+            // Just started, the USB port has not been looked at yet: not a sign of battery.
+            let unsure = self.look_at_usb.is_some();
+            let off = s.server_mode && !unsure && !servermode::stays_on(s.server_mode, s.may_serve());
             if off {
                 s.server_mode = false;
                 s.server_note = servermode::TURNED_OFF_ON_BATTERY.into();
@@ -1171,7 +1171,7 @@ impl Device {
     fn ask_server_mode(&mut self) {
         let (on, mains) = {
             let s = self.shared();
-            (s.server_mode, s.on_mains)
+            (s.server_mode, s.may_serve())
         };
         match servermode::may_ask_to_turn_on(on, mains) {
             Ok(()) => self.ask(Question::ServerMode),
@@ -1234,13 +1234,14 @@ impl Device {
         // Shown plugged in too: how long it would last if unplugged.
         let battery_use = self.battery_use();
         let conditions = self.conditions();
+        let powered = conditions.usb_host || self.high_power;
         {
             let mut s = self.shared();
             s.battery_use = Some(battery_use);
-            s.powered = conditions.usb_host || conditions.on_mains;
+            s.powered = powered;
             s.computer = conditions.usb_host;
         }
-        self.power_drawn = Some((conditions.usb_host, conditions.on_mains));
+        self.power_drawn = Some((conditions.usb_host, powered));
         let calendar_stale = self.calendar_stale();
         self.drawn_stale = calendar_stale;
         let context = self.shared().context();
@@ -2149,7 +2150,7 @@ impl Device {
                 // The power may have changed while the question waited.
                 let (on, mains) = {
                     let s = self.shared();
-                    (s.server_mode, s.on_mains)
+                    (s.server_mode, s.may_serve())
                 };
                 match servermode::may_ask_to_turn_on(on, mains) {
                     Ok(()) => self.set_server_mode(true),
@@ -2971,7 +2972,7 @@ impl Device {
                 || self.injected.iter().any(Option::is_some),
             awake: self.epoch.elapsed().as_secs(),
             fresh_start: self.fresh_start,
-            usb_settling: self.look_at_usb.is_some(),
+            usb_settling: self.look_at_usb.is_some() && !self.fresh_start,
             since_press: self.pressed_at.map(|at| at.elapsed().as_secs()),
             battery_empty: self.charge.charge == Charge::Empty,
         }
@@ -3238,12 +3239,12 @@ impl Device {
         self.shared().quiet = chosen;
     }
 
-    /// Whether the USB data lines show a charger, when the voltage does not already say mains.
+    /// Whether the USB data lines show a charger.
     /// Some chargers cannot be seen this way: `false` is not a sign of battery power.
     fn charger_on_usb(&mut self, volts: Option<f32>) -> bool {
         let usb_host = sleep::usb_host();
         let moment = Moment {
-            high: volts.is_none_or(|v| v >= MAINS_VOLTS),
+            no_battery: volts.is_none(),
             usb_host,
             fresh_start: self.fresh_start || self.look_at_usb.is_some(),
             awake: self.epoch.elapsed().as_secs(),
@@ -3260,7 +3261,7 @@ impl Device {
             }
         }
         // An old answer says nothing about now: a computer may have taken the charger's place.
-        !usb_host && !moment.high && seen(self)
+        !usb_host && seen(self)
     }
 
     /// Reads the USB data lines (`usbprobe`); prints what they say if `always` or it changed.
@@ -4501,13 +4502,14 @@ fn main() {
         bar_until: None,
         timer_woke: cause == sleep::Cause::Timer,
         power_drawn: None,
-        look_at_usb: (cause == sleep::Cause::Usb)
+        look_at_usb: matches!(cause, sleep::Cause::Usb | sleep::Cause::Start)
             .then(|| Instant::now() + Duration::from_secs(opentabula_core::usbprobe::SETTLE_SECONDS)),
         charge: Default::default(),
         charge_changed: false,
         test_millivolts: None,
         usb_probe_auto: false,
         high_power: false,
+        usb_host_read: false,
         usb_probe_last: None,
         holding_draw: false,
         draw_wanted: false,
@@ -4736,7 +4738,10 @@ fn main() {
         }
         // The power is watched even when nothing else happens.
         let settled = device.look_at_usb.is_some_and(|at| Instant::now() >= at);
-        if settled || device.power_read_at.elapsed() >= POWER_EVERY {
+        // At once when a computer comes or goes, but for one that is still connecting.
+        let usb_changed = sleep::usb_host() != device.usb_host_read
+            && device.epoch.elapsed().as_secs() >= opentabula_core::usbprobe::SETTLE_SECONDS;
+        if settled || usb_changed || device.power_read_at.elapsed() >= POWER_EVERY {
             if settled {
                 device.look_at_usb = None;
             }
@@ -4746,7 +4751,7 @@ fn main() {
         // through a sleep. Not while a computer may still be connecting.
         let supply = {
             let c = device.conditions();
-            (c.awake >= opentabula_core::usbprobe::SETTLE_SECONDS).then_some((c.usb_host, c.on_mains))
+            (c.awake >= opentabula_core::usbprobe::SETTLE_SECONDS).then_some((c.usb_host, c.usb_host || device.high_power))
         };
         if !asking && supply.is_some() && device.power_drawn.is_some_and(|drawn| Some(drawn) != supply) {
             device.show_main_if_due(true);

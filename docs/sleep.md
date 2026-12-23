@@ -17,21 +17,27 @@ the first 60 seconds after a reset or power-on.
 
 Then the power decides:
 
-| `sleep` on the USB console | Computer on USB | Battery reads 4.10 V or more | Reads less |
+| `sleep` on the USB console | Computer on USB | Charger that can be recognised | Neither seen |
 |---|---|---|---|
 | `auto` (default) | awake | awake | sleeps |
 | `always` | awake | sleeps | sleeps |
 | `never` | awake | awake | awake |
 
-- **There is no USB power signal on this board.** ESP-IDF sees a computer on the USB port, but a
-  charger without data can only be guessed from the battery voltage. In `auto`, a freshly charged
-  battery therefore stays awake until it drops below 4.10 V (how long is not measured); `always`
-  avoids that, and then also sleeps on a charger.
-- **Some chargers show on the USB data lines**, and count as 4.10 V or more, whatever the battery
-  reads ([below](#probing-the-usb-data-lines-usbprobe)). Others cannot be told from no cable; with
-  those the voltage decides alone. The lines are read only when the voltage does not already say
-  mains and no computer is connected: with the power every 30 seconds while awake (not in the first
-  10 seconds after a reset), and on each wake. A sleeping device notices them at the next wake.
+- **There is no USB power signal on this board.** ESP-IDF sees a computer by its USB frames, and some
+  chargers show on the USB data lines ([below](#probing-the-usb-data-lines-usbprobe)). They are looked
+  at every 30 seconds while awake, when a computer goes, and on each wake; not in the first 10 seconds
+  after a reset, when a computer may be connecting.
+- **A charger that leaves the data lines open counts as battery power.** It still charges the battery;
+  the device sleeps, and is not always reachable. For a device that is always on such a charger, set
+  `sleep never`: that also allows server mode. A low or empty battery is still minded.
+- **The voltage is not used** (since 2026-12-23; before, 4.10 V or more counted as mains, which kept a
+  full battery awake after unplugging, about 1.5 hours in the drain test). Its trend is no better, by
+  this board's logs: plugged in and full it *fell*, 4.154 to 4.124 V in 14.6 hours; on battery and awake it
+  stayed between 3.89 and 3.91 V for about four hours; asleep it should change by about 0.1 mV an hour
+  (calculated). Only a sudden rise says something, that charging began, and not when it was unplugged.
+- Unplugged, the device stays awake for another 90 seconds, so a computer that restarts does not
+  send it to sleep or end server mode. Tried on the board 2026-12-23: unplugged from a
+  computer at 4.16 V, it noticed within seconds and slept about 90 seconds later.
 - The choice is kept in flash. It is set on the console only; the web page has no control yet.
 
 ## While asleep
@@ -154,8 +160,8 @@ from. Not yet tried over a full charge on the board.
 
 - In the drain test, low came about 4 hours before empty while kept awake, at about 13 % left
   ([drain test](experiments/2026-12-20-battery-drain/README.md)). In normal use, which draws far less, that should be days (calculated).
-- Each state is left only 0.08 V above where it was entered. A computer on USB, 4.10 V or more, or a
-  charger seen on the USB data lines ends both.
+- Each state is left only 0.08 V above where it was entered. A computer on USB, or a charger
+  seen on the USB data lines, ends both.
 - **The two voltages are first guesses**, not taken from a discharge of this battery.
 - `battery test VOLTS` on the console pretends a reading (`battery test off` ends it). A
   computer does not count as power then; a charger seen on the data lines does.
