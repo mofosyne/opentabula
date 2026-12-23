@@ -1,14 +1,11 @@
 //! A pin that says whether USB power is there, on a board that has one. Today's boards do not
-//! (docs/CONTEXT.md); a divider from USB's 5 V to GPIO8 (100 kΩ, and 150 kΩ to ground) has been
-//! drafted as a request to Seeed. A board gives no revision number to read, so the pin is
+//! (docs/CONTEXT.md); a divider from USB's 5 V to a free pin (100 kΩ, and 150 kΩ to ground) has
+//! been drafted as a request to Seeed. A board gives no revision number to read, so the pin is
 //! asked: pulled low and let go, then pulled high and let go. A bare pin stays where it was
 //! left for a moment; resistors take it to their level at once.
 //!
 //! Anything else that holds the pin reads as a divider too, and a capacitor on it as a bare
 //! pin. Only the logic is here.
-
-/// GPIO8 (D9): not connected on the v1.2 schematic, and able to wake the chip.
-pub const PIN: i32 = 8;
 
 /// What the pin read just after it was let go, `true` for high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

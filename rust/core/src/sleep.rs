@@ -166,18 +166,15 @@ pub fn forecast_retry(every: i64, failures: u32, on_battery: bool) -> i64 {
     }
 }
 
-/// The buttons' pins, top to bottom (docs/CONTEXT.md); all are RTC GPIOs, low when pressed.
-pub const BUTTON_PINS: [u8; 3] = [2, 3, 5];
-
 /// The pins that may wake the device: not one that is down already (held or stuck), which
-/// would wake it at once, again and again.
-pub fn wake_mask(down: [bool; 3]) -> u64 {
-    BUTTON_PINS.iter().zip(down).filter(|(_, down)| !down).fold(0, |mask, (pin, _)| mask | 1 << pin)
+/// would wake it at once, again and again. `buttons`: their pins, top to bottom.
+pub fn wake_mask(buttons: [u8; 3], down: [bool; 3]) -> u64 {
+    buttons.iter().zip(down).filter(|(_, down)| !down).fold(0, |mask, (pin, _)| mask | 1 << pin)
 }
 
 /// The button that woke the device, from the pins that did: the middle one first.
-pub fn woken_by(pins: u64) -> Option<usize> {
-    [1, 0, 2].into_iter().find(|&i| pins & (1 << BUTTON_PINS[i]) != 0)
+pub fn woken_by(buttons: [u8; 3], pins: u64) -> Option<usize> {
+    [1, 0, 2].into_iter().find(|&i| pins & (1 << buttons[i]) != 0)
 }
 
 /// What the press that woke the device was. The device takes a while to start, so a button
@@ -565,14 +562,15 @@ mod tests {
 
     #[test]
     fn buttons_wake_unless_held_down() {
-        assert_eq!(wake_mask([false; 3]), 0b10_1100);
-        assert_eq!(wake_mask([false, true, false]), 0b10_0100);
-        assert_eq!(wake_mask([true; 3]), 0);
-        assert_eq!(woken_by(1 << 2), Some(0));
-        assert_eq!(woken_by(1 << 3), Some(1));
-        assert_eq!(woken_by(1 << 5), Some(2));
-        assert_eq!(woken_by(0b10_1100), Some(1));
-        assert_eq!(woken_by(1 << 4), None);
+        const PINS: [u8; 3] = [2, 3, 5];
+        assert_eq!(wake_mask(PINS, [false; 3]), 0b10_1100);
+        assert_eq!(wake_mask(PINS, [false, true, false]), 0b10_0100);
+        assert_eq!(wake_mask(PINS, [true; 3]), 0);
+        assert_eq!(woken_by(PINS, 1 << 2), Some(0));
+        assert_eq!(woken_by(PINS, 1 << 3), Some(1));
+        assert_eq!(woken_by(PINS, 1 << 5), Some(2));
+        assert_eq!(woken_by(PINS, 0b10_1100), Some(1));
+        assert_eq!(woken_by(PINS, 1 << 4), None);
     }
 
     #[test]

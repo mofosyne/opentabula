@@ -1,13 +1,14 @@
-//! Battery voltage: GPIO1 through a 10 kΩ/10 kΩ divider that GPIO6 switches on
-//! only while reading (Seeed's schematic, docs/CONTEXT.md). As the C++
-//! firmware: the average of 16 readings, doubled.
+//! Battery voltage: GPIO1 through a divider that another pin switches on only while reading
+//! (`board.rs`). As the C++ firmware: the average of 16 readings.
 
 use esp_idf_svc::hal::adc::attenuation::DB_12;
 use esp_idf_svc::hal::adc::oneshot::config::{AdcChannelConfig, Calibration};
 use esp_idf_svc::hal::adc::oneshot::{AdcChannelDriver, AdcDriver};
 use esp_idf_svc::hal::adc::ADC1;
 use esp_idf_svc::hal::delay::FreeRtos;
-use esp_idf_svc::hal::gpio::{Gpio1, Gpio6, Output, PinDriver};
+use esp_idf_svc::hal::gpio::{AnyIOPin, Gpio1, Output, PinDriver};
+
+use crate::board;
 
 /// At least 20 ms: three ticks.
 const SETTLE_MS: u32 = 30;
@@ -18,7 +19,7 @@ pub struct Battery {
 }
 
 impl Battery {
-    pub fn new(adc: ADC1<'static>, pin: Gpio1<'static>, enable: Gpio6<'static>) -> Option<Battery> {
+    pub fn new(adc: ADC1<'static>, pin: Gpio1<'static>, enable: AnyIOPin<'static>) -> Option<Battery> {
         let adc = AdcDriver::new(adc).ok()?;
         let config = AdcChannelConfig { attenuation: DB_12, calibration: Calibration::Curve, ..Default::default() };
         let mut channel = AdcChannelDriver::new(adc, pin, &config).ok()?;
@@ -39,12 +40,12 @@ impl Battery {
             return None;
         }
         let millivolts = readings.iter().sum::<u32>() / readings.len() as u32;
-        let volts = millivolts as f32 * 2.0 / 1000.0;
+        let volts = millivolts as f32 * board::BATTERY_DIVIDER / 1000.0;
         (volts > 2.5).then_some(volts)
     }
 }
 
-/// The charge left, on a lithium cell's curve (`power::percent`); rough.
+/// The charge left, on the battery's curve; rough.
 pub fn percent(volts: f32) -> i32 {
-    opentabula_core::power::percent(volts)
+    board::BATTERY.percent(volts)
 }

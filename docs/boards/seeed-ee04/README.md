@@ -14,7 +14,8 @@ ETA6003 (U1) is older. The firmware cannot tell, and does not need to.
 
 ## Pins
 
-D numbers are the XIAO's. Checked on hardware: the panel, buttons and battery pins.
+D numbers are the XIAO's. Checked on hardware: the panel, buttons and battery pins. The firmware
+has them in `rust/firmware/src/board.rs`.
 
 | GPIO | XIAO | Used for |
 |---|---|---|

@@ -24,6 +24,7 @@ macro_rules! println {
 
 mod apps;
 mod battery;
+mod board;
 mod builtin;
 mod captive;
 mod console;
@@ -291,7 +292,7 @@ impl Shared {
     pub fn battery_left(&self) -> Option<Estimate> {
         let percent = battery::percent(self.battery?);
         let u = self.battery_use?;
-        Some(lifetime::estimate(percent, wall_clock(), self.discharge.filter(|_| wall_clock() != 0), &u))
+        Some(lifetime::estimate(&board::BATTERY, percent, wall_clock(), self.discharge.filter(|_| wall_clock() != 0), &u))
     }
 
     /// The slots as the layout sees them, with their out-of-date flags.
@@ -527,7 +528,7 @@ fn sensor_wake(
     let volts = carried.test_millivolts.map(|mv| mv as f32 / 1000.0).or(measured);
     let high = volts.is_none() || sleep::usb_host() || usb_power();
     let mut watch = carried.charge;
-    let charge = watch.observe(volts, high, sleep::clock());
+    let charge = watch.observe(&board::BATTERY, volts, high, sleep::clock());
     // A charger appeared, or the battery's state changed.
     if (high && !carried.high_power) || charge != carried.charge.charge {
         return;
@@ -1044,7 +1045,7 @@ impl Device {
         let mut log = keep::readings();
         log.extend_from_slice(&s.readings);
         s.history = sensorlog::history(&log, wall_clock());
-        s.discharge = lifetime::discharge_start(&log);
+        s.discharge = lifetime::discharge_start(&board::BATTERY, &log);
         // Finished days not yet summarised, from the readings still in the log.
         let now = wall_clock();
         if now != 0 {
@@ -1088,7 +1089,7 @@ impl Device {
         self.power_read_at = Instant::now();
         let on_mains = self.power.observe(powered, self.epoch.elapsed().as_secs());
         let before = self.charge.charge;
-        let charge = self.charge.observe(volts, powered, sleep::clock());
+        let charge = self.charge.observe(&board::BATTERY, volts, powered, sleep::clock());
         if charge != before {
             println!("battery: {}", charge.name());
             self.charge_changed = true;
@@ -3181,7 +3182,7 @@ impl Device {
         }
         // The panel's power; asleep, the board's pull-down holds it off.
         power.set_low().ok();
-        if let Err(e) = sleep::enter(&carried, seconds, rules::wake_mask(down)) {
+        if let Err(e) = sleep::enter(&carried, seconds, rules::wake_mask(board::BUTTONS, down)) {
             println!("sleep: cannot sleep: {e}");
             power.set_high().ok();
             self.test_left = 0;
@@ -3298,25 +3299,26 @@ impl Device {
         use opentabula_core::i2cscan as scan;
         let rest = rest.trim();
         if rest == "pins" {
-            let high = i2cscan::pulled_high(&scan::FREE_PINS);
+            let high = i2cscan::pulled_high(&board::FREE_PINS);
             return println!(
                 "i2c pins: held high against a pull-down: {}; tried {:?}",
                 if high.is_empty() { "none".into() } else { format!("{high:?}") },
-                scan::FREE_PINS
+                board::FREE_PINS
             );
         }
+        let sensors = (i32::from(board::ROOM_SENSOR.0), i32::from(board::ROOM_SENSOR.1));
         let Some(pins) = rest.strip_prefix("scan").map(str::trim) else {
             return println!("usage: i2c scan | i2c pins | i2c scan SDA SCL");
         };
         let (sda, scl) = if pins.is_empty() {
-            scan::J4
+            sensors
         } else {
-            match scan::parse_pins(pins) {
+            match scan::parse_pins(pins, &board::FREE_PINS, sensors) {
                 Ok(pair) => pair,
                 Err(e) => return println!("i2c: {e}"),
             }
         };
-        let answer = if (sda, scl) == scan::J4 {
+        let answer = if (sda, scl) == sensors {
             self.sensors.scan().ok_or_else(|| "no I2C bus on J4".to_string())
         } else {
             i2cscan::scan(sda, scl)
@@ -4316,26 +4318,27 @@ fn main() {
     let config = store::load();
 
     let peripherals = Peripherals::take().expect("peripherals");
-    let pins = peripherals.pins;
-    let mut battery = battery::Battery::new(peripherals.adc1, pins.gpio1, pins.gpio6);
+    // SAFETY: each of the board's pins is made once here and used by one driver.
+    let pin = |number: u8| unsafe { AnyIOPin::steal(number) };
+    let mut battery = battery::Battery::new(peripherals.adc1, peripherals.pins.gpio1, pin(board::BATTERY_ENABLE));
     if battery.is_none() {
         info!("battery: cannot set up the reading");
     }
-    let mut room_sensors = sensors::Sensors::new(peripherals.i2c0, pins.gpio41, pins.gpio42);
+    let mut room_sensors = sensors::Sensors::new(peripherals.i2c0, pin(board::ROOM_SENSOR.0), pin(board::ROOM_SENSOR.1));
     // Active low, with pull-ups on the board.
-    let top = PinDriver::input(pins.gpio2, Pull::Floating).expect("button");
-    let middle = PinDriver::input(pins.gpio3, Pull::Floating).expect("button");
-    let bottom = PinDriver::input(pins.gpio5, Pull::Floating).expect("button");
+    let top = PinDriver::input(pin(board::BUTTONS[0]), Pull::Floating).expect("button");
+    let middle = PinDriver::input(pin(board::BUTTONS[1]), Pull::Floating).expect("button");
+    let bottom = PinDriver::input(pin(board::BUTTONS[2]), Pull::Floating).expect("button");
     let cause = sleep::cause();
     let carried = if cause == sleep::Cause::Start { None } else { sleep::recall() };
     // The panel's power rail; set up before a wake for a reading alone, which reads the panel's
     // temperature.
-    let mut power = PinDriver::output(pins.gpio43).expect("power pin");
+    let mut power = PinDriver::output(pin(board::PANEL_POWER)).expect("power pin");
     power.set_high().ok();
     let spi = SpiDriver::new(
         peripherals.spi2,
-        pins.gpio7,
-        pins.gpio9,
+        pin(board::PANEL_CLOCK),
+        pin(board::PANEL_DATA),
         None::<AnyIOPin>,
         &DriverConfig::new().dma(Dma::Auto(4096)),
     )
@@ -4343,21 +4346,21 @@ fn main() {
     let mut panel = panel::Panel {
         spi: SpiDeviceDriver::new(spi, None::<AnyIOPin>, &SpiConfig::new().baudrate(4.MHz().into()))
             .expect("spi device"),
-        cs: PinDriver::output(pins.gpio44).expect("cs"),
-        dc: PinDriver::output(pins.gpio10).expect("dc"),
-        reset: PinDriver::output(pins.gpio38).expect("reset"),
-        busy: PinDriver::input(pins.gpio4, Pull::Floating).expect("busy"),
+        cs: PinDriver::output(pin(board::PANEL_SELECT)).expect("cs"),
+        dc: PinDriver::output(pin(board::PANEL_DC)).expect("dc"),
+        reset: PinDriver::output(pin(board::PANEL_RESET)).expect("reset"),
+        busy: PinDriver::input(pin(board::PANEL_BUSY), Pull::Floating).expect("busy"),
     };
     if let (sleep::Cause::Timer, Some(carried)) = (cause, &carried) {
         let down = [top.is_low(), middle.is_low(), bottom.is_low()];
-        sensor_wake(carried, &config, &mut battery, &mut room_sensors, &mut panel, rules::wake_mask(down));
+        sensor_wake(carried, &config, &mut battery, &mut room_sensors, &mut panel, rules::wake_mask(board::BUTTONS, down));
     }
 
     // The press that woke the device is read before anything slow.
     let mut wake_press = None;
     let mut presses = [Press::default(); 3];
     if let sleep::Cause::Buttons(pins) = cause {
-        if let Some(i) = rules::woken_by(pins) {
+        if let Some(i) = rules::woken_by(board::BUTTONS, pins) {
             let button = [&top, &middle, &bottom][i];
             let mut watch = rules::WakePress::default();
             wake_press = loop {

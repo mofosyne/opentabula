@@ -1,7 +1,7 @@
 //! The `i2c` console command on pins other than J4 (which `sensors::Sensors::scan` reads with
 //! the I²C peripheral): looking for pins held high by a pull-up, and scanning a pair by hand,
 //! the lines only ever pulled low or let go (open drain), never driven high. The pins are left
-//! as inputs with no pulls afterwards. Which pins may be used is in `opentabula_core::i2cscan`.
+//! as inputs with no pulls afterwards. Which pins may be used is in `board.rs`.
 //!
 //! `pulled_high` was tried on the board (2026-12-23). `scan` was not: no pair of pins to try.
 

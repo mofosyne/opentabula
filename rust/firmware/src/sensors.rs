@@ -1,9 +1,9 @@
 //! The sensors beside the battery: the chip's own temperature, and an optional room sensor
-//! on I²C at J4 (SDA GPIO41, SCL GPIO42; docs/sensors.md). The bus is only set up if the
+//! on I²C (its pins are in `board.rs`; docs/sensors.md). The bus is only set up if the
 //! owner turns the room sensor on. What the bytes mean is in `opentabula_core::room`.
 
 use esp_idf_svc::hal::delay::FreeRtos;
-use esp_idf_svc::hal::gpio::{Gpio41, Gpio42};
+use esp_idf_svc::hal::gpio::AnyIOPin;
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver, I2C0};
 use esp_idf_svc::hal::units::FromValueType;
 use esp_idf_svc::sys;
@@ -15,12 +15,12 @@ const TIMEOUT: u32 = 10;
 
 pub struct Sensors {
     /// Taken when the bus is first needed.
-    pins: Option<(I2C0<'static>, Gpio41<'static>, Gpio42<'static>)>,
+    pins: Option<(I2C0<'static>, AnyIOPin<'static>, AnyIOPin<'static>)>,
     bus: Option<I2cDriver<'static>>,
 }
 
 impl Sensors {
-    pub fn new(i2c: I2C0<'static>, sda: Gpio41<'static>, scl: Gpio42<'static>) -> Sensors {
+    pub fn new(i2c: I2C0<'static>, sda: AnyIOPin<'static>, scl: AnyIOPin<'static>) -> Sensors {
         Sensors { pins: Some((i2c, sda, scl)), bus: None }
     }
 

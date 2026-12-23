@@ -5,6 +5,7 @@ what it was made with: raw data, scripts, trial programs. Unlike the other docs 
 changes: each records what was measured, on which firmware, and what was still unknown then.
 
 - [2026-12-20-battery-drain](2026-12-20-battery-drain/README.md): the battery's discharge curve, kept
-  awake from full to empty (33.1 h). Gives `power::CURVE`.
+  awake from full to empty (33.1 h). Gives the battery's figures in
+  `rust/firmware/src/board.rs`.
 - [2026-11-29-language-trials](2026-11-29-language-trials/README.md): what to write the firmware and the
   layouts in. Rust, WebAssembly and Berry, each tried on the board. Gives Rust with native Lua.

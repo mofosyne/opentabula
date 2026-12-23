@@ -228,8 +228,8 @@ impl Panel<'_> {
     /// SPI format"). The pins go back to the SPI peripheral afterwards.
     fn read_back(&mut self, out: &mut [u8]) -> Result<(), EspError> {
         use esp_idf_svc::sys::*;
-        const SCK: i32 = 7;
-        const SDA: i32 = 9;
+        const SCK: i32 = crate::board::PANEL_CLOCK as i32;
+        const SDA: i32 = crate::board::PANEL_DATA as i32;
         unsafe {
             esp_rom_gpio_connect_out_signal(SCK as u32, SIG_GPIO_OUT_IDX, false, false);
             gpio_set_level(SCK, 0);

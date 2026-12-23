@@ -2,7 +2,9 @@
 //! `opentabula_core::powerpin`.
 
 use esp_idf_svc::sys::*;
-use opentabula_core::powerpin::{judge, PowerPin, Reading, PIN};
+use opentabula_core::powerpin::{judge, PowerPin, Reading};
+
+use crate::board;
 
 /// Long enough for the pin to follow the chip's 45 kΩ pull.
 const PULL_US: u32 = 50;
@@ -10,7 +12,7 @@ const PULL_US: u32 = 50;
 const LET_GO_US: u32 = 20;
 
 pub fn read() -> PowerPin {
-    look(PIN)
+    look(i32::from(board::USB_POWER))
 }
 
 fn look(pin: i32) -> PowerPin {

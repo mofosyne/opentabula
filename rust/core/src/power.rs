@@ -86,13 +86,28 @@ impl Charge {
     }
 }
 
-/// About 13 % and 0 on [`percent`]'s curve. Low came about 4 hours before empty in the drain
-/// test, which drew far more than normal use (docs/experiments/2026-12-20-battery-drain).
-pub const LOW_VOLTS: f32 = 3.55;
-pub const EMPTY_VOLTS: f32 = 3.40;
+/// A board's battery, and what the device draws from it. The host gives the figures: they
+/// differ from board to board and cell to cell.
+#[derive(Clone, Copy, Debug)]
+pub struct Battery {
+    /// Volts, read while awake, and the charge left in percent: rising, from 0 at
+    /// `empty_volts` (where the device stops, not where the cell is flat) to 100.
+    pub curve: &'static [(f32, i32)],
+    pub low_volts: f32,
+    pub empty_volts: f32,
+    pub capacity_mah: f64,
+    /// Drawn while awake and while asleep.
+    pub awake_ma: f64,
+    pub asleep_ma: f64,
+    /// Seconds awake for a redraw, a fetch and a sensor reading.
+    pub redraw_s: f64,
+    pub fetch_s: f64,
+    pub sensor_s: f64,
+}
+
 /// A state is left only this far above where it was entered.
 const RECOVER_VOLTS: f32 = 0.08;
-/// Readings in a row at or below [`EMPTY_VOLTS`] before the device gives up: one dip while
+/// Readings in a row at or below [`Battery::empty_volts`] before the device gives up: one dip while
 /// something draws hard is not an empty battery.
 pub const EMPTY_READINGS: u8 = 2;
 /// Readings closer together than this count as one.
@@ -100,46 +115,31 @@ pub const EMPTY_APART: i64 = 60;
 /// How often an empty device looks whether it has been charged.
 pub const EMPTY_CHECK: i64 = 3600;
 
-/// Volts and the charge left, measured on this board's battery in a drain test
-/// (docs/experiments/2026-12-20-battery-drain): the share of run time left at each voltage, read
-/// while awake and drawing about 60 mA, which is when the device reads it. One cell, one run; it
-/// shifts with the cell, the load and the temperature. 0 is [`EMPTY_VOLTS`], where the device
-/// stops, not where the cell is flat. Full is 4.15 V, where this board's charger stops (4.16 V
-/// seen plugged in), not the 4.20 V a cell can reach.
-const CURVE: [(f32, i32); 10] = [
-    (3.40, 0),
-    (3.46, 5),
-    (3.55, 13),
-    (3.60, 20),
-    (3.70, 38),
-    (3.80, 47),
-    (3.90, 68),
-    (4.00, 80),
-    (4.09, 95),
-    (4.15, 100),
-];
-
-/// The charge left, in percent, from volts read while awake: between the points of [`CURVE`], a straight
-/// line. A reading while charging is high.
-pub fn percent(volts: f32) -> i32 {
-    let (first, last) = (CURVE[0], CURVE[CURVE.len() - 1]);
-    if volts <= first.0 {
-        return first.1;
+impl Battery {
+    /// The charge left, in percent, from volts read while awake: between the points of the curve,
+    /// a straight line. A reading while charging is high.
+    pub fn percent(&self, volts: f32) -> i32 {
+        let curve = self.curve;
+        let (first, last) = (curve[0], curve[curve.len() - 1]);
+        if volts <= first.0 {
+            return first.1;
+        }
+        if volts >= last.0 {
+            return last.1;
+        }
+        let i = curve.iter().position(|&(v, _)| v > volts).unwrap_or(curve.len() - 1);
+        let ((v0, p0), (v1, p1)) = (curve[i - 1], curve[i]);
+        (p0 as f32 + (volts - v0) / (v1 - v0) * (p1 - p0) as f32).round() as i32
     }
-    if volts >= last.0 {
-        return last.1;
-    }
-    let i = CURVE.iter().position(|&(v, _)| v > volts).unwrap_or(CURVE.len() - 1);
-    let ((v0, p0), (v1, p1)) = (CURVE[i - 1], CURVE[i]);
-    (p0 as f32 + (volts - v0) / (v1 - v0) * (p1 - p0) as f32).round() as i32
-}
 
-/// The volts for a charge in percent: [`percent`] turned round, for the emulator.
-pub fn volts(percent: i32) -> f32 {
-    let p = percent.clamp(0, 100);
-    let i = CURVE.iter().position(|&(_, q)| q >= p).unwrap_or(CURVE.len() - 1).max(1);
-    let ((v0, p0), (v1, p1)) = (CURVE[i - 1], CURVE[i]);
-    v0 + (p - p0) as f32 / (p1 - p0) as f32 * (v1 - v0)
+    /// The volts for a charge in percent: [`Battery::percent`] turned round, for the emulator.
+    pub fn volts(&self, percent: i32) -> f32 {
+        let curve = self.curve;
+        let p = percent.clamp(0, 100);
+        let i = curve.iter().position(|&(_, q)| q >= p).unwrap_or(curve.len() - 1).max(1);
+        let ((v0, p0), (v1, p1)) = (curve[i - 1], curve[i]);
+        v0 + (p - p0) as f32 / (p1 - p0) as f32 * (v1 - v0)
+    }
 }
 
 /// The charge as judged over readings; carried across sleep.
@@ -154,23 +154,23 @@ pub struct ChargeWatch {
 impl ChargeWatch {
     /// Takes a reading. `powered`: on USB or mains, where an empty battery is no concern.
     /// A missing reading changes nothing. `now`: seconds on that clock.
-    pub fn observe(&mut self, volts: Option<f32>, powered: bool, now: i64) -> Charge {
+    pub fn observe(&mut self, battery: &Battery, volts: Option<f32>, powered: bool, now: i64) -> Charge {
         if powered {
             *self = ChargeWatch::default();
             return self.charge;
         }
         let Some(v) = volts else { return self.charge };
-        if v > EMPTY_VOLTS {
+        if v > battery.empty_volts {
             self.empty_readings = 0;
         } else if self.empty_readings == 0 || now - self.counted_at >= EMPTY_APART {
             self.empty_readings = self.empty_readings.saturating_add(1);
             self.counted_at = now;
         }
         self.charge = if self.empty_readings >= EMPTY_READINGS
-            || (self.charge == Charge::Empty && v < EMPTY_VOLTS + RECOVER_VOLTS)
+            || (self.charge == Charge::Empty && v < battery.empty_volts + RECOVER_VOLTS)
         {
             Charge::Empty
-        } else if v <= LOW_VOLTS || (self.charge != Charge::Fine && v < LOW_VOLTS + RECOVER_VOLTS) {
+        } else if v <= battery.low_volts || (self.charge != Charge::Fine && v < battery.low_volts + RECOVER_VOLTS) {
             Charge::Low
         } else {
             Charge::Fine
@@ -179,25 +179,50 @@ impl ChargeWatch {
     }
 }
 
+/// The kit's battery, for tests.
+#[cfg(test)]
+pub(crate) const CELL: Battery = Battery {
+    curve: &[
+        (3.40, 0),
+        (3.46, 5),
+        (3.55, 13),
+        (3.60, 20),
+        (3.70, 38),
+        (3.80, 47),
+        (3.90, 68),
+        (4.00, 80),
+        (4.09, 95),
+        (4.15, 100),
+    ],
+    low_volts: 3.55,
+    empty_volts: 3.40,
+    capacity_mah: 2000.0,
+    awake_ma: 60.0,
+    asleep_ma: 0.2,
+    redraw_s: 3.3,
+    fetch_s: 10.0,
+    sensor_s: 1.0,
+};
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn percent_follows_the_curve() {
-        assert_eq!(percent(3.0), 0);
-        assert_eq!(percent(3.40), 0);
-        assert_eq!(percent(3.80), 47);
-        assert_eq!(percent(3.65), 29);
-        assert_eq!(percent(4.05), 88);
-        assert_eq!(percent(4.15), 100);
-        assert_eq!(percent(4.30), 100);
+        assert_eq!(CELL.percent(3.0), 0);
+        assert_eq!(CELL.percent(3.40), 0);
+        assert_eq!(CELL.percent(3.80), 47);
+        assert_eq!(CELL.percent(3.65), 29);
+        assert_eq!(CELL.percent(4.05), 88);
+        assert_eq!(CELL.percent(4.15), 100);
+        assert_eq!(CELL.percent(4.30), 100);
         let mut last = -1;
         for mv in 3200..4300 {
-            let p = percent(mv as f32 / 1000.0);
+            let p = CELL.percent(mv as f32 / 1000.0);
             assert!(p >= last, "{mv} mV");
             last = p;
         }
         for p in [0, 5, 10, 33, 50, 87, 100] {
-            assert_eq!(percent(volts(p)), p, "{p} %");
+            assert_eq!(CELL.percent(CELL.volts(p)), p, "{p} %");
         }
     }
 
@@ -233,7 +258,7 @@ mod tests {
         let mut now = 0;
         let mut see = |w: &mut ChargeWatch, v: Option<f32>, powered: bool| {
             now += EMPTY_APART;
-            w.observe(v, powered, now)
+            w.observe(&CELL, v, powered, now)
         };
         assert_eq!(see(&mut w, Some(3.9), false), Charge::Fine);
         assert_eq!(see(&mut w, Some(3.55), false), Charge::Low);
@@ -252,8 +277,8 @@ mod tests {
         // Readings a moment apart count once.
         let mut quick = ChargeWatch::default();
         for t in 0..EMPTY_APART {
-            assert_eq!(quick.observe(Some(3.3), false, 1000 + t), Charge::Low);
+            assert_eq!(quick.observe(&CELL, Some(3.3), false, 1000 + t), Charge::Low);
         }
-        assert_eq!(quick.observe(Some(3.3), false, 1000 + EMPTY_APART), Charge::Empty);
+        assert_eq!(quick.observe(&CELL, Some(3.3), false, 1000 + EMPTY_APART), Charge::Empty);
     }
 }

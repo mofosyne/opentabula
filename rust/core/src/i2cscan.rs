@@ -1,19 +1,10 @@
 //! The `i2c` console command's logic: which pins may be tried, and what the addresses that
-//! answer may be. The firmware does the reading.
+//! answer may be. The firmware does the reading, and knows the board's pins.
 //!
 //! Why: boards from 2025/11/21 have the SY6974B charger, which is controlled over I²C (address
 //! 0x6B in Zephyr's binding) and could say whether USB power is there. The v1.2 schematic, found
 //! after this was written, shows its bus does not reach the ESP32-S3 (docs/CONTEXT.md), as the
 //! scan found; it is kept for sensors on J4 and boards that were modified.
-
-/// GPIOs the firmware and the board leave alone, as far as docs/CONTEXT.md says: not the panel,
-/// buttons, battery, J4, USB (19, 20), the SPI1 pins (11 to 13, 39, 40), the console (43, 44)
-/// or the flash and octal PSRAM (26 to 37). Driving any of these low is safe for the chip;
-/// what else is on them on a newer board is not known.
-pub const FREE_PINS: [i32; 12] = [0, 8, 14, 15, 16, 17, 18, 21, 45, 46, 47, 48];
-
-/// The room sensor's header: SDA, SCL.
-pub const J4: (i32, i32) = (41, 42);
 
 /// Addresses a scan tries: 0x08 to 0x77 (0x00 to 0x07 and 0x78 to 0x7F are reserved by the
 /// I²C specification).
@@ -50,21 +41,21 @@ pub fn describe(found: &[u8]) -> String {
     each.join(", ")
 }
 
-/// "SDA SCL" for `i2c scan`: two different pins from [`FREE_PINS`], or J4's pair.
-pub fn parse_pins(text: &str) -> Result<(i32, i32), String> {
+/// "SDA SCL" for `i2c scan`: two different pins of the board's `free` ones, or its `sensors` pair.
+pub fn parse_pins(text: &str, free: &[i32], sensors: (i32, i32)) -> Result<(i32, i32), String> {
     let mut words = text.split_whitespace().map(|w| w.trim_start_matches("gpio").parse::<i32>());
     let (Some(Ok(sda)), Some(Ok(scl)), None) = (words.next(), words.next(), words.next()) else {
         return Err("two pin numbers: SDA SCL".into());
     };
-    if (sda, scl) == J4 {
-        return Ok(J4);
+    if (sda, scl) == sensors {
+        return Ok(sensors);
     }
     if sda == scl {
         return Err("SDA and SCL must differ".into());
     }
     for pin in [sda, scl] {
-        if !FREE_PINS.contains(&pin) {
-            return Err(format!("GPIO{pin} is in use or not to be driven; free: {FREE_PINS:?}"));
+        if !free.contains(&pin) {
+            return Err(format!("GPIO{pin} is in use or not to be driven; free: {free:?}"));
         }
     }
     Ok((sda, scl))
@@ -84,13 +75,14 @@ mod tests {
 
     #[test]
     fn takes_only_free_pins() {
-        assert_eq!(parse_pins("14 15"), Ok((14, 15)));
-        assert_eq!(parse_pins("gpio47 gpio48"), Ok((47, 48)));
-        assert_eq!(parse_pins("41 42"), Ok(J4));
-        assert!(parse_pins("14 14").is_err());
-        assert!(parse_pins("19 20").unwrap_err().contains("GPIO19"), "USB");
-        assert!(parse_pins("33 14").is_err(), "PSRAM");
-        assert!(parse_pins("2 14").is_err(), "a button");
-        assert!(parse_pins("14").is_err() && parse_pins("14 15 16").is_err() && parse_pins("a b").is_err());
+        let parse = |text| parse_pins(text, &[0, 8, 14, 15, 47, 48], (41, 42));
+        assert_eq!(parse("14 15"), Ok((14, 15)));
+        assert_eq!(parse("gpio47 gpio48"), Ok((47, 48)));
+        assert_eq!(parse("41 42"), Ok((41, 42)));
+        assert!(parse("14 14").is_err());
+        assert!(parse("19 20").unwrap_err().contains("GPIO19"), "USB");
+        assert!(parse("33 14").is_err(), "PSRAM");
+        assert!(parse("2 14").is_err(), "a button");
+        assert!(parse("14").is_err() && parse("14 15 16").is_err() && parse("a b").is_err());
     }
 }
