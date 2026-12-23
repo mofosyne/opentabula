@@ -121,8 +121,9 @@ function render(ctx)
   end
 
   local n = #values
-  local step = history.step_hours
-  local ticks = { { 1, "-" .. history.hours .. " h" }, { n - 24 // step, "-1 day" }, { n, "now" } }
+  -- Steps in a day: 96 of 15 minutes (older firmware: 12 of 2 hours).
+  local per_day = history.step_minutes and 24 * 60 // history.step_minutes or 24 // history.step_hours
+  local ticks = { { 1, "-" .. history.hours .. " h" }, { n - per_day, "-1 day" }, { n, "now" } }
   chart.line(4, top + 4, WIDTH - 12, HEIGHT - top - 8, values,
     { min = lo, max = hi, unit = kind.unit, decimals = kind.decimals, ticks = ticks,
       -- Highs and lows by value: the graph then reads even when short.

@@ -165,24 +165,29 @@ pub fn decode(bytes: &[u8]) -> Vec<Reading> {
     out
 }
 
-/// The history a widget draws: the last [`HISTORY_HOURS`] in steps of [`HISTORY_STEP_HOURS`].
+/// The history a widget draws: the last [`HISTORY_HOURS`] in steps of [`HISTORY_STEP_MINUTES`],
+/// the shortest gap between readings (on mains).
 pub const HISTORY_HOURS: i64 = 48;
-pub const HISTORY_STEP_HOURS: i64 = 2;
+pub const HISTORY_STEP_MINUTES: i64 = 15;
+/// Empty steps between two readings at most this far apart are filled in a straight line
+/// between them: readings taken less often (hourly on battery) still draw as one line. A
+/// longer gap stays a gap.
+pub const HISTORY_FILL_MINUTES: i64 = 3 * 60;
 
 /// The readings of the last two days as lists ready to draw, ending at `now` (UTC): `volts`,
 /// `chip`, `panel`, `room` and `humidity`, each the mean of every step, `false` where there was
-/// none, and `temp`, the best guess at the room's temperature: the room sensor's where there is
-/// one, otherwise the panel's (see [`best_temperature`]).
-/// Also `hours` and `step_hours`. Readings taken with the clock unset are left out.
+/// none (see [`HISTORY_FILL_MINUTES`]), and `temp`, the best guess at the room's temperature: the
+/// room sensor's where there is one, otherwise the panel's (see [`best_temperature`]).
+/// Also `hours`, `step_minutes` and `step_hours`. Readings taken with the clock unset are left out.
 pub fn history(readings: &[Reading], now: i64) -> Value {
-    const STEPS: usize = (HISTORY_HOURS / HISTORY_STEP_HOURS) as usize;
+    const STEPS: usize = (HISTORY_HOURS * 60 / HISTORY_STEP_MINUTES) as usize;
     let mut sums = [[(0.0f64, 0u32); STEPS]; 6];
     for r in readings.iter().filter(|r| r.at != 0) {
         let age = now - i64::from(r.at);
         if !(0..HISTORY_HOURS * 3600).contains(&age) {
             continue;
         }
-        let step = STEPS - 1 - (age / (HISTORY_STEP_HOURS * 3600)) as usize;
+        let step = STEPS - 1 - (age / (HISTORY_STEP_MINUTES * 60)) as usize;
         let values = [
             (r.millivolts != 0).then(|| f64::from(r.millivolts) / 1000.0),
             r.chip.map(|t| f64::from(t) / 10.0),
@@ -199,16 +204,35 @@ pub fn history(readings: &[Reading], now: i64) -> Value {
         }
     }
     let mut out = Value::map();
-    out.set("hours", HISTORY_HOURS).set("step_hours", HISTORY_STEP_HOURS);
+    out.set("hours", HISTORY_HOURS)
+        .set("step_minutes", HISTORY_STEP_MINUTES)
+        .set("step_hours", HISTORY_STEP_MINUTES as f64 / 60.0);
     for (name, series) in ["volts", "chip", "room", "humidity", "panel", "temp"].into_iter().zip(sums) {
-        let list: Vec<Value> = series
+        let means: Vec<Option<f64>> = series.iter().map(|&(sum, n)| (n > 0).then(|| sum / f64::from(n))).collect();
+        let list: Vec<Value> = filled(&means, (HISTORY_FILL_MINUTES / HISTORY_STEP_MINUTES) as usize)
             .into_iter()
-            .map(|(sum, n)| match n {
-                0 => Value::from(false),
-                n => Value::from((sum / f64::from(n) * 1000.0).round() / 1000.0),
-            })
+            .map(|v| v.map_or(Value::from(false), |v| Value::from((v * 1000.0).round() / 1000.0)))
             .collect();
         out.set(name, Value::from(list));
+    }
+    out
+}
+
+/// `steps` with each run of `None` between two values at most `reach` steps apart filled in a
+/// straight line between them. Runs at either end, and longer ones, stay `None`.
+fn filled(steps: &[Option<f64>], reach: usize) -> Vec<Option<f64>> {
+    let mut out = steps.to_vec();
+    let mut last: Option<(usize, f64)> = None;
+    for (i, step) in steps.iter().enumerate() {
+        let Some(value) = *step else { continue };
+        if let Some((j, before)) = last {
+            if i - j > 1 && i - j <= reach {
+                for (k, slot) in out.iter_mut().enumerate().take(i).skip(j + 1) {
+                    *slot = Some(before + (value - before) * (k - j) as f64 / (i - j) as f64);
+                }
+            }
+        }
+        last = Some((i, value));
     }
     out
 }
@@ -312,11 +336,29 @@ mod tests {
         let unset = Reading { at: 0, ..reading() };
         let h = history(&[&readings[..], &[unset]].concat(), now);
         let volts = h.get("volts").unwrap().items();
-        assert_eq!(volts.len(), 24);
-        assert_eq!(volts[23], Value::from(3.95), "the mean of a step");
-        assert_eq!(volts[21], Value::from(3.8));
+        assert_eq!(volts.len(), 192);
+        assert_eq!(volts[191], Value::from(3.95), "the mean of a step");
+        // 5 h old: step 191 - 20, too far from the others to be joined (3 h = 12 steps).
+        assert_eq!(volts[171], Value::from(3.8));
         assert_eq!(volts.iter().filter(|v| **v != Value::from(false)).count(), 2, "too old, future, unset: left out");
+        assert_eq!(h.get("step_minutes"), Some(&Value::from(15)));
         assert!(h.get("room").unwrap().items().iter().all(|v| *v == Value::from(false)));
+    }
+
+    #[test]
+    fn hourly_readings_draw_as_one_line() {
+        let now = i64::from(reading().at);
+        let at = |age: i64, millivolts| Reading { at: (now - age) as u32, millivolts, room: None, ..reading() };
+        // Hourly, as on battery: three empty steps between readings, filled in a line.
+        let h = history(&[at(60, 4000), at(3600 + 60, 4040), at(2 * 3600 + 60, 4000)], now);
+        let volts = h.get("volts").unwrap().items();
+        let wanted = [4.0, 4.01, 4.02, 4.03, 4.04, 4.03, 4.02, 4.01, 4.0].map(Value::from);
+        assert_eq!(&volts[183..], &wanted[..]);
+        assert_eq!(volts[182], Value::from(false), "nothing before the first reading");
+        // Four hours apart: past the reach, so a gap.
+        let h = history(&[at(60, 4000), at(4 * 3600 + 60, 4040)], now);
+        let volts = h.get("volts").unwrap().items();
+        assert_eq!(volts.iter().filter(|v| **v != Value::from(false)).count(), 2);
     }
 
     #[test]
@@ -373,7 +415,7 @@ mod tests {
         assert_eq!(best_temperature(None, None), None);
         let now = i64::from(reading().at);
         let h = history(&[Reading { room: None, panel: Some(250), at: now as u32 - 60, ..reading() }], now);
-        assert_eq!(h.get("temp").unwrap().items()[23], Value::from(25.0));
-        assert_eq!(h.get("panel").unwrap().items()[23], Value::from(25.0));
+        assert_eq!(h.get("temp").unwrap().items()[191], Value::from(25.0));
+        assert_eq!(h.get("panel").unwrap().items()[191], Value::from(25.0));
     }
 }

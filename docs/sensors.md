@@ -70,7 +70,10 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
   they have room, with a setting "Show the indoor temperature", on by default. The ready-made screen
   "Indoors and out" draws two days of it beside the weather. A screen that shows a reading is drawn
   again with each new one (by default hourly on battery, every 15 minutes on mains), and refreshed only if the picture changed.
-- On the panel, the `sensors` widget draws the last two days of one reading, in two-hour steps:
+- On the panel, the `sensors` widget draws the last two days of one reading, in 15-minute steps,
+  its highs and lows labelled. Readings taken less often (hourly on
+  battery) are joined by straight lines; a gap of more than 3 hours stays a gap. The panel
+  controller reads whole degrees, so its line moves in steps of one degree:
   by default `temperature` (the room sensor's, otherwise the panel's), or `battery`, `panel`,
   `chip`, `room` or `humidity`.
 
@@ -80,8 +83,10 @@ Rules: `rust/core/src/sensorlog.rs`, `room.rs` and `fetchplan.rs`. Device side:
   answers, otherwise the panel controller's, never the chip's; `temp_from` (`room` or `panel`, empty
   if neither); `panel_temp`, `chip_temp` (°C), `battery_volts`, `battery_percent`, `battery_days`,
   `battery_days_from` (see [sleep.md](sleep.md#days-left)), `powered` (on USB or mains power), `wifi_on`,
-  `wifi_off_s`, `read_at` (`HH:MM`), `history` (48 hours in 2 hour steps: `temp`, `volts`,
-  `panel`, `chip`, `room`, `humidity`; `false` where there is no reading), and `days` (the 30 days
+  `wifi_off_s`, `read_at` (`HH:MM`), `history` (48 hours in 15-minute steps, 192 of them, with
+  `step_minutes` 15 and `step_hours` 0.25: `temp`, `volts`, `panel`, `chip`, `room`, `humidity`;
+  each step the mean of its readings, a straight line between readings up to 3 hours apart,
+  `false` where there is no reading), and `days` (the 30 days
   before today from the daily summary: `low`, `high`, `mean` in °C, `volts`, `count`; `false` for a
   day with nothing). The `sensors` widget's "30 days" period draws `days`.
 - `slot("room")`: `temp` (°C), `humidity` (%), `read_at`; nil without a sensor that answers.
