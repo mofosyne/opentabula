@@ -1,22 +1,29 @@
-# Hanging it on a wall with adhesive strips
+# Hanging it on a wall
 
-The kit has no enclosure. These notes are for a 3D-printed bracket (a U shape with two pegs the
-display hangs on), stuck to the wall with 3M Command strips. **We have only just put ours up: how well
-it holds over time is not known yet.** The packet's own instructions come first.
+The kit has no enclosure. This is for one in
+[boklu's printed case](https://www.printables.com/model/1845014-slim-wall-mounted-framehousing-for-the-seeed-trmnl),
+which has two keyholes in the back.
+
+**The mount:** [keyhole-mounts, TRMNL 7.5 case](https://mofosyne.github.io/keyhole-mounts/products/boklu_trmnl_7_5_case/),
+a sister project of this one. It has a mount for adhesive strips, a small fit test to print first, and a
+drill guide if you would rather use screws. [How to print and hang it](https://mofosyne.github.io/keyhole-mounts/howto.html).
+
+We have one on a wall on strips (December 2026). **How long it holds is not known yet**, and nobody has load
+tested it. The rest of this page is about the strips; the packet's own instructions come first.
 
 ## Choosing strips
 
 - **Weigh the display with its battery and case**, and use strips rated for more than that. More strips do
   not raise the limit: the ratings do not add up [1].
-- **The sticky part must fit inside the bracket's leg.** Small strips fit ours; the long ones did not.
+- The mount's page says which strips it is made for, and how many.
+- **The sticky part must fit inside the mount's leg.** Try them against it before peeling anything.
 - Do not cut a strip to fit. Without its pull tab it is hard to take off.
 
 ## Placing them
 
-- **Keep every pull tab where you can reach it with the display lifted off.** Ours point into the gap
-  between the legs.
-- Best is tabs pointing down: the instructions for taking strips off say to pull straight down [1][2].
-  Ours lie sideways, because the legs are narrow. We have not tried taking them off.
+- **Leave every pull tab hanging past the edge, best at the bottom.** You need to reach it later, and the
+  instructions for taking strips off say to pull straight down [1][2]. We first tried them sideways, and
+  found nothing that says this is fine.
 - Use the same strips at the same heights on both legs, near the top and near the bottom.
 
 ## Sticking it up
@@ -26,9 +33,9 @@ it holds over time is not known yet.** The packet's own instructions come first.
 2. Wipe the wall with rubbing alcohol, not household cleaner, and let it dry [1].
 3. Stick it up at 10 to 38 °C [1]. Press each strip for at least 30 seconds.
 4. Wait an hour before hanging the display [1].
-5. Tug gently on the pegs, then check that the display sits fully on both.
+5. Tug gently on the posts, then check that the display sits fully on both.
 
-To take it down: lift the display off, hold the bracket, and pull each tab slowly, flat along the wall, never
+To take it down: lift the display off, hold the mount, and pull each tab slowly, flat along the wall, never
 towards you [2][3].
 
 ## Choosing the place
