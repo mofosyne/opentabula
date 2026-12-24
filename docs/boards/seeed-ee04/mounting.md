@@ -4,6 +4,8 @@ The kit has no enclosure. This is for one in
 [boklu's printed case](https://www.printables.com/model/1845014-slim-wall-mounted-framehousing-for-the-seeed-trmnl),
 which has two keyholes in the back.
 
+![The display in its case, hanging flat on a wall](../../../site/photo.jpg)
+
 **The mount:** [keyhole-mounts, TRMNL 7.5 case](https://mofosyne.github.io/keyhole-mounts/products/boklu_trmnl_7_5_case/),
 a sister project of this one. It has a mount for adhesive strips, a small fit test to print first, and a
 drill guide if you would rather use screws. [How to print and hang it](https://mofosyne.github.io/keyhole-mounts/howto.html).

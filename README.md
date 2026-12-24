@@ -3,7 +3,7 @@
 Open firmware for the Seeed TRMNL 7.5" (OG) DIY Kit, an 800 × 480 e-paper display. It fetches the
 weather, a calendar or a feed itself and draws them with Lua widgets. No server, cloud or account.
 
-![An OpenTabula display showing the time, the date, the indoor temperature and six days of weather](site/photo.jpg)
+![An OpenTabula display on a wall showing the date, the weather now, a graph of the temperature inside and six days of forecast](site/photo.jpg)
 
 **Status: early.** Tried on one board. Battery life in normal use is not yet measured.
 
