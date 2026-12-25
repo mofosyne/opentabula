@@ -152,7 +152,7 @@ pub const ROUTES: [Route; 42] = [
         post: false,
         path: "/editor",
         content_type: "text/html; charset=utf-8",
-        doc: "Scene editor: drag the device's widgets onto the 4 x 4 grid, resize them, preview, save (with the code).",
+        doc: "Scene editor: drag the device's widgets onto the 20 x 20 grid, resize them, preview, save (with the code).",
     },
     Route {
         endpoint: Endpoint::Widgets,

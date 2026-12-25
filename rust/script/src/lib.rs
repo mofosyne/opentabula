@@ -1007,12 +1007,12 @@ pub fn api_markdown() -> String {
         (
             "text(x, y, value [, {font=, align=, max_w=, color=}])",
             "Text with y at the top of the line. align is left, center or right about x. max_w cuts with an \
-             ellipsis. Returns the width drawn.",
+             ellipsis. The font is sans24 unless named. Returns the width drawn.",
         ),
-        ("text_width(str [, font])", "Width of the text in pixels."),
+        ("text_width(str [, font])", "Width of the text in pixels. The font is sans24 unless named."),
         (
             "slot(name)",
-            "Data from a built-in connector, or the data set linked to this widget's input of that name (without \
+            "Data from a built-in connector (`weather`, `cal`, `sensors`), or the data set linked to this widget's input of that name (without \
              a source's private values); nil when there is none. The board's own sensors are \
              `slot(\"sensors\")` (`temp`, the room's temperature as best known, from a room sensor or else \
              the panel's controller, and `temp_from`, `room` or `panel`; `panel_temp`, `chip_temp`, \
@@ -1053,7 +1053,7 @@ pub fn api_markdown() -> String {
             "The first font, largest first, in which the text fits on one line, or nil. Default: bold48, \
              bold32, bold24, sans24, sans18.",
         ),
-        ("text.height(font)", "The font's line height in pixels."),
+        ("text.height(font)", "The font's line height in pixels: sans18 22, sans24 and bold24 29, bold32 38, bold48 57, digits128 150."),
         (
             "xml.events(text)",
             "An iterator, `for kind, value, attributes in xml.events(text)`: \"start\", the tag's name and a table of \
@@ -1110,15 +1110,15 @@ pub fn api_markdown() -> String {
         ("print(...)", "Write to the device log; in a preview, to its Log. Tables show their contents, three levels deep."),
     ];
     let mut out = String::from(
-        "# Draw API\n\nGenerated from `rust/script/src/lib.rs`.\n\nA script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are \
-         BLACK, WHITE, LIGHT and DARK, and (0, 0) is the top left. LIGHT and DARK are greys; drawn in black and white (the device until it draws grey, docs/grey.md), LIGHT shows as white and DARK as black.\n\n| Call | What it does |\n|---|---|\n",
+        "# Draw API\n\nGenerated from `rust/script/src/lib.rs`.\n\nHow to start, the forecast's fields and a whole example: docs/make-a-widget.md.\n\nA script defines `render(ctx)`. WIDTH x HEIGHT is the area it draws in: a widget's own box, or the whole screen (800 x 480) for a full-screen layout. Colours are \
+         BLACK, WHITE, LIGHT and DARK, and (0, 0) is the top left of that area. LIGHT and DARK are greys; drawn in black and white (the device until it draws grey, docs/grey.md), LIGHT shows as white and DARK as black.\n\n| Call | What it does |\n|---|---|\n",
     );
     for (signature, doc) in entries {
         out.push_str(&format!("| `{signature}` | {doc} |\n"));
     }
     out.push_str(
-        "\n## Modules\n\nLoaded with `local time = require(\"time/1\")`, `require(\"text/1\")`, `require(\"json/1\")` or `require(\"qr/1\")`. Dates are \
-         \"YYYY-MM-DD\" text in local time. The font defaults to sans18.\n\n| Call | What it does |\n|---|---|\n",
+        "\n## Modules\n\nLoaded with `local time = require(\"time/1\")`, `require(\"text/1\")`, `require(\"json/1\")`, `require(\"qr/1\")`, `require(\"xml/1\")` or, in built-in code only and not in packages, `require(\"ical/1\")`. Give text/1 another local name (`local words = ...`): `text` would hide the `text()` call. Dates are \
+         \"YYYY-MM-DD\" text in local time. In these calls (not in `text()`) the font defaults to sans18.\n\n| Call | What it does |\n|---|---|\n",
     );
     for (signature, doc) in modules {
         out.push_str(&format!("| `{signature}` | {doc} |\n"));

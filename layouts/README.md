@@ -1,5 +1,7 @@
 # Layouts and widgets
 
+New here? Start with [../docs/make-a-widget.md](../docs/make-a-widget.md): a whole example, and the data.
+
 Lua that draws on the 800 × 480 black and white panel. Develop them with the
 emulator (`rust/emulator`); see [../CLAUDE.md](../CLAUDE.md) for the commands.
 
@@ -10,7 +12,7 @@ own box: `WIDTH` and `HEIGHT` are the box's size, `(0, 0)` is its top left
 corner, and anything outside is cut off. Globals are strict: define them at the top level of the file (`render`,
 helpers); once it has run, reading or creating an unknown global is an error,
 so prefer `local`. Write it to fit any size it claims, from
-one cell (200 × 120) up, and to say something useful when its data is missing.
+its smallest size up (often 200 × 120), and to say something useful when its data is missing.
 
 | File | Shows | Settings |
 |---|---|---|
@@ -234,13 +236,13 @@ reads `slot("page")`, which the device and `serve` fill.
 `days`, one per day from today. Each day has `date`, `code`, `min`, `max`,
 `rain` (chance, %), `uv`, `morning`, `midday`, `afternoon` (08:00, 12:00, 16:00,
 whole degrees) and `temps`: 24 hourly temperatures to 0.1°, `temps[1]` at 00:00,
-`nil` for an hour the forecast lacks. The emulator's sample is
+`nil` for an hour the forecast lacks. Any field can be `nil`: `rain` often is for the last days. The emulator's sample is
 `tests/fixtures/open-meteo.json`.
 
 ## Modules
 
 Built into the host, in Rust: `local time = require("time/1")` for dates and
-weekdays, `local text = require("text/1")` for wrapping, shortening and picking
+weekdays, `local words = require("text/1")` (not `text`: that would hide the draw call) for wrapping, shortening and picking
 a font that fits, `local json = require("json/1")` for decoding and encoding
 JSON, `local xml = require("xml/1")` for reading XML as a stream of events
 (no DTDs; see the API reference). Calls: [../docs/api.md](../docs/api.md). Available in the
@@ -249,9 +251,8 @@ emulator and the Rust firmware.
 ## Libraries
 
 Lua shared between widgets, in `lib/`, loaded with `require("name")`. A library
-returns a table and runs once per run; names are `a-z`, `0-9` and `_`. Only the
-emulator offers `require` for now: the device gets it with the module system
-(phase 2 of [../docs/plan.md](../docs/plan.md)).
+returns a table and runs once per run; names are `a-z`, `0-9` and `_`. The
+firmware builds them all in.
 
 | File | Gives |
 |---|---|

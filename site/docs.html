@@ -35,7 +35,7 @@ end</pre>
 To see what a slot holds, open <code>/slots.json</code> on your device.</p>
 
 <h3>Draw API</h3>
-<p>Colours are <code>BLACK</code> and <code>WHITE</code>; <code>WIDTH</code> and <code>HEIGHT</code> are 800 and 480; (0, 0) is the top left.</p>
+<p>Colours are <code>BLACK</code> and <code>WHITE</code>; <code>WIDTH</code> and <code>HEIGHT</code> are the size of the box it draws in (800 and 480 for the whole screen); (0, 0) is its top left.</p>
 <table>
 <tr><th>Call</th><th>What it does</th></tr>
 <tr><td><code>clear([color])</code></td><td>Fill the screen. Default WHITE.</td></tr>
@@ -43,7 +43,7 @@ To see what a slot holds, open <code>/slots.json</code> on your device.</p>
 <tr><td><code>line(x1, y1, x2, y2 [, {width=, color=}])</code></td><td>Straight line, width 1 to 32.</td></tr>
 <tr><td><code>circle(x, y, r [, {fill=, color=}])</code></td><td>Circle outline, or filled with fill=true.</td></tr>
 <tr><td><code>polygon({x1,y1, x2,y2, ...} [, {color=}])</code></td><td>Filled polygon, 3 to 32 points.</td></tr>
-<tr><td><code>text(x, y, value [, {font=, align=, max_w=, color=}])</code></td><td>Text with y at the top of the line. align is left, center or right about x. max_w cuts with an ellipsis. Returns the width drawn.</td></tr>
+<tr><td><code>text(x, y, value [, {font=, align=, max_w=, color=}])</code></td><td>Text with y at the top of the line. align is left, center or right about x. max_w cuts with an ellipsis. The font is sans24 unless named. Returns the width drawn.</td></tr>
 <tr><td><code>text_width(str [, font])</code></td><td>Width of the text in pixels.</td></tr>
 <tr><td><code>slot(name)</code></td><td>Data from a connector, or nil when there is none.</td></tr>
 <tr><td><code>print(...)</code></td><td>Write to the device log.</td></tr>
@@ -56,10 +56,10 @@ To see what a slot holds, open <code>/slots.json</code> on your device.</p>
 <code>math</code>, <code>utf8</code>. Each run is limited to 1 MB of memory, 5 million instructions and 3 seconds.</p>
 
 <h3>With an LLM</h3>
-<p>The device serves its own API reference at <code>/api.md</code> and live data at <code>/slots.json</code>. Paste
-both, with your current script, into any LLM and describe what you want. Lua differs from Python and JavaScript in
-a few places worth telling it: indexes start at 1, "not equal" is <code>~=</code>, text joins with <code>..</code>,
-and variables are global unless declared <code>local</code>.</p>
+<p>Paste <a href="https://github.com/mofosyne/opentabula/blob/main/docs/make-a-widget.md">Make a widget</a> into any LLM
+and describe what you want. It has the rules, the forecast's fields and a whole example. For more, the device serves its
+full API reference at <code>/api.md</code> and its live data at <code>/slots.json</code> (look before you paste: it can hold
+private things).</p>
 
 <h2>Trying a feed</h2>
 <p>A made-up RSS feed for testing is at

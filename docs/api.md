@@ -18,7 +18,7 @@ Reading is open to anyone on the same network, except what is marked private bel
 | `/devices.json` | Other OpenTabula devices on the network, found over mDNS: a list of `{name, host, ip, place, url}`. A device drops off 3 minutes after it was last heard. |
 | `/export.json` | Backup of the device's own data: each source on the screen that serves pages or takes pushes, private values included. Needs the code or password in `X-Code`. |
 | `/packages.json` | The packages on the device: `{id, kind, version, host, hash, loaded, approved, problem}` each. Only the host of the address they came from, not the address. |
-| `/editor` | Scene editor: drag the device's widgets onto the 4 x 4 grid, resize them, preview, save (with the code). |
+| `/editor` | Scene editor: drag the device's widgets onto the 20 x 20 grid, resize them, preview, save (with the code). |
 | `/widgets.json` | The widgets built into the firmware: `{widgets: [{name, about, min_size, settings, inputs, reads}], sources: [{name, provides, hosts, private, push, settings}], builtin, scene, needs_code}`. `reads` is the device data a widget asks for by name in its Lua (found by reading it, so a name built at run time is missed); the editor draws the data graph from it, the links and the sources' hosts. |
 | `/scene.json` | The scene on the screen: `{widgets: [{script, at, size}]}`, scripts as `../widgets/NAME.lua`. No widgets means the full-screen layout. |
 | `/places.json` | For picking a location: `[[country, [[city, latitude, longitude], ...]], ...]`, the capital and largest cities of each country (GeoNames, CC BY 4.0). Sent gzipped. |
@@ -60,7 +60,9 @@ Only while the settings page is open on the device (middle button, or its access
 
 Generated from `rust/script/src/lib.rs`.
 
-A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colours are BLACK, WHITE, LIGHT and DARK, and (0, 0) is the top left. LIGHT and DARK are greys; drawn in black and white (the device until it draws grey, docs/grey.md), LIGHT shows as white and DARK as black.
+How to start, the forecast's fields and a whole example: docs/make-a-widget.md.
+
+A script defines `render(ctx)`. WIDTH x HEIGHT is the area it draws in: a widget's own box, or the whole screen (800 x 480) for a full-screen layout. Colours are BLACK, WHITE, LIGHT and DARK, and (0, 0) is the top left of that area. LIGHT and DARK are greys; drawn in black and white (the device until it draws grey, docs/grey.md), LIGHT shows as white and DARK as black.
 
 | Call | What it does |
 |---|---|
@@ -69,9 +71,9 @@ A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colour
 | `line(x1, y1, x2, y2 [, {width=, color=}])` | Straight line, width 1 to 32. |
 | `circle(x, y, r [, {fill=, color=}])` | Circle outline, or filled with fill=true. |
 | `polygon({x1,y1, x2,y2, ...} [, {color=}])` | Filled polygon, 3 to 32 points. |
-| `text(x, y, value [, {font=, align=, max_w=, color=}])` | Text with y at the top of the line. align is left, center or right about x. max_w cuts with an ellipsis. Returns the width drawn. |
-| `text_width(str [, font])` | Width of the text in pixels. |
-| `slot(name)` | Data from a built-in connector, or the data set linked to this widget's input of that name (without a source's private values); nil when there is none. The board's own sensors are `slot("sensors")` (`temp`, the room's temperature as best known, from a room sensor or else the panel's controller, and `temp_from`, `room` or `panel`; `panel_temp`, `chip_temp`, `battery_volts`, `battery_percent`, `battery_days` (about how many days the battery has left, on battery only; `battery_days_from` says `settings` or, after a few days of readings, `measured`), `powered` (on USB or mains power), `computer` (a computer is connected over USB), `wifi_rssi` (the last connection's signal, dBm), `last_fetch` (`ok`, or which sources failed), `fetched_at` (`HH:MM`, local, when a source last fetched), `read_at`, `history` for two days, `days` for 30) and, with a room sensor, `slot("room")` (`temp`, `humidity`, `read_at`). Temperatures are in °C; the chip's is not the room's. |
+| `text(x, y, value [, {font=, align=, max_w=, color=}])` | Text with y at the top of the line. align is left, center or right about x. max_w cuts with an ellipsis. The font is sans24 unless named. Returns the width drawn. |
+| `text_width(str [, font])` | Width of the text in pixels. The font is sans24 unless named. |
+| `slot(name)` | Data from a built-in connector (`weather`, `cal`, `sensors`), or the data set linked to this widget's input of that name (without a source's private values); nil when there is none. The board's own sensors are `slot("sensors")` (`temp`, the room's temperature as best known, from a room sensor or else the panel's controller, and `temp_from`, `room` or `panel`; `panel_temp`, `chip_temp`, `battery_volts`, `battery_percent`, `battery_days` (about how many days the battery has left, on battery only; `battery_days_from` says `settings` or, after a few days of readings, `measured`), `powered` (on USB or mains power), `computer` (a computer is connected over USB), `wifi_rssi` (the last connection's signal, dBm), `last_fetch` (`ok`, or which sources failed), `fetched_at` (`HH:MM`, local, when a source last fetched), `read_at`, `history` for two days, `days` for 30) and, with a room sensor, `slot("room")` (`temp`, `humidity`, `read_at`). Temperatures are in °C; the chip's is not the room's. |
 | `print(...)` | Write to the device log; in a preview, to its Log. Tables show their contents, three levels deep. |
 | `ctx.time([format])` | Local time with strftime codes aAbBdeHIjmMpSyY%. Default "%H:%M". nil if the clock is not set. Reading the hour or minute (H I M p S) makes the screen a clock: the device redraws it with a partial refresh every minute plugged in, every 3 minutes on battery, every 15 minutes or hourly on a low one. |
 | `ctx.battery()` | Returns percent, volts. nil if unknown. |
@@ -79,7 +81,7 @@ A script defines `render(ctx)`. The screen is WIDTH x HEIGHT (800 x 480), colour
 
 ## Modules
 
-Loaded with `local time = require("time/1")`, `require("text/1")`, `require("json/1")` or `require("qr/1")`. Dates are "YYYY-MM-DD" text in local time. The font defaults to sans18.
+Loaded with `local time = require("time/1")`, `require("text/1")`, `require("json/1")`, `require("qr/1")`, `require("xml/1")` or, in built-in code only and not in packages, `require("ical/1")`. Give text/1 another local name (`local words = ...`): `text` would hide the `text()` call. Dates are "YYYY-MM-DD" text in local time. In these calls (not in `text()`) the font defaults to sans18.
 
 | Call | What it does |
 |---|---|
@@ -94,7 +96,7 @@ Loaded with `local time = require("time/1")`, `require("text/1")`, `require("jso
 | `text.wrap(str, max_w [, {font=, lines=}])` | Lines no wider than max_w; with lines, the last kept ends in an ellipsis if text is left over. |
 | `text.shorten(str, max_w [, font])` | The text cut to fit, ending in an ellipsis when cut. |
 | `text.fit(str, max_w [, fonts])` | The first font, largest first, in which the text fits on one line, or nil. Default: bold48, bold32, bold24, sans24, sans18. |
-| `text.height(font)` | The font's line height in pixels. |
+| `text.height(font)` | The font's line height in pixels: sans18 22, sans24 and bold24 29, bold32 38, bold48 57, digits128 150. |
 | `xml.events(text)` | An iterator, `for kind, value, attributes in xml.events(text)`: "start", the tag's name and a table of its attributes; "end" and the name; "text" and the text (entities decoded; CDATA included). No tree: a feed costs no more memory than its largest text. Names are as written (`dc:creator`). A document with a DTD, or one that is not well formed, is an error where it is found. Up to 512 KB, 32 tags deep. |
 | `ical.parse(text [, days])` | Reads one whole iCalendar text in the device's time zone, as the calendar slot is read, and gives the same table: `today`, `tomorrow` ("YYYY-MM-DD"), `events` (each `date`, `title`, `all_day`, and where they apply `start`, `end` and `until`), `more`, `skipped`, `incomplete`, and for month and year views `first` ("YYYY-MM-DD", 37 days ago), `busy` (a digit a day from `first` to a year ahead: the events that day, 9 for nine or more) and `days` (up to three titles a day from `first` to six weeks ahead: `d` days from `first`, `s` the title cut to 24 bytes, `t` its start). `days` (1 to 31, default 8) is how far ahead events are listed. nil and a message if the text is not one whole calendar; an error if the clock is not set. Up to 512 KB. |
 | `json.decode(text)` | A Lua value, or nil and a message if it is not valid JSON. null becomes nil. |

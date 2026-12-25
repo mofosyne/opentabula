@@ -49,4 +49,11 @@ cmp -s "$tmp/hello.zip" site/packages/hello.zip \
   || { rm -r "$tmp"; echo "site/packages/hello.zip is out of date: run $emu package build layouts/packages/hello -o site/packages/hello.zip"; exit 1; }
 rm -r "$tmp"
 
+echo "== the example in docs/make-a-widget.md draws and makes a package"
+example="$(mktemp -d)"
+python3 -I tools/doc-example.py "$example"
+"$emu" check "$example/draw.lua" && "$emu" package build "$example/package" -o "$example.zip" > /dev/null \
+  || { echo "the example in docs/make-a-widget.md does not work"; exit 1; }
+rm -r "$example" "$example.zip"
+
 echo "all checks passed"
