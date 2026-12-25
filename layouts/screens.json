@@ -9,7 +9,7 @@
       "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua", "every_minutes": 180 }],
       "widgets": [
         { "script": "../widgets/clock.lua", "at": [0, 0], "size": [14, 8], "settings": { "indoor": false } },
-        { "script": "../widgets/now.lua", "at": [14, 0], "size": [6, 8], "inputs": { "weather": "forecast" } },
+        { "script": "../widgets/now.lua", "at": [14, 0], "size": [6, 8], "inputs": { "weather": "forecast" }, "settings": { "indoor": false } },
         { "script": "../widgets/sensors.lua", "at": [0, 8], "size": [20, 6], "settings": { "show": "temperature", "title": "Inside" }, "border": "top" },
         { "script": "../widgets/days.lua", "at": [0, 14], "size": [20, 6], "inputs": { "weather": "forecast" }, "border": "top" }
       ]
@@ -25,7 +25,7 @@
       "sources": [{ "id": "forecast", "script": "../sources/open-meteo.lua" }],
       "widgets": [
         { "script": "../widgets/title.lua", "at": [0, 0], "size": [20, 3], "inputs": { "weather": "forecast" }, "border": "bottom" },
-        { "script": "../widgets/now.lua", "at": [0, 3], "size": [12, 8], "inputs": { "weather": "forecast" }, "border": "right" },
+        { "script": "../widgets/now.lua", "at": [0, 3], "size": [12, 8], "inputs": { "weather": "forecast" }, "settings": { "today": false }, "border": "right" },
         { "script": "../widgets/today.lua", "at": [12, 3], "size": [8, 8], "inputs": { "weather": "forecast" } },
         { "script": "../widgets/days.lua", "at": [0, 11], "size": [20, 8], "inputs": { "weather": "forecast" }, "border": "top" },
         { "script": "../widgets/status.lua", "at": [0, 19], "size": [20, 1], "inputs": { "weather": "forecast" } }
@@ -154,7 +154,7 @@
       "widgets": [
         { "script": "../widgets/clock.lua", "at": [0, 0], "size": [2, 1] },
         { "script": "../widgets/readings.lua", "at": [0, 1], "size": [2, 3], "inputs": { "readings": "home" } },
-        { "script": "../widgets/now.lua", "at": [2, 0], "size": [2, 2], "inputs": { "weather": "forecast" } },
+        { "script": "../widgets/now.lua", "at": [2, 0], "size": [2, 2], "inputs": { "weather": "forecast" }, "settings": { "today": false } },
         { "script": "../widgets/days.lua", "at": [2, 2], "size": [2, 2], "inputs": { "weather": "forecast" }, "settings": { "today": true } }
       ]
     }
