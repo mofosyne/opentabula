@@ -9,6 +9,8 @@ const logBox = $("log");
 let port = null;
 let writer = null;
 let reading = false;
+let stop = null;  // ends what reads and writes the port
+let running = [];
 let tunnel = null;
 
 // Waiting for the device to answer a package line.
@@ -124,7 +126,7 @@ async function readLoop() {
   reading = true;
   while (reading && port?.readable) {
     const decoder = new TextDecoderStream();
-    const done = port.readable.pipeTo(decoder.writable).catch(() => {});
+    const done = port.readable.pipeTo(decoder.writable, { signal: stop.signal }).catch(() => {});
     const reader = decoder.readable.getReader();
     try {
       while (reading) {
@@ -138,7 +140,7 @@ async function readLoop() {
         }
       }
     } catch (e) {
-      log(`\n[read error: ${e.message}; reading on]\n`);
+      if (reading) log(`\n[read error: ${e.message}; reading on]\n`);
     } finally {
       reader.releaseLock();
       await done;
@@ -156,13 +158,14 @@ async function connect() {
     port = null;
     return;
   }
+  stop = new AbortController();
   const encoder = new TextEncoderStream();
-  encoder.readable.pipeTo(port.writable).catch(() => {});
+  const sent = encoder.readable.pipeTo(port.writable, { signal: stop.signal }).catch(() => {});
   writer = encoder.writable.getWriter();
   tunnel = new Tunnel((line) => writer ? writer.write(line + "\n") : Promise.reject(new Error("not connected")));
   setConnected(true);
   log("[connected]\n");
-  readLoop();
+  running = [sent, readLoop()];
   port.addEventListener("disconnect", () => {
     closePages();
     setConnected(false);
@@ -198,15 +201,17 @@ function hidePages() {
 async function disconnect() {
   closePages();
   reading = false;
-  try {
-    await writer?.close();
-  } catch {}
+  // The port closes only once nothing reads or writes it.
+  stop?.abort();
+  await Promise.all(running);
   try {
     await port?.close();
-  } catch {}
+    log("[disconnected]\n");
+  } catch (e) {
+    log(`[could not close the port: ${e.message}; close this tab to free it]\n`);
+  }
   port = writer = null;
   setConnected(false);
-  log("[disconnected]\n");
 }
 
 // A command line for the device's console. Fields are separated by tabs so

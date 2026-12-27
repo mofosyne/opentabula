@@ -105,6 +105,25 @@ async function connected() {
   return device;
 }
 
+// The installer opens the port itself, and cannot while this page has it open: from the setup
+// below, or left so by an install that failed. Closed while the browser asks for the port.
+async function release() {
+  $("port-note").hidden = true;
+  const ours = device;
+  device = null;
+  try {
+    if (ours) await ours.close().catch(() => {});
+    for (const port of await navigator.serial.getPorts()) {
+      if (port.readable || port.writable) await port.close();
+    }
+  } catch {
+    $("port-note").hidden = false;
+  }
+}
+document.querySelector("esp-web-install-button").addEventListener("click", () => {
+  if ("serial" in navigator) release();
+}, true);
+
 // The networks the device sees, as buttons that fill in the name.
 async function scan() {
   const state = $("scan-state"), list = $("networks");

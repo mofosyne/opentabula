@@ -87,6 +87,13 @@ installed packages, which would run beside the helper's USB connection and could
 firmware uploads (512 KB at most), for which there is the installer. Built 2026-12-27, tried in a browser against a
 stand-in (`tools/test-tunnel.js`), not yet on the board.
 
+## When the installer fails
+
+The [installer page](https://mofosyne.github.io/opentabula/install.html) has a **Debug log**: what the flashing
+tool said and each opening and closing of the USB port, to copy or save. It has no passwords, but it has the
+board's MAC address. "The port is already open" meant that the same page still held the port, from its setup
+section or a failed install; the page now gives it back (`tools/test-port.js`).
+
 ## Known gaps
 
 - Deep sleep is new; battery life in normal use is not measured ([sleep.md](sleep.md)).

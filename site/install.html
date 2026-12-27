@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
 <title>Install OpenTabula</title>
 <link rel="stylesheet" href="style.css">
+<script src="debuglog.js"></script>
 <script type="module" src="esp-web-tools/install-button.js"></script>
 </head>
 <body>
@@ -22,10 +23,19 @@
   <span slot="unsupported" class="note">Your browser cannot talk to USB devices. Use Chrome or Edge on a desktop computer.</span>
   <span slot="not-allowed" class="note">This page must be opened over HTTPS.</span>
 </esp-web-install-button></p>
+<p class="note" id="port-note" hidden role="alert">This page still has the USB port open from before. Reload it, then connect again.</p>
 <div class="next" id="next" hidden role="status"><strong>Installed.</strong> Next, set it up.
   <a class="button" href="#setup">Set up</a>
   <span class="muted">If the screen does not change, press <kbd>RESET</kbd> on the XIAO module first.</span></div>
 <p class="muted" id="version">Version: loading...</p>
+<details>
+  <summary>Debug log</summary>
+  <p class="muted">What the installer did, for when it fails. It stays on this page unless you copy or save it. It has no
+  passwords; it does have the board's chip details and MAC address.</p>
+  <pre id="debug-log"></pre>
+  <p class="row"><button id="debug-copy" class="secondary">Copy</button>
+  <button id="debug-save" class="secondary">Save</button> <span id="debug-state" class="muted" role="status"></span></p>
+</details>
 <script src="version.js"></script>
 <script src="install.js"></script>
 

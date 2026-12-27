@@ -6,7 +6,13 @@
   const next = document.getElementById("next");
   const watch = dialog => {
     let finished = false;
+    let last = "";
     const timer = setInterval(() => {
+      const { state, message } = dialog._installState ?? {};
+      if (state && `${state}: ${message}` !== last && state !== "writing") {
+        last = `${state}: ${message}`;
+        window.debugNote?.(`installer, ${last}`);
+      }
       if (dialog._installState && dialog._installState.state === "finished") finished = true;
     }, 500);
     dialog.addEventListener("closed", () => {

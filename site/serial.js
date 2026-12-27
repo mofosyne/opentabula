@@ -8,6 +8,8 @@ export class Device {
     this.port = null;
     this.writer = null;
     this.heard = "";
+    this.stop = null;
+    this.done = [];
   }
 
   // The port the installer was given, if it is the only one this page may use; else the
@@ -20,18 +22,29 @@ export class Device {
     } catch (e) {
       if (!/already open/i.test(e.message)) throw e;
     }
+    this.stop = new AbortController();
     const encoder = new TextEncoderStream();
-    encoder.readable.pipeTo(this.port.writable).catch(() => {});
+    const sent = encoder.readable.pipeTo(this.port.writable, { signal: this.stop.signal }).catch(() => {});
     this.writer = encoder.writable.getWriter();
-    this.read();
+    this.done = [sent, this.read(this.stop.signal)];
+  }
+
+  // Gives the port back, so the installer can open it. A port closes only once nothing reads or
+  // writes it.
+  async close() {
+    const port = this.port;
+    this.stop?.abort();
+    this.port = this.writer = null;
+    await Promise.all(this.done);
+    await port?.close();
   }
 
   // Until the port is gone. A read error such as a buffer overrun is not the end: the port
   // then offers a new stream (seen while the device starts Wi-Fi).
-  async read() {
-    while (this.port?.readable) {
+  async read(signal) {
+    while (!signal.aborted && this.port?.readable) {
       const decoder = new TextDecoderStream();
-      const piped = this.port.readable.pipeTo(decoder.writable).catch(() => {});
+      const piped = this.port.readable.pipeTo(decoder.writable, { signal }).catch(() => {});
       const reader = decoder.readable.getReader();
       try {
         for (;;) {
@@ -48,7 +61,7 @@ export class Device {
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    this.writer = null;
+    if (!signal.aborted) this.writer = null;
   }
 
   get connected() {
