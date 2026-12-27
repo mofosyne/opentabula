@@ -67,7 +67,7 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     and with a source added and linked on the board.
 
 15. **Setting up over the access point without the code** (2026-12-27, host tests and a browser against a
-    stand-in only). **To try:** the phone's "Sign in to network" page opens on Wi-Fi and joins a network with
+    stand-in only). **To try:** after scanning the one QR code, the phone's "Sign in to network" page opens (iPhone and Android) on Wi-Fi and joins a network with
     no code typed; a scene, a location and a calendar set first are there after joining; a wrong Wi-Fi password
     brings the access point back and the phone can rejoin (it now takes one client); on the home network a
     change still needs the code; the status bar shows by default.

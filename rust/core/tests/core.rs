@@ -543,7 +543,6 @@ fn hidden_secrets() {
             address: "http://192.168.4.1/".into(),
             message: "W".repeat(100),
             join: code(n, dark),
-            open: code(n, dark),
             password: password.into(),
             closes_after_min: 10,
         };

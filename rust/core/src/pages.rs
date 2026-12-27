@@ -41,8 +41,6 @@ pub struct AccessPointInfo {
     pub join: QrCode,
     /// "http://192.168.4.1/"
     pub address: String,
-    /// Opens the page. Setting up here needs no code.
-    pub open: QrCode,
     /// For example why the last network was not joined.
     pub message: String,
     pub closes_after_min: u32,
@@ -50,8 +48,10 @@ pub struct AccessPointInfo {
 
 const MARGIN: i32 = 32;
 const VALUE_X: i32 = 230;
-/// Pixels per side.
+/// Pixels per side, on the settings page.
 const QR_MAX: usize = 200;
+/// The access point page has only one, so it is larger.
+const AP_QR_MAX: usize = 232;
 
 // Everything secret on the settings page is drawn inside this rectangle, and
 // nothing else is.
@@ -61,10 +61,11 @@ const SECRET_HEIGHT: i32 = 334;
 const SECRET_CENTER: i32 = 664;
 
 // The access point page: everything secret lies between these rows.
-const AP_TOP: i32 = 122;
+const AP_TOP: i32 = 100;
 const AP_BOTTOM: i32 = 400;
-const AP_COLUMN: [i32; 2] = [208, 592];
-const AP_COLUMN_WIDTH: i32 = 360;
+const AP_QR_CENTER: i32 = 180;
+const AP_QR_WIDTH: i32 = 2 * (AP_QR_CENTER - MARGIN);
+const AP_STEPS: i32 = 372;
 
 fn put(canvas: &mut Canvas, font: &Font, x: i32, y: i32, text: &str, right: i32) {
     canvas.text(font, x, y, text, Black, Align::Left, right - x);
@@ -84,13 +85,13 @@ fn centred(canvas: &mut Canvas, font: &Font, y: i32, text: &str) {
     centred_at(canvas, font, SECRET_CENTER, y, text, 2 * (SECRET_CENTER - SECRET_LEFT));
 }
 
-/// Draws a code centred on x, at most `QR_MAX` pixels wide. Returns its height.
-fn draw_qr(canvas: &mut Canvas, qr: &QrCode, x: i32, top: i32) -> i32 {
+/// Draws a code centred on x, at most `most` pixels wide. Returns its height.
+fn draw_qr(canvas: &mut Canvas, qr: &QrCode, x: i32, top: i32, most: usize) -> i32 {
     let n = qr.size;
-    if n == 0 || n > QR_MAX || qr.modules.len() < n * n {
+    if n == 0 || n > most || qr.modules.len() < n * n {
         return 0;
     }
-    let scale = (QR_MAX / n) as i32;
+    let scale = (most / n) as i32;
     let left = x - n as i32 * scale / 2;
     for (i, _) in qr.modules.iter().take(n * n).enumerate().filter(|(_, &dark)| dark) {
         let (row, column) = ((i / n) as i32, (i % n) as i32);
@@ -101,7 +102,7 @@ fn draw_qr(canvas: &mut Canvas, qr: &QrCode, x: i32, top: i32) -> i32 {
 
 /// Draws the QR code and access code, and returns where other text must end.
 fn draw_secrets(canvas: &mut Canvas, info: &SettingsInfo) -> i32 {
-    let height = draw_qr(canvas, &info.qr, SECRET_CENTER, 96);
+    let height = draw_qr(canvas, &info.qr, SECRET_CENTER, 96, QR_MAX);
     if height == 0 && info.code.is_empty() {
         return WIDTH - MARGIN;
     }
@@ -189,15 +190,18 @@ pub fn draw_access_point(canvas: &mut Canvas, info: &AccessPointInfo) {
     canvas.clear(White);
     put(canvas, font::bold32(), MARGIN, 20, "Access point", WIDTH - MARGIN);
     canvas.fill_rect(MARGIN, 70, WIDTH - 2 * MARGIN, 2, Black);
-    let [first, second] = AP_COLUMN;
-    centred_at(canvas, font::bold24(), first, 86, "1. Join this Wi-Fi", AP_COLUMN_WIDTH);
-    centred_at(canvas, font::bold24(), second, 86, "2. Open the page", AP_COLUMN_WIDTH);
+    draw_qr(canvas, &info.join, AP_QR_CENTER, 104, AP_QR_MAX);
+    centred_at(canvas, font::sans18(), AP_QR_CENTER, 344, &info.ssid, AP_QR_WIDTH);
+    centred_at(canvas, font::bold24(), AP_QR_CENTER, 368, &info.password, AP_QR_WIDTH);
 
-    draw_qr(canvas, &info.join, first, 128);
-    draw_qr(canvas, &info.open, second, 128);
-    centred_at(canvas, font::sans18(), first, 338, &info.ssid, AP_COLUMN_WIDTH);
-    centred_at(canvas, font::bold24(), first, 364, &info.password, AP_COLUMN_WIDTH);
-    centred_at(canvas, font::sans18(), second, 338, &info.address, AP_COLUMN_WIDTH);
+    // The QR code can only join; the phone then opens the page itself (its check for internet is
+    // sent there), or the person types the address.
+    let edge = WIDTH - MARGIN;
+    put(canvas, font::bold24(), AP_STEPS, 120, "1. Scan to join this Wi-Fi", edge);
+    put(canvas, font::sans18(), AP_STEPS, 154, "Or use the name and password below it.", edge);
+    put(canvas, font::bold24(), AP_STEPS, 212, "2. The setup page opens", edge);
+    put(canvas, font::sans18(), AP_STEPS, 246, "Tap \"Sign in\" if the phone asks. If not, go to:", edge);
+    put(canvas, font::bold24(), AP_STEPS, 280, &info.address, edge);
 
     centred_at(canvas, font::sans18(), WIDTH / 2, 404, &info.message, WIDTH - 2 * MARGIN);
     canvas.fill_rect(MARGIN, HEIGHT - 52, WIDTH - 2 * MARGIN, 1, Black);
@@ -206,8 +210,8 @@ pub fn draw_access_point(canvas: &mut Canvas, info: &AccessPointInfo) {
     put(canvas, font::sans18(), MARGIN, HEIGHT - 40, &footer, WIDTH - MARGIN);
 }
 
-/// Paints over both QR codes and the password.
+/// Paints over the QR code and the password.
 pub fn hide_access_point_secrets(canvas: &mut Canvas) {
     canvas.fill_rect(0, AP_TOP, WIDTH, AP_BOTTOM - AP_TOP, White);
-    centred_at(canvas, font::sans24(), WIDTH / 2, 240, "QR codes and password hidden on the web", WIDTH - 2 * MARGIN);
+    centred_at(canvas, font::sans24(), WIDTH / 2, 240, "QR code and password hidden on the web", WIDTH - 2 * MARGIN);
 }

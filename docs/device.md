@@ -52,10 +52,10 @@ needs one more USB flash first ([updates.md](updates.md)). USB flashing always w
 
 ## Access point
 
-For setup without USB, or away from a known network. The panel shows two QR
-codes: the first joins the board's own Wi-Fi (a new name and password each
-time), the second opens the settings page at `http://192.168.4.1/`. Most phones offer to open
-that page by themselves ("Sign in to network"). It starts by itself when no network has been set.
+For setup without USB, or away from a known network. The panel shows a QR
+code that joins the board's own Wi-Fi (a new name and password each time). A Wi-Fi QR code cannot
+also open a page, but the phone's own check for internet is sent to the settings page, so most phones
+offer to open it ("Sign in to network"). If not, go to `http://192.168.4.1/`, also on the panel. It starts by itself when no network has been set.
 
 **Nothing needs a code there:** joining already took the password shown on the panel, the device is on
 no other network meanwhile, and one phone or computer can join at a time. Wi-Fi is all that has to be
