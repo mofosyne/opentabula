@@ -2,12 +2,14 @@
 // reads the browser's location. Nothing is sent anywhere except to the device.
 
 import { screenPicker } from "./screens.js";
+import { Tunnel, showPages } from "./tunnel.js";
 
 const $ = (id) => document.getElementById(id);
 const logBox = $("log");
 let port = null;
 let writer = null;
 let reading = false;
+let tunnel = null;
 
 // Waiting for the device to answer a package line.
 let heard = "";
@@ -128,10 +130,11 @@ async function readLoop() {
       while (reading) {
         const { value, done: finished } = await reader.read();
         if (finished) break;
-        if (value) {
-          log(value);
-          hear(value);
-          hearStatus(value);
+        const text = value && (tunnel?.hear(value) ?? value);
+        if (text) {
+          log(text);
+          hear(text);
+          hearStatus(text);
         }
       }
     } catch (e) {
@@ -147,7 +150,7 @@ async function readLoop() {
 async function connect() {
   try {
     port = await navigator.serial.requestPort();
-    await port.open({ baudRate: 115200 });
+    await port.open({ baudRate: 115200, bufferSize: 65536 });
   } catch (e) {
     $("usb-state").textContent = `Could not connect: ${e.message}`;
     port = null;
@@ -156,16 +159,44 @@ async function connect() {
   const encoder = new TextEncoderStream();
   encoder.readable.pipeTo(port.writable).catch(() => {});
   writer = encoder.writable.getWriter();
+  tunnel = new Tunnel((line) => writer ? writer.write(line + "\n") : Promise.reject(new Error("not connected")));
   setConnected(true);
   log("[connected]\n");
   readLoop();
   port.addEventListener("disconnect", () => {
+    closePages();
     setConnected(false);
     log("\n[device disconnected]\n");
   });
 }
 
+// The device's own pages, on this page: they go with the connection.
+async function openPages() {
+  const state = $("pages-state");
+  state.textContent = "Loading from the device...";
+  try {
+    await showPages($("pages"), () => tunnel);
+    $("pages").hidden = false;
+    $("close-pages").hidden = false;
+    $("pages").addEventListener("load", () => { if (tunnel) state.textContent = ""; }, { once: true });
+  } catch (e) {
+    state.textContent = `Could not open them: ${e.message}`;
+  }
+}
+function closePages() {
+  tunnel?.close();
+  tunnel = null;
+  hidePages();
+}
+function hidePages() {
+  $("pages").hidden = true;
+  $("pages").removeAttribute("src");
+  $("close-pages").hidden = true;
+  $("pages-state").textContent = "";
+}
+
 async function disconnect() {
+  closePages();
   reading = false;
   try {
     await writer?.close();
@@ -212,6 +243,8 @@ function init() {
   }
   $("connect").addEventListener("click", connect);
   $("disconnect").addEventListener("click", disconnect);
+  $("open-pages").addEventListener("click", openPages);
+  $("close-pages").addEventListener("click", hidePages);
   $("send-package").addEventListener("click", sendPackage);
 
   $("send-wifi").addEventListener("click", () => {

@@ -39,6 +39,7 @@ pub mod sha256;
 pub mod sleep;
 pub mod slots;
 pub mod text;
+pub mod tunnel;
 pub mod usbprobe;
 pub mod webapi;
 pub mod xml;

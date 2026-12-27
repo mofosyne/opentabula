@@ -1,0 +1,120 @@
+// The helper's USB tunnel in a real browser, without a board: a made-up serial port leads to the
+// device end of the tunnel (rust/core/examples/tunnel.rs), which asks a made-up device web
+// server. Bytes are lost and log lines mixed in on the way, as on a cable.
+// Needs Playwright: cargo build --example tunnel in rust/core, then node tools/test-tunnel.js
+const assert = require("assert"), fs = require("fs"), http = require("http"), path = require("path");
+const { spawn } = require("child_process");
+const { chromium } = require("playwright");
+const root = path.join(__dirname, "..");
+const read = (file) => fs.readFileSync(path.join(root, file));
+
+const posts = [];
+const status = { setup: true, usb: true, ssid: "", page: "main", access_point: false, ip: "", hostname: "opentabula-1a2b", name: null,
+  name_state: "", place: "Home", password_set: false, status_bar: "always", calendar_set: false, calendar_keep: false, schedule: "",
+  firmware_version: "test", firmware_note: "", uptime_s: 1, battery_percent: null, rssi: 0, screen_version: 1 };
+const index = read("firmware/web/index.html").toString();
+const header = index.split("<!--header-->")[1].split("<!--/header-->")[0];
+const screens = JSON.parse(read("layouts/screens.json"));
+const device = http.createServer((request, response) => {
+  const parts = [];
+  request.on("data", (part) => parts.push(part)).on("end", () => {
+    const body = Buffer.concat(parts), at = request.url.split("?")[0];
+    const give = (type, what) => { response.setHeader("Content-Type", type); response.end(what); };
+    if (request.headers["x-usb"] !== "example") { response.statusCode = 401; return response.end("not over USB"); }
+    if (at === "/preview") return give("application/json", JSON.stringify({ image: "data:image/png;base64," + read("docs/screens/month.png").toString("base64") }));
+    if (request.method === "POST") { posts.push({ at, code: request.headers["x-code"], body }); return give("text/plain", "Saved.\n"); }
+    if (at === "/") return give("text/html; charset=utf-8", index);
+    if (at === "/editor") return give("text/html; charset=utf-8", read("rust/emulator/src/editor.html").toString().replace("<!--header-->", () => header));
+    if (at === "/status.json") return give("application/json", JSON.stringify(status));
+    if (at === "/screens.json") return give("application/json", JSON.stringify(screens));
+    if (at === "/scenes.json") return give("application/json", JSON.stringify({ slot: 0, scenes: [screens[0].scene, null, null, null] }));
+    if (at === "/widgets.json") return give("application/json", JSON.stringify({ widgets: [], sources: [], builtin: [], scene: "", needs_code: true }));
+    if (at === "/screen.png") return give("image/png", read("docs/screens/indoors.png"));
+    response.statusCode = 404; response.end("no");
+  });
+});
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml" };
+const site = http.createServer((request, response) => {
+  // Under a folder, as on GitHub Pages.
+  let at = request.url.split("?")[0].replace(/^\/opentabula\//, "");
+  if (at === "screens.json") at = "../layouts/screens.json";
+  else if (at.startsWith("screens/")) at = "../docs/" + at;
+  try {
+    const bytes = read("site/" + at);
+    response.setHeader("Content-Type", TYPES[path.extname(at)] ?? "application/octet-stream");
+    response.end(bytes);
+  } catch { response.statusCode = 404; response.end(); }
+});
+const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", () => done(server.address().port)));
+
+(async () => {
+  const cable = spawn(path.join(root, "rust/core/target/debug/examples/tunnel"), [`127.0.0.1:${await listen(device)}`]);
+  const sitePort = await listen(site);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 1100 } });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.exposeFunction("toDevice", (text) => { cable.stdin.write(text); });
+    await page.addInitScript(() => {
+      if (window !== top) return;
+      let controller;
+      window.fromDevice = (text) => controller?.enqueue(new TextEncoder().encode(text));
+      const port = Object.assign(new EventTarget(), {
+        async open() {
+          port.readable = new ReadableStream({ start(c) { controller = c; } });
+          port.writable = new WritableStream({ write: (bytes) => window.toDevice(new TextDecoder().decode(bytes)) });
+        },
+        async close() { port.readable = null; },
+      });
+      Object.defineProperty(navigator, "serial", { value: { requestPort: async () => port, getPorts: async () => [] } });
+    });
+    let count = 0, damaged = 0;
+    cable.stdout.on("data", (bytes) => {
+      let text = bytes.toString();
+      if (++count % 7 === 0) { text = text.slice(0, 40) + text.slice(43); damaged++; }  // lost bytes
+      if (count % 5 === 0) text = "I (123) wifi: a log line\r\n" + text;
+      page.evaluate((t) => window.fromDevice(t), text).catch(() => {});
+    });
+    await page.goto(`http://127.0.0.1:${sitePort}/opentabula/helper.html`);
+    await page.click("#connect");
+    const started = Date.now();
+    await page.click("#open-pages");
+    const pages = page.frameLocator("#pages");
+    await pages.locator("#wifi-form [name=ssid]").waitFor({ timeout: 30000 });
+    console.log(`the device page came in ${Date.now() - started} ms`);
+    assert(!(await pages.locator("#code").isVisible()), "no code is asked for");
+    if (process.argv[2]) await page.screenshot({ path: process.argv[2], fullPage: true });
+    await pages.locator("#wifi-form [name=ssid]").fill("Café & Co");
+    await pages.locator("#wifi-form [name=password]").fill("12345678");
+    await pages.locator("#wifi-form button").click();
+    await pages.locator("#wifi-form .result", { hasText: "Saved." }).waitFor();
+    assert.deepEqual([posts[0].at, posts[0].code, new URLSearchParams(posts[0].body.toString()).get("ssid")], ["/settings/wifi", "setup", "Café & Co"]);
+    // A larger body, whole.
+    const big = Buffer.from(Array.from({ length: 20000 }, (_, i) => (i * 7) & 255));
+    await pages.locator("#package-file").evaluate((e) => { e.closest("details").open = true; });
+    await pages.locator("#package-file").setInputFiles({ name: "a.zip", mimeType: "application/zip", buffer: big });
+    await pages.locator("#package-upload").click();
+    await pages.locator("#package-result", { hasText: "Saved." }).waitFor({ timeout: 30000 });
+    assert(posts.at(-1).body.equals(big), "the package arrived whole");
+    // Links stay on the device; a link of its own code too.
+    await pages.locator("nav >> text=Screens").click();
+    await pages.locator("#ready-screens article").first().waitFor({ timeout: 30000 });
+    await pages.locator("#ready-screens article", { hasText: "Year" }).getByText("Copy and edit").click();
+    await pages.locator("#copy-note", { hasText: "A copy of Year" }).waitFor({ timeout: 30000 });
+    await pages.locator("nav >> text=Home").click();
+    await pages.locator("#screen").waitFor({ timeout: 30000 });
+    const log = await page.locator("#log").textContent();
+    assert(log.includes("a log line") && !log.includes("~web"), "the log has the device's lines, not the tunnel's");
+    await page.click("#disconnect");
+    assert(!(await page.locator("#pages").isVisible()));
+    assert(damaged > 0, "nothing was damaged: the test tested less");
+    assert.deepEqual(errors, []);
+    console.log(`ok: ${count} pieces, ${damaged} damaged`);
+  } finally {
+    await browser.close();
+    cable.kill();
+    device.close();
+    site.close();
+  }
+})().catch((e) => { console.error(e); process.exit(1); });

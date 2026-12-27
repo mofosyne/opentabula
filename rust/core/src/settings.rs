@@ -50,6 +50,11 @@ pub fn is_setup(access_point: bool, host: Option<&str>, ip: &str, names: &[&str]
         })
 }
 
+/// Whether two texts are the same, without the time taken saying how much of them is.
+pub fn same_text(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |difference, (a, b)| difference | (a ^ b)) == 0
+}
+
 /// Seconds on a clock that only moves forward, from the first time it is asked.
 fn steady_seconds() -> u64 {
     use std::sync::OnceLock;

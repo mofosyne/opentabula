@@ -67,6 +67,17 @@ joins can therefore also see private data, such as the calendar, and set the adm
 The weather does not update while it is on. It closes with the middle button, after 10
 minutes without a change, or when a new network has been joined.
 
+## Over USB
+
+The website's helper (<https://mofosyne.github.io/opentabula/helper.html>, Chrome or Edge on a desktop) can show
+the device's own pages over the USB cable: connect, then "Open them here". It needs no Wi-Fi and no code, like the
+USB console. A service worker on the helper's page takes each request the pages make and sends it as console
+lines; the device asks its own web server and sends the answer back in checked parts
+(`rust/core/src/tunnel.rs` describes the lines). Nothing of it goes to the website. Not over USB: the pages of
+installed packages, which would run beside the helper's USB connection and could press the approval button; and
+firmware uploads (512 KB at most), for which there is the installer. Built 2026-12-27, tried in a browser against a
+stand-in (`tools/test-tunnel.js`), not yet on the board.
+
 ## Known gaps
 
 - Deep sleep is new; battery life in normal use is not measured ([sleep.md](sleep.md)).

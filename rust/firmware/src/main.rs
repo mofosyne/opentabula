@@ -39,6 +39,7 @@ mod powerpin;
 mod sensors;
 mod sleep;
 mod store;
+mod tunnel;
 mod update;
 mod usbprobe;
 mod web;

@@ -335,7 +335,7 @@
     }
     const asked = location.hash.slice(5);
     // The scenes are in the editor now.
-    if (asked === "scenes") return location.replace("/editor");
+    if (asked === "scenes") return location.replace("editor");
     tab = TABS.includes(asked) ? asked : "home";
     showTab();
     if (tab === "data") loadData();
@@ -627,7 +627,7 @@
   }
   function editScreen(what) {
     // The one-time code goes along, as in the QR code; a password never goes into an address.
-    location.href = `/editor#${what}` + (code() && !hasPassword ? `&code=${encodeURIComponent(code())}` : "");
+    location.href = `editor#${what}` + (code() && !hasPassword ? `&code=${encodeURIComponent(code())}` : "");
   }
   async function loadScreens() {
     try {
@@ -837,14 +837,18 @@
       }
     });
   }
-  // The first look over the device's own access point: Wi-Fi first and open, on the settings tab.
-  function startSetup() {
+  // The first look over the device's own access point, or over USB: no code. Wi-Fi comes first
+  // and open, on the settings tab, unless the device is on USB and has a network.
+  function startSetup(status) {
+    document.getElementById("intro").textContent = "Open a group to change it.";
+    document.getElementById("wifi-warning").hidden = true;
+    if (status.usb && status.ssid) return;
+    if (status.usb) document.getElementById("setup-intro").textContent = "Wi-Fi is all the device needs.";
     const wifi = document.getElementById("wifi-form").closest("details");
     document.querySelector('section[data-tab="settings"] .locked details').before(wifi);
     wifi.open = true;
     document.getElementById("intro").hidden = true;
     document.getElementById("setup-intro").hidden = false;
-    document.getElementById("wifi-warning").hidden = true;
     if (!location.hash) location.replace("#tab=settings");
   }
   async function refresh() {
@@ -857,8 +861,8 @@
       // With an admin password the settings can be used at any time.
       hasPassword = status.password_set === true;
       scheduled = !!status.schedule;
-      usable = open || status.password_set === true;
-      if (status.setup === true && !setup) startSetup();
+      usable = open || status.setup === true || status.password_set === true;
+      if (status.setup === true && !setup) startSetup(status);
       setup = status.setup === true;
       showTab();
       // The C++ firmware, which shares this page, has no editors.

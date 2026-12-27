@@ -32,6 +32,16 @@ OpenTabula, not in download mode.</p>
 or set up from a phone with the device's access point instead (middle button, then top button).</p>
 
 <fieldset>
+  <legend>The device's own pages</legend>
+  <p class="muted">Its screens, editor and settings, over the USB cable: no Wi-Fi and no code needed. What the device asks
+  on its screen is still answered with its button. Needs firmware from 27 December 2026 or later.</p>
+  <p class="row"><button data-needs-port id="open-pages" disabled>Open them here</button>
+  <button id="close-pages" class="secondary" hidden>Close</button>
+  <span id="pages-state" class="muted" role="status"></span></p>
+  <iframe id="pages" title="The device's own pages" hidden></iframe>
+</fieldset>
+
+<fieldset>
   <legend>Wi-Fi</legend>
   <div class="row">
     <label>Network name <input id="ssid" autocomplete="off" spellcheck="false"></label>

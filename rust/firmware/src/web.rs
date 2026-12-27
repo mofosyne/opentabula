@@ -171,9 +171,17 @@ fn screen(shared: &Mutex<Shared>, code: &str, setup: bool) -> Result<Vec<u8>, Re
     Ok(encode_png(&copy))
 }
 
-/// Whether this request is part of setting up over the device's own access point, where nothing
-/// needs a code. Locks `shared`.
+/// Whether this request came over USB (tunnel.rs).
+fn over_usb(request: &Request<&mut EspHttpConnection>) -> bool {
+    crate::tunnel::is_ours(request.header(crate::tunnel::HEADER))
+}
+
+/// Whether this request is part of setting up over USB or the device's own access point, where
+/// nothing needs a code. Locks `shared`.
 fn setting_up(shared: &Mutex<Shared>, request: &Request<&mut EspHttpConnection>) -> bool {
+    if over_usb(request) {
+        return true;
+    }
     let s = shared.lock().unwrap();
     let names = [s.hostname.as_str(), s.chosen_name.as_deref().unwrap_or("")];
     is_setup(s.access_point, request.header("Host"), &s.ip, &names)
@@ -192,7 +200,7 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, a
         };
     }
     let own_link = s.access_point;
-    let answer = accept_change(endpoint, &mut s.access, code, form, own_link, setup);
+    let answer = accept_change(endpoint, &mut s.access, code, form, own_link || setup, setup);
     let reply = match answer {
         Ok((change, mut reply)) => {
             let approved = approve && s.access.used_password();
@@ -455,7 +463,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         },
         Endpoint::Status => {
             let mut status = shared.lock().unwrap().status();
-            status.set("setup", setting_up(shared, &request));
+            status.set("setup", setting_up(shared, &request)).set("usb", over_usb(&request));
             let json = to_json(&status);
             reply(request, 200, route.content_type, json.as_bytes())
         }

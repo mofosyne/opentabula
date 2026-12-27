@@ -77,6 +77,11 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     edit" and save; Show with a schedule set; a calendar set: pictures come without the code and show made-up
     events only.
 
+17. **The device's pages over USB** (2026-12-27, a browser against a stand-in only). **To try:** the helper's
+    "Open them here" with no Wi-Fi set, on Wi-Fi, and with the access point on; how long a page takes; while a
+    fetch or a redraw runs; the console commands and sending a package as before (the port is now read by its own
+    thread); unplugging in the middle; a change over the network still needs the code.
+
 ## Build next (needs the board)
 
 0. **Firmware updates** (`docs/updates.md`): upload, rollback and updating from the website
