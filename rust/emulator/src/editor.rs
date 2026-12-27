@@ -313,6 +313,42 @@ mod tests {
         }
     }
 
+    /// The value with the keys of each map in order, to compare what they say.
+    fn sorted(value: &Value) -> Value {
+        match value {
+            Value::Map(entries) => {
+                let mut entries: Vec<_> = entries.iter().map(|(k, v)| (k.clone(), sorted(v))).collect();
+                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                Value::Map(entries)
+            }
+            Value::List(items) => Value::List(items.iter().map(sorted).collect()),
+            other => other.clone(),
+        }
+    }
+
+    /// A scene that counts blocks, in cells, as `inCells` of the device page does it.
+    fn in_cells(scene: &Value) -> Value {
+        if scene.get("grid").is_some() {
+            return scene.clone();
+        }
+        let scaled = |v: &Value| Value::List(v.items().iter().map(|n| Value::Int(n.as_int().unwrap() * 5)).collect());
+        let widgets: Vec<Value> = scene
+            .get("widgets")
+            .unwrap()
+            .items()
+            .iter()
+            .map(|w| {
+                let mut w = w.clone();
+                let (at, size) = (scaled(w.get("at").unwrap()), scaled(w.get("size").unwrap()));
+                w.set("at", at).set("size", size);
+                w
+            })
+            .collect();
+        let mut out = scene.clone();
+        out.set("grid", vec![Value::Int(40), Value::Int(24)]).set("widgets", widgets);
+        out
+    }
+
     /// Every ready-made screen the device offers passes the scene checks and draws, with the
     /// sample data. The news screen takes its feed address from the owner. The pictures in
     /// the README and on the website are these drawings: `OT_WRITE_SCREENS=1 cargo test ready`
@@ -361,6 +397,14 @@ mod tests {
                 "{} is out of date: OT_WRITE_SCREENS=1 cargo test ready",
                 picture.display()
             );
+            // The Screens page tells a saved ready-made screen from a changed copy by this.
+            let (specs, placed) = (scene::parse_sources(value).unwrap(), scene::parse(value).unwrap());
+            let saved = from_json(&scene::format_scene(&specs, &placed)).unwrap();
+            assert_eq!(sorted(&saved), sorted(&in_cells(value)), "{id}: reads back changed");
+            if id == "indoors" {
+                let default = std::fs::read_to_string(layouts.join("scenes/indoors.json")).unwrap();
+                assert_eq!(sorted(&in_cells(&from_json(&default).unwrap())), sorted(&in_cells(value)), "the default scene");
+            }
             ids.push(id.to_string());
         }
         assert_eq!(ids.first().map(String::as_str), Some("indoors"), "the default, for someone unsure, comes first");

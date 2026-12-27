@@ -1382,11 +1382,10 @@ impl Device {
         let info = AccessPointInfo {
             // Neither value needs escaping: both use only letters and digits.
             join: qr(&format!("WIFI:T:WPA;S:{};P:{};;", ap.ssid, ap.password)),
-            open: qr(&format!("{address}#{}", s.access.text().unwrap_or(""))),
+            open: qr(&address),
             ssid: ap.ssid.clone(),
             password: ap.password.clone(),
             address,
-            code: s.access.display().unwrap_or_default(),
             message: ap.message.clone(),
             closes_after_min: AP_IDLE_MINUTES,
         };

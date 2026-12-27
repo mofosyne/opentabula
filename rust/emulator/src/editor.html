@@ -181,6 +181,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
       Keys: arrows move the selected box, Shift+arrows resize it, Delete removes it.</p>
   </aside>
   <section>
+    <p id="copy-note" role="status"></p>
     <h2>Screen (20 × 20 cells of 40 × 24 pixels)</h2>
     <div id="stage" class="grid" tabindex="0" aria-label="Scene grid"><img id="preview" alt="Preview of the scene"></div>
     <div id="status" role="status"></div>
@@ -1334,16 +1335,25 @@ document.getElementById("code").addEventListener("change", () => {
 });
 
 function codeHeader() {
-  return { "X-Code": document.getElementById("code").value.replace(/[^A-Za-z0-9]/g, "") };
+  return { "X-Code": document.getElementById("code").value.replace(/[^A-Za-z0-9]/g, "") || "setup" };
 }
 
 async function start() {
+  let wanted = null;
+  // Over the device's own access point nothing needs a code, which "setup" says; elsewhere the
+  // device takes that for no code at all.
+  fetch("/status.json").then(r => r.json()).then(status => {
+    if (status.setup) document.getElementById("code-box").style.display = "none";
+  }).catch(() => {});
   const widgets = await (await fetch("/widgets.json")).json();
   document.getElementById("file").textContent = widgets.scene;
   if (widgets.needs_code) {
     document.getElementById("code-box").hidden = false;
+    // The code alone, or "screen=ID" or "scene=N" from the Screens page, perhaps with "&code=CODE".
     if (location.hash) {
-      document.getElementById("code").value = location.hash.slice(1);
+      const given = location.hash.slice(1), named = given.includes("=") ? new URLSearchParams(given) : null;
+      document.getElementById("code").value = named ? named.get("code") || "" : given;
+      wanted = named;
       history.replaceState(null, "", location.pathname);
     }
   }
@@ -1372,8 +1382,26 @@ async function start() {
     li.addEventListener("pointerdown", e => startAdd(e, w.name));
     list.appendChild(li);
   }
+  const scene = Number(wanted?.get("scene") ?? -1);
+  if (scene in [0, 1, 2, 3]) slot = scene;
   await loadScene();
   await loadScreens();
+  const screen = screens.find(s => s.id === wanted?.get("screen"));
+  if (screen && saved) copyScreen(screen);
+}
+
+// A ready-made screen as a new scene to change, in a free place if there is one.
+function copyScreen(screen) {
+  const free = saved.scenes.findIndex(s => !s);
+  if (free >= 0) slot = free;
+  showScene(structuredClone(screen.scene));
+  changed();
+  showSlots();
+  const where = free >= 0 ? `A copy of ${screen.name}, as scene ${slot + 1}.` :
+    `A copy of ${screen.name}. All places are taken: saving replaces scene ${slot + 1}.`;
+  // Beside the grid, where the preview's own message does not replace it.
+  document.getElementById("copy-note").textContent =
+    `${where} ${needsText(screen)} Change what you like, then press Save.`.replace(/\s+/g, " ");
 }
 
 start();

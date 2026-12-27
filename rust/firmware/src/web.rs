@@ -17,7 +17,7 @@ use opentabula_core::json::to_json;
 use opentabula_core::pages::{hide_access_point_secrets, hide_settings_secrets};
 use opentabula_core::png::encode_png;
 use opentabula_core::settings::{
-    accept_change, allow_reading, approved_reply, check_code, Change, Form, PackageChange, Reply,
+    accept_change, allow_reading, approved_reply, check_change, is_setup, Change, Form, PackageChange, Reply,
 };
 use opentabula_core::slots::Value;
 use opentabula_core::webapi::{self, api_document, Endpoint, Route, ROUTES};
@@ -144,11 +144,11 @@ fn read_bytes(request: &mut Request<&mut EspHttpConnection>, limit: usize) -> Re
 
 /// What the web may see of the panel: never the access code or its QR code, and
 /// the main screen only with the code once it holds private data.
-fn screen(shared: &Mutex<Shared>, code: &str) -> Result<Vec<u8>, Reply> {
+fn screen(shared: &Mutex<Shared>, code: &str, setup: bool) -> Result<Vec<u8>, Reply> {
     let mut s = shared.lock().unwrap();
     if s.private_data() && (!code.is_empty() || s.secrets == Secrets::None) {
         let private = s.private_data();
-        allow_reading(private, &mut s.access, code)?;
+        allow_reading(private && !setup, &mut s.access, code)?;
         // With the code, the main screen as it would be drawn now: the panel
         // itself shows the settings page for as long as the code works.
         let slots = s.slots_for_drawing();
@@ -171,11 +171,19 @@ fn screen(shared: &Mutex<Shared>, code: &str) -> Result<Vec<u8>, Reply> {
     Ok(encode_png(&copy))
 }
 
-fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, approve: bool) -> Reply {
+/// Whether this request is part of setting up over the device's own access point, where nothing
+/// needs a code. Locks `shared`.
+fn setting_up(shared: &Mutex<Shared>, request: &Request<&mut EspHttpConnection>) -> bool {
+    let s = shared.lock().unwrap();
+    let names = [s.hostname.as_str(), s.chosen_name.as_deref().unwrap_or("")];
+    is_setup(s.access_point, request.header("Host"), &s.ip, &names)
+}
+
+fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, approve: bool, setup: bool) -> Reply {
     let mut s = shared.lock().unwrap();
     // Said at once: the main loop would only note it on the console.
     if endpoint == Endpoint::Update && s.firmware_busy {
-        if let Err(refusal) = check_code(&mut s.access, code) {
+        if let Err(refusal) = check_change(&mut s.access, code, setup) {
             return refusal;
         }
         return Reply {
@@ -184,7 +192,7 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, a
         };
     }
     let own_link = s.access_point;
-    let answer = accept_change(endpoint, &mut s.access, code, form, own_link);
+    let answer = accept_change(endpoint, &mut s.access, code, form, own_link, setup);
     let reply = match answer {
         Ok((change, mut reply)) => {
             let approved = approve && s.access.used_password();
@@ -236,9 +244,10 @@ fn receive_firmware(
     code: &str,
 ) -> Result<(u16, String), Error> {
     // The code first: nothing is written for someone who may not.
+    let setup = setting_up(shared, request);
     {
         let mut s = shared.lock().unwrap();
-        if let Err(refusal) = check_code(&mut s.access, code) {
+        if let Err(refusal) = check_change(&mut s.access, code, setup) {
             return Ok((refusal.status, refusal.message.into()));
         }
         // A signed release would be read from the request here.
@@ -341,7 +350,8 @@ fn authoring_request(
 ) -> Result<(), Error> {
     // For an install, the code first: nothing is read for someone who may not.
     if route.endpoint == Endpoint::CodeInstall {
-        let checked = check_code(&mut shared.lock().unwrap().access, code);
+        let setup = setting_up(shared, &request);
+        let checked = check_change(&mut shared.lock().unwrap().access, code, setup);
         if let Err(refusal) = checked {
             return refuse(request, refusal);
         }
@@ -431,13 +441,22 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         log::info!("web: {}", route.path);
     }
     match route.endpoint {
-        Endpoint::Page => reply(request, 200, route.content_type, PAGE.as_bytes()),
-        Endpoint::Screen => match screen(shared, &code) {
+        // The access point's DNS answers any name; the page works without a code only at its own.
+        Endpoint::Page => {
+            let on_ap = shared.lock().unwrap().access_point;
+            if on_ap && !setting_up(shared, &request) {
+                return connectivity_check(shared, request);
+            }
+            reply(request, 200, route.content_type, PAGE.as_bytes())
+        }
+        Endpoint::Screen => match screen(shared, &code, setting_up(shared, &request)) {
             Ok(png) => reply(request, 200, route.content_type, &png),
             Err(refusal) => refuse(request, refusal),
         },
         Endpoint::Status => {
-            let json = to_json(&shared.lock().unwrap().status());
+            let mut status = shared.lock().unwrap().status();
+            status.set("setup", setting_up(shared, &request));
+            let json = to_json(&status);
             reply(request, 200, route.content_type, json.as_bytes())
         }
         Endpoint::SensorLog => {
@@ -454,10 +473,11 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         }
         Endpoint::Log => reply(request, 200, route.content_type, crate::logbook::text().as_bytes()),
         Endpoint::DataSets => {
+            let setup = setting_up(shared, &request);
             let mut s = shared.lock().unwrap();
             // Without a code the private sets come locked; a code given is checked, and a wrong
             // one refused, as everywhere.
-            let private = s.private_data() || s.holds_private_source();
+            let private = !setup && (s.private_data() || s.holds_private_source());
             let unlocked = !private || !code.is_empty();
             if let Err(refusal) = allow_reading(private && unlocked, &mut s.access, &code) {
                 drop(s);
@@ -488,8 +508,9 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             reply(request, 202, route.content_type, b"Fetching now. The page shows the result in a moment.")
         }
         Endpoint::SlotData => {
+            let setup = setting_up(shared, &request);
             let mut s = shared.lock().unwrap();
-            let private = s.private_data();
+            let private = s.private_data() && !setup;
             match allow_reading(private, &mut s.access, &code) {
                 Ok(()) => {
                     // As a drawing would see them, the sensors' and the page's included.
@@ -519,7 +540,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         }
         Endpoint::PackageFile => {
             // The code first: nothing is read for someone who may not.
-            let checked = check_code(&mut shared.lock().unwrap().access, &code);
+            let setup = setting_up(shared, &request);
+            let checked = check_change(&mut shared.lock().unwrap().access, &code, setup);
             if let Err(refusal) = checked {
                 return refuse(request, refusal);
             }
@@ -644,19 +666,24 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 Ok(scene) => scene,
                 Err(e) => return reply(request, 400, "text/plain; charset=utf-8", e.as_bytes()),
             };
+            let setup = setting_up(shared, &request);
             let (slots, mut data, context) = {
                 let mut s = shared.lock().unwrap();
                 // The preview draws the current data sets by source id, so it needs the code when
                 // the screen is private, when any source now on the device is, or when the
-                // scene being previewed reads private data.
+                // scene being previewed reads private data. A ready-made screen then gets none of
+                // that data, only made-up data, and so needs no code.
                 let private = s.private_data()
                     || s.holds_private_source()
                     || opentabula_script::scene::reads_private(&sources, &placed, &crate::builtin::manifest);
-                if let Err(refusal) = allow_reading(private, &mut s.access, &code) {
+                if let Err(refusal) = allow_reading(private && !sampled && !setup, &mut s.access, &code) {
                     drop(s);
                     return refuse(request, refusal);
                 }
-                (s.slots_for_drawing(), s.data.clone(), s.context())
+                // Someone is making a scene: the access point stays up for them.
+                s.ap_used_at = Instant::now();
+                let data = if private && sampled { Value::map() } else { s.data.clone() };
+                (s.slots_for_drawing(), data, s.context())
             };
             // Inputs linked to nothing show made-up data in a preview, never on the screen.
             opentabula_script::authoring::add_sample_inputs(&mut placed, &mut data, &crate::builtin::manifest);
@@ -678,8 +705,9 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };
+            let setup = setting_up(shared, &request);
             let mut s = shared.lock().unwrap();
-            if let Err(refusal) = check_code(&mut s.access, &code) {
+            if let Err(refusal) = check_change(&mut s.access, &code, setup) {
                 drop(s);
                 return refuse(request, refusal);
             }
@@ -716,6 +744,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                         text = text.replacen('{', &format!("{{\"slot\": {n},"), 1);
                     }
                     s.pending = Some(Change::Scene(text));
+                    s.ap_used_at = Instant::now();
                     let approved = approve && s.access.used_password();
                     s.pending_approved = approved;
                     drop(s);
@@ -744,8 +773,9 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             reply(request, 200, route.content_type, doc.as_bytes())
         }
         Endpoint::Secrets => {
+            let setup = setting_up(shared, &request);
             let mut s = shared.lock().unwrap();
-            if let Err(refusal) = check_code(&mut s.access, &code) {
+            if let Err(refusal) = check_change(&mut s.access, &code, setup) {
                 drop(s);
                 return refuse(request, refusal);
             }
@@ -754,7 +784,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             reply(request, 200, route.content_type, json.as_bytes())
         }
         Endpoint::Export => {
-            if let Err(refusal) = check_code(&mut shared.lock().unwrap().access, &code) {
+            let setup = setting_up(shared, &request);
+            if let Err(refusal) = check_change(&mut shared.lock().unwrap().access, &code, setup) {
                 return refuse(request, refusal);
             }
             match crate::apps::export(shared) {
@@ -764,7 +795,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         }
         Endpoint::Import => {
             // The code first: a large body is read only for someone who may import.
-            if let Err(refusal) = check_code(&mut shared.lock().unwrap().access, &code) {
+            let setup = setting_up(shared, &request);
+            if let Err(refusal) = check_change(&mut shared.lock().unwrap().access, &code, setup) {
                 return refuse(request, refusal);
             }
             // The export wraps a data set in a little more.
@@ -799,7 +831,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let Some(body) = read_body(&mut request)? else {
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };
-            let answer = change(shared, route.endpoint, &code, &parse_form(&body), approve);
+            let setup = setting_up(shared, &request);
+            let answer = change(shared, route.endpoint, &code, &parse_form(&body), approve, setup);
             reply(request, answer.status, route.content_type, format!("{}\n", answer.message).as_bytes())
         }
     }

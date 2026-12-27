@@ -41,9 +41,8 @@ pub struct AccessPointInfo {
     pub join: QrCode,
     /// "http://192.168.4.1/"
     pub address: String,
-    /// Opens the page, with the access code.
+    /// Opens the page. Setting up here needs no code.
     pub open: QrCode,
-    pub code: String,
     /// For example why the last network was not joined.
     pub message: String,
     pub closes_after_min: u32,
@@ -192,14 +191,13 @@ pub fn draw_access_point(canvas: &mut Canvas, info: &AccessPointInfo) {
     canvas.fill_rect(MARGIN, 70, WIDTH - 2 * MARGIN, 2, Black);
     let [first, second] = AP_COLUMN;
     centred_at(canvas, font::bold24(), first, 86, "1. Join this Wi-Fi", AP_COLUMN_WIDTH);
-    centred_at(canvas, font::bold24(), second, 86, "2. Then open the page", AP_COLUMN_WIDTH);
+    centred_at(canvas, font::bold24(), second, 86, "2. Open the page", AP_COLUMN_WIDTH);
 
     draw_qr(canvas, &info.join, first, 128);
     draw_qr(canvas, &info.open, second, 128);
     centred_at(canvas, font::sans18(), first, 338, &info.ssid, AP_COLUMN_WIDTH);
     centred_at(canvas, font::bold24(), first, 364, &info.password, AP_COLUMN_WIDTH);
     centred_at(canvas, font::sans18(), second, 338, &info.address, AP_COLUMN_WIDTH);
-    centred_at(canvas, font::bold24(), second, 364, &format!("Code {}", info.code), AP_COLUMN_WIDTH);
 
     centred_at(canvas, font::sans18(), WIDTH / 2, 404, &info.message, WIDTH - 2 * MARGIN);
     canvas.fill_rect(MARGIN, HEIGHT - 52, WIDTH - 2 * MARGIN, 1, Black);
@@ -208,8 +206,8 @@ pub fn draw_access_point(canvas: &mut Canvas, info: &AccessPointInfo) {
     put(canvas, font::sans18(), MARGIN, HEIGHT - 40, &footer, WIDTH - MARGIN);
 }
 
-/// Paints over both QR codes, the password and the access code.
+/// Paints over both QR codes and the password.
 pub fn hide_access_point_secrets(canvas: &mut Canvas) {
     canvas.fill_rect(0, AP_TOP, WIDTH, AP_BOTTOM - AP_TOP, White);
-    centred_at(canvas, font::sans24(), WIDTH / 2, 240, "Codes and password hidden on the web", WIDTH - 2 * MARGIN);
+    centred_at(canvas, font::sans24(), WIDTH / 2, 240, "QR codes and password hidden on the web", WIDTH - 2 * MARGIN);
 }

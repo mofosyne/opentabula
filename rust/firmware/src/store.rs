@@ -48,7 +48,7 @@ pub struct Config {
     /// Keep the calendar's events in flash (off by default: flash can be read by anyone with the board).
     pub calendar_keep: bool,
     /// When the status bar shows, as `opentabula_core::settings::StatusBar` names it; empty
-    /// for the default (after a press).
+    /// for the default (always).
     pub status_bar: String,
 }
 

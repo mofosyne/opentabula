@@ -66,6 +66,17 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     unlinked input and an unused source were tried against the emulator only. **To try:** on a phone,
     and with a source added and linked on the board.
 
+15. **Setting up over the access point without the code** (2026-12-27, host tests and a browser against a
+    stand-in only). **To try:** the phone's "Sign in to network" page opens on Wi-Fi and joins a network with
+    no code typed; a scene, a location and a calendar set first are there after joining; a wrong Wi-Fi password
+    brings the access point back and the phone can rejoin (it now takes one client); on the home network a
+    change still needs the code; the status bar shows by default.
+
+16. **Screens tab** (2026-12-27, a browser against a stand-in only). **To try:** the pictures, one after another,
+    on the device (how long, and whether the page stays usable); Show between ready-made screens; "Copy and
+    edit" and save; Show with a schedule set; a calendar set: pictures come without the code and show made-up
+    events only.
+
 ## Build next (needs the board)
 
 0. **Firmware updates** (`docs/updates.md`): upload, rollback and updating from the website

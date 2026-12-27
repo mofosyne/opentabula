@@ -29,6 +29,27 @@ const PASSWORD_FREE_TRIES: u32 = 5;
 const LOCKOUT_SECONDS: u64 = 30;
 const LOCKOUT_MAX_SECONDS: u64 = 3600;
 
+/// Sent in place of the code by someone setting the device up over its own access point, where
+/// a change needs none ([`check_change`]). Never a guess: too short to be a code or a password.
+/// It has to be sent, because another website's page cannot send this header without asking the
+/// device first, which never agrees.
+pub const SETUP: &str = "setup";
+
+/// Whether a request belongs to setting up over the device's own access point: it is up (nothing
+/// else can reach the device then) and `host`, the request's `Host`, is the device's own. The
+/// access point's DNS sends every name to the device, so a page of another site, still open on the
+/// phone, would otherwise count as the device's own page.
+pub fn is_setup(access_point: bool, host: Option<&str>, ip: &str, names: &[&str]) -> bool {
+    let Some(host) = host.filter(|_| access_point) else { return false };
+    let host = host.strip_suffix(":80").unwrap_or(host);
+    (!ip.is_empty() && host == ip)
+        || names.iter().any(|name| {
+            !name.is_empty()
+                && host.len() == name.len() + ".local".len()
+                && host.to_ascii_lowercase().strip_suffix(".local").is_some_and(|h| h.eq_ignore_ascii_case(name))
+        })
+}
+
 /// Seconds on a clock that only moves forward, from the first time it is asked.
 fn steady_seconds() -> u64 {
     use std::sync::OnceLock;
@@ -96,6 +117,7 @@ impl AccessCode {
     /// As [`AccessCode::check`], at `now` seconds on a steady clock.
     pub fn check_at(&mut self, given: &str, now: u64) -> Check {
         self.by_password = false;
+        let given = if given == SETUP { "" } else { given };
         if let Some(record) = &self.password {
             if !given.is_empty() && now >= self.locked_until && record.matches(given) {
                 self.password_failures = 0;
@@ -172,13 +194,13 @@ pub struct Form {
     pub mode: String,
 }
 
-/// When the firmware's status bar shows, as saved: on a button press for a while (the
-/// default), always, or never. A low or empty battery says so on the status line whatever
+/// When the firmware's status bar shows, as saved: always (the default), on a button press for
+/// a while, or never. A low or empty battery says so on the status line whatever
 /// this is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusBar {
-    #[default]
     Press,
+    #[default]
     Always,
     Off,
 }
@@ -186,8 +208,8 @@ pub enum StatusBar {
 impl StatusBar {
     pub fn parse(text: &str) -> Option<StatusBar> {
         match text {
-            "" | "press" => Some(StatusBar::Press),
-            "always" => Some(StatusBar::Always),
+            "press" => Some(StatusBar::Press),
+            "" | "always" => Some(StatusBar::Always),
             "off" => Some(StatusBar::Off),
             _ => None,
         }
@@ -370,6 +392,16 @@ pub fn check_code(access: &mut AccessCode, code: &str) -> Result<(), Reply> {
     }
 }
 
+/// As [`check_code`], but while setting up over the access point ([`is_setup`]) no code is needed:
+/// joining took the password on the panel, and one at a time can join.
+pub fn check_change(access: &mut AccessCode, code: &str, setup: bool) -> Result<(), Reply> {
+    if setup && code == SETUP {
+        access.by_password = false;
+        return Ok(());
+    }
+    check_code(access, code)
+}
+
 /// Whether the screen and slot data may be read: freely while nothing private is
 /// set, otherwise only with the code.
 pub fn allow_reading(private_data: bool, access: &mut AccessCode, code: &str) -> Result<(), Reply> {
@@ -407,15 +439,16 @@ pub fn approved_reply(change: &Change) -> Option<&'static str> {
 /// Checks the code, then the fields. Applying an accepted change is the caller's
 /// job. `own_link` says the request came over the device's own access point, the
 /// only way a calendar address is taken from the web: anyone on a shared network
-/// could read it on the way.
+/// could read it on the way. `setup`: see [`is_setup`].
 pub fn accept_change(
     endpoint: Endpoint,
     access: &mut AccessCode,
     code: &str,
     form: &Form,
     own_link: bool,
+    setup: bool,
 ) -> Result<(Change, Reply), Reply> {
-    check_code(access, code)?;
+    check_change(access, code, setup)?;
     // With the password, the person has shown who they are without being at the device: the
     // password-protected owner chose to trust their network, so the access-point rule is waived.
     let own_link = own_link || access.used_password();

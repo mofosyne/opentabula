@@ -207,7 +207,7 @@ fn access_code() {
 }
 
 fn status(access: &mut AccessCode, endpoint: Endpoint, code: &str, form: &Form, own_link: bool) -> u16 {
-    match accept_change(endpoint, access, code, form, own_link) {
+    match accept_change(endpoint, access, code, form, own_link, false) {
         Ok((_, reply)) => {
             assert_eq!(reply.status, 202);
             202
@@ -234,7 +234,7 @@ fn changes() {
     access.open(&mut counting());
     assert_eq!(status(&mut access, Endpoint::Location, "", &form, false), 401);
     assert_eq!(status(&mut access, Endpoint::Wifi, "nope", &form, false), 401);
-    let (change, _) = accept_change(Endpoint::Location, &mut access, "ABCD-EFGH", &form, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Location, &mut access, "ABCD-EFGH", &form, false, false).unwrap();
     assert_eq!(change, Change::Location { position: Some((-37.81, 144.96)), place: "Home".into() });
     let ok = "ABCDEFGH";
     for bad in ["", "91", "-90.1", "1e1", "nan", "inf", "0x10", "12abc", "--1", "."] {
@@ -250,13 +250,13 @@ fn changes() {
         assert_eq!(status(&mut access, Endpoint::Location, ok, &form, false), 400);
     }
     form.place = "  ".into(); // keeps the name
-    let (change, _) = accept_change(Endpoint::Location, &mut access, ok, &form, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Location, &mut access, ok, &form, false, false).unwrap();
     assert_eq!(change, Change::Location { position: Some((0.0, -180.0)), place: String::new() });
     form.latitude = " ".into();
     form.longitude = " ".into();
     assert_eq!(status(&mut access, Endpoint::Location, ok, &form, false), 400); // nothing to change
     form.place = "Name only".into();
-    let (change, _) = accept_change(Endpoint::Location, &mut access, ok, &form, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Location, &mut access, ok, &form, false, false).unwrap();
     assert_eq!(change, Change::Location { position: None, place: "Name only".into() });
     form.longitude = "10".into(); // one without the other
     assert_eq!(status(&mut access, Endpoint::Location, ok, &form, false), 400);
@@ -301,7 +301,7 @@ fn calendar_setting() {
     let mut access = AccessCode::default();
     let mut form = Form { url: "https://example.com/private.ics".into(), ..Form::default() };
     let send = |access: &mut AccessCode, code: &str, form: &Form, own_link: bool| {
-        let result = accept_change(Endpoint::Calendar, access, code, form, own_link);
+        let result = accept_change(Endpoint::Calendar, access, code, form, own_link, false);
         let message = result.as_ref().map_or_else(|r| r.message, |(_, r)| r.message);
         assert!(!message.contains("example.com")); // never repeated back
         result.map_or_else(|r| r.status, |_| 202)
@@ -310,21 +310,21 @@ fn calendar_setting() {
     access.open(&mut counting());
     assert_eq!(send(&mut access, "ZZZZZZZZ", &form, true), 401);
     assert_eq!(send(&mut access, "ABCDEFGH", &form, false), 403); // not over a shared network
-    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, true).unwrap();
+    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, true, false).unwrap();
     assert_eq!(change, Change::Calendar(Some(form.url.clone())));
     form.url = "ftp://example.com".into();
     assert_eq!(send(&mut access, "ABCDEFGH", &form, true), 400);
     form.url = String::new();
     assert_eq!(send(&mut access, "ABCDEFGH", &form, true), 400);
     form.remove = "1".into();
-    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false, false).unwrap();
     assert_eq!(change, Change::Calendar(None)); // Keeping it in flash is the owner's choice, from anywhere: it sends no address.
     form.remove = String::new();
     form.keep = "1".into();
-    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false, false).unwrap();
     assert_eq!(change, Change::CalendarKeep(true));
     form.keep = "0".into();
-    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Calendar, &mut access, "ABCDEFGH", &form, false, false).unwrap();
     assert_eq!(change, Change::CalendarKeep(false));
     form.keep = "yes".into();
     assert_eq!(send(&mut access, "ABCDEFGH", &form, false), 400);
@@ -340,7 +340,7 @@ fn a_secret_setting_is_taken_only_over_the_access_point() {
         ..Form::default()
     };
     let send = |access: &mut AccessCode, code: &str, form: &Form, own_link: bool| {
-        let result = accept_change(Endpoint::Secret, access, code, form, own_link);
+        let result = accept_change(Endpoint::Secret, access, code, form, own_link, false);
         let message = result.as_ref().map_or_else(|r| r.message, |(_, r)| r.message);
         assert!(!message.contains("secret-token")); // never repeated back
         result.map_or_else(|r| r.status, |_| 202)
@@ -349,7 +349,7 @@ fn a_secret_setting_is_taken_only_over_the_access_point() {
     access.open(&mut counting());
     assert_eq!(send(&mut access, "ZZZZZZZZ", &form, true), 401);
     assert_eq!(send(&mut access, "ABCDEFGH", &form, false), 403); // not over a shared network
-    let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &form, true).unwrap();
+    let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &form, true, false).unwrap();
     assert_eq!(change, Change::Secret { source: "work".into(), key: "url".into(), address: Some(form.url.clone()) });
     for bad in
         ["ftp://calendar.example.com/x", "http://calendar.example.com/x", "", &"https://a.example.com/".repeat(20)]
@@ -365,7 +365,7 @@ fn a_secret_setting_is_taken_only_over_the_access_point() {
     // A token is taken too (the device checks it against the setting's type), but not with spaces or
     // an odd scheme, and only over the access point like an address.
     let token = Form { id: "home".into(), key: "token".into(), url: "eyJ0.abc-DEF_1".into(), ..form.clone() };
-    let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &token, true).unwrap();
+    let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &token, true, false).unwrap();
     assert_eq!(change, Change::Secret { source: "home".into(), key: "token".into(), address: Some(token.url.clone()) });
     assert_eq!(send(&mut access, "ABCDEFGH", &token, false), 403);
     for bad in ["two words", "caf\u{e9}", "ssh://x"] {
@@ -378,7 +378,7 @@ fn a_secret_setting_is_taken_only_over_the_access_point() {
     }
     // Removing is allowed from anywhere with the code.
     let f = Form { remove: "1".into(), url: String::new(), ..form.clone() };
-    let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &f, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &f, false, false).unwrap();
     assert_eq!(change, Change::Secret { source: "work".into(), key: "url".into(), address: None });
 }
 
@@ -446,36 +446,39 @@ fn a_password_waives_the_access_point_rule_and_can_be_set_and_removed() {
         ..Form::default()
     };
     // From the network, the password is enough for a secret address; the screen's code is not.
-    let (change, _) = accept_change(Endpoint::Secret, &mut access, "correct horse", &secret, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Secret, &mut access, "correct horse", &secret, false, false).unwrap();
     assert!(matches!(change, Change::Secret { address: Some(_), .. }));
     access.open(&mut counting());
-    assert_eq!(accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &secret, false).unwrap_err().status, 403);
+    assert_eq!(
+        accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &secret, false, false).unwrap_err().status,
+        403
+    );
     // Setting a new password: allowed over the access point, or with the current password.
     let new = Form { password: "another one".into(), ..Form::default() };
-    assert_eq!(accept_change(Endpoint::Password, &mut access, "ABCDEFGH", &new, false).unwrap_err().status, 403);
-    let (change, reply) = accept_change(Endpoint::Password, &mut access, "ABCDEFGH", &new, true).unwrap();
+    assert_eq!(accept_change(Endpoint::Password, &mut access, "ABCDEFGH", &new, false, false).unwrap_err().status, 403);
+    let (change, reply) = accept_change(Endpoint::Password, &mut access, "ABCDEFGH", &new, true, false).unwrap();
     assert_eq!(change, Change::Password(Some("another one".into())));
     assert!(!reply.message.contains("another"));
-    let (change, _) = accept_change(Endpoint::Password, &mut access, "correct horse", &new, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Password, &mut access, "correct horse", &new, false, false).unwrap();
     assert_eq!(change, Change::Password(Some("another one".into())));
     // Too short, or with a control character, is refused; so is no password at all.
     for bad in ["short", "", "tab\there1234"] {
         let f = Form { password: bad.into(), ..Form::default() };
         assert_eq!(
-            accept_change(Endpoint::Password, &mut access, "correct horse", &f, false).unwrap_err().status,
+            accept_change(Endpoint::Password, &mut access, "correct horse", &f, false, false).unwrap_err().status,
             400,
             "{bad:?}"
         );
     }
     // Removing it needs the password or the code, from anywhere.
     let gone = Form { remove: "1".into(), ..Form::default() };
-    let (change, _) = accept_change(Endpoint::Password, &mut access, "correct horse", &gone, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Password, &mut access, "correct horse", &gone, false, false).unwrap();
     assert_eq!(change, Change::Password(None));
-    assert_eq!(accept_change(Endpoint::Password, &mut access, "wrong", &gone, false).unwrap_err().status, 401);
+    assert_eq!(accept_change(Endpoint::Password, &mut access, "wrong", &gone, false, false).unwrap_err().status, 401);
     // With no password set the rule is as it was: the secret needs the access point.
     let mut plain = AccessCode::default();
     plain.open(&mut counting());
-    assert_eq!(accept_change(Endpoint::Secret, &mut plain, "ABCDEFGH", &secret, false).unwrap_err().status, 403);
+    assert_eq!(accept_change(Endpoint::Secret, &mut plain, "ABCDEFGH", &secret, false, false).unwrap_err().status, 403);
 }
 
 #[test]
@@ -535,18 +538,17 @@ fn hidden_secrets() {
         hide_settings_secrets(&mut Canvas::new(&mut b));
         assert!(a == b, "settings page, QR size {n}");
 
-        let access_point = |dark: bool, password: &str, secret: &str| AccessPointInfo {
+        let access_point = |dark: bool, password: &str| AccessPointInfo {
             ssid: "OpenTabula-WWWW".into(),
             address: "http://192.168.4.1/".into(),
             message: "W".repeat(100),
             join: code(n, dark),
             open: code(n, dark),
             password: password.into(),
-            code: secret.into(),
             closes_after_min: 10,
         };
-        let mut a = drawn(|c| draw_access_point(c, &access_point(true, "WWWWWWWWWW", "WWWW-WWWW")));
-        let mut b = drawn(|c| draw_access_point(c, &access_point(false, "2222222222", "2222-2222")));
+        let mut a = drawn(|c| draw_access_point(c, &access_point(true, "WWWWWWWWWW")));
+        let mut b = drawn(|c| draw_access_point(c, &access_point(false, "2222222222")));
         assert!(a != b);
         hide_access_point_secrets(&mut Canvas::new(&mut a));
         hide_access_point_secrets(&mut Canvas::new(&mut b));
@@ -615,15 +617,15 @@ fn chosen_name() {
     });
     let code = access.text().unwrap().to_string();
     let mut form = Form { name: "Kitchen".into(), ..Form::default() };
-    let (change, reply) = accept_change(Endpoint::Name, &mut access, &code, &form, false).unwrap();
+    let (change, reply) = accept_change(Endpoint::Name, &mut access, &code, &form, false, false).unwrap();
     assert_eq!(change, Change::Name(Some("kitchen".into())));
     assert_eq!(reply.status, 202);
     form.name = " ".into();
-    let (change, _) = accept_change(Endpoint::Name, &mut access, &code, &form, false).unwrap();
+    let (change, _) = accept_change(Endpoint::Name, &mut access, &code, &form, false, false).unwrap();
     assert_eq!(change, Change::Name(None), "blank removes it");
     form.name = "opentabula".into();
-    assert_eq!(accept_change(Endpoint::Name, &mut access, &code, &form, false).unwrap_err().status, 400);
-    assert_eq!(accept_change(Endpoint::Name, &mut access, "wrong", &form, false).unwrap_err().status, 401);
+    assert_eq!(accept_change(Endpoint::Name, &mut access, &code, &form, false, false).unwrap_err().status, 400);
+    assert_eq!(accept_change(Endpoint::Name, &mut access, "wrong", &form, false, false).unwrap_err().status, 401);
 }
 
 #[test]
@@ -652,7 +654,8 @@ fn package_changes() {
         id: id.into(),
         ..Form::default()
     };
-    let take = |access: &mut AccessCode, form: &Form| accept_change(Endpoint::Package, access, &code, form, false);
+    let take =
+        |access: &mut AccessCode, form: &Form| accept_change(Endpoint::Package, access, &code, form, false, false);
     let (change, reply) = take(&mut access, &form("add", " https://example.com/hello.zip ", "")).unwrap();
     assert_eq!(change, Change::Package(PackageChange::Add("https://example.com/hello.zip".into())));
     assert_eq!(reply.status, 202);
@@ -679,8 +682,14 @@ fn package_changes() {
         assert_eq!(take(&mut access, &bad).unwrap_err().status, 400, "{} {} {}", bad.action, bad.url, bad.id);
     }
     // Like every change, it needs the right code.
-    let wrong =
-        accept_change(Endpoint::Package, &mut access, "nope", &form("add", "https://example.com/x.zip", ""), false);
+    let wrong = accept_change(
+        Endpoint::Package,
+        &mut access,
+        "nope",
+        &form("add", "https://example.com/x.zip", ""),
+        false,
+        false,
+    );
     assert_eq!(wrong.unwrap_err().status, 401);
 }
 
@@ -695,12 +704,12 @@ fn reconnecting_a_secret_needs_the_code_and_names_the_setting() {
     let code = access.text().unwrap().to_string();
     let form = Form { id: "home".into(), key: "token".into(), relink: "1".into(), ..Form::default() };
     // Not only over the access point: nothing secret travels.
-    let (change, reply) = accept_change(Endpoint::Secret, &mut access, &code, &form, false).unwrap();
+    let (change, reply) = accept_change(Endpoint::Secret, &mut access, &code, &form, false, false).unwrap();
     assert_eq!(change, Change::Relink { source: "home".into(), key: "token".into() });
     assert!(reply.status == 202 && reply.message.contains("top button"));
-    assert_eq!(accept_change(Endpoint::Secret, &mut access, "wrong", &form, false).unwrap_err().status, 401);
+    assert_eq!(accept_change(Endpoint::Secret, &mut access, "wrong", &form, false, false).unwrap_err().status, 401);
     let bad = Form { id: "".into(), key: "token".into(), relink: "1".into(), ..Form::default() };
-    assert_eq!(accept_change(Endpoint::Secret, &mut access, &code, &bad, false).unwrap_err().status, 400);
+    assert_eq!(accept_change(Endpoint::Secret, &mut access, &code, &bad, false, false).unwrap_err().status, 400);
 }
 
 #[test]
@@ -764,9 +773,53 @@ fn pages_share_one_header() {
 #[test]
 fn status_bar_modes_read_back() {
     use opentabula_core::settings::StatusBar;
-    assert_eq!(StatusBar::parse(""), Some(StatusBar::Press), "the default");
+    assert_eq!(StatusBar::parse(""), Some(StatusBar::Always), "the default");
     for mode in [StatusBar::Press, StatusBar::Always, StatusBar::Off] {
         assert_eq!(StatusBar::parse(mode.name()), Some(mode));
     }
     assert_eq!(StatusBar::parse("sometimes"), None);
+}
+
+#[test]
+fn setup_over_the_access_point() {
+    use opentabula_core::password::PasswordRecord;
+    let names = ["opentabula-1a2b", "kitchen", ""];
+    let setup = |ap: bool, host: Option<&str>| is_setup(ap, host, "192.168.4.1", &names);
+    for host in ["192.168.4.1", "192.168.4.1:80", "opentabula-1a2b.local", "Kitchen.local"] {
+        assert!(setup(true, Some(host)), "{host}");
+        assert!(!setup(false, Some(host)), "{host}: on the owner's network");
+    }
+    // The access point's DNS answers any name, so another site's page can reach the device.
+    for host in ["example.com", "192.168.4.1.example.com", "kitchen.local.example.com", ".local", "kitchen", ""] {
+        assert!(!setup(true, Some(host)), "{host}");
+    }
+    assert!(!setup(true, None));
+    assert!(!is_setup(true, Some(""), "", &names), "no address yet");
+
+    let mut access = AccessCode::default();
+    let mut counter = 0u32;
+    access.open(&mut || {
+        counter += 1;
+        counter - 1
+    });
+    let wifi = Form { ssid: "Home".into(), password: "12345678".into(), ..Form::default() };
+    let calendar = Form { url: "https://example.com/c.ics".into(), ..Form::default() };
+    let status = |r: Result<(Change, Reply), Reply>| r.map_or_else(|e| e.status, |(_, r)| r.status);
+    // Said in setup only, and only if said: an empty or missing header is not enough.
+    assert_eq!(status(accept_change(Endpoint::Wifi, &mut access, SETUP, &wifi, true, true)), 202);
+    assert_eq!(status(accept_change(Endpoint::Calendar, &mut access, SETUP, &calendar, true, true)), 202);
+    assert_eq!(status(accept_change(Endpoint::Wifi, &mut access, "", &wifi, true, true)), 401);
+    assert_eq!(status(accept_change(Endpoint::Wifi, &mut access, "ZZZZZZZZ", &wifi, true, true)), 401);
+    assert_eq!(status(accept_change(Endpoint::Wifi, &mut access, SETUP, &wifi, true, false)), 401);
+    let password = Form { password: "correct horse".into(), ..Form::default() };
+    assert_eq!(status(accept_change(Endpoint::Password, &mut access, SETUP, &password, true, true)), 202);
+    // Never a wrong guess, however often it is sent.
+    for _ in 0..MAX_FAILURES + 5 {
+        assert_eq!(allow_reading(true, &mut access, SETUP).unwrap_err().status, 401);
+    }
+    assert!(allow_reading(true, &mut access, "ABCDEFGH").is_ok());
+    // An earlier request's password does not approve what this one asks.
+    access.set_password(Some(PasswordRecord::new("correct horse", [7; 16]).unwrap()));
+    assert_eq!(access.check("correct horse"), Check::Ok);
+    assert!(check_change(&mut access, SETUP, true).is_ok() && !access.used_password());
 }

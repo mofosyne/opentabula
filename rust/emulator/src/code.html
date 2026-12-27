@@ -533,7 +533,9 @@ function request(withTest) {
 }
 
 // Sent as typed: the device itself ignores dashes and spaces in its code, not in a password.
-const codeHeader = () => ({ "X-Code": $("code").value });
+// Without a code, "setup": over the device's own access point none is needed, and elsewhere the
+// device takes it for no code at all.
+const codeHeader = () => ({ "X-Code": $("code").value || "setup" });
 
 async function post(path, body) {
   const res = await fetch(path, { method: "POST", body: JSON.stringify(body), headers: codeHeader() });
@@ -906,6 +908,9 @@ async function fillLists() {
     })();
   }
 }
+fetch("/status.json").then(r => r.json()).then(status => {
+  if (status.setup) $("code").parentElement.hidden = true;
+}).catch(() => {});
 if (location.hash) {
   $("code").value = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);

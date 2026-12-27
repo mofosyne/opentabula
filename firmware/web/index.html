@@ -50,6 +50,14 @@
   .group > summary .now { color: var(--muted); margin-left: 6px; }
   .group fieldset { border: 0; margin: 0; padding: 0 16px 14px; background: none; }
   .group legend { display: none; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .cards article { display: flex; flex-direction: column; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .cards article.shown { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .cards .picture { aspect-ratio: 800 / 480; border: 1px solid var(--line); border-radius: 4px; background: #fff; overflow: hidden; }
+  .cards .picture img { border: 0; }
+  .cards h3 { font-size: 15px; margin: 8px 0 2px; }
+  .cards p { margin: 0 0 4px; font-size: 14px; color: var(--muted); }
+  .cards .actions { margin-top: auto; }
   #world { position: relative; min-height: 80px; cursor: crosshair; }
   #world img { display: block; width: 100%; height: auto; aspect-ratio: 2; border-radius: 4px; }
   #world-pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #d33; border: 2px solid #fff; pointer-events: none; }
@@ -93,7 +101,8 @@
   <h1><a href="/">OpenTabula</a></h1>
   <nav aria-label="Sections">
     <a href="/#tab=home" data-link="home">Home</a>
-    <a href="/editor">Scenes</a>
+    <a href="/#tab=screens" data-link="screens" data-rust>Screens</a>
+    <a href="/editor">Editor</a>
     <a href="/#tab=schedule" data-link="schedule">Schedule</a>
     <a href="/#tab=sensors" data-link="sensors">Sensors</a>
     <a href="/#tab=data" data-link="data">Data</a>
@@ -123,6 +132,15 @@
 <p><a href="/screen.png">screen.png</a> | <a href="/status.json">status.json</a> |
   <a href="/slots.json">slots.json</a> | <a href="/sensors.csv">sensors.csv</a> | <a href="/api.md">api.md</a></p>
 </section>
+<section data-tab="screens" aria-label="Screens" hidden>
+<h2>Screens</h2>
+<p>Pick what the display shows. To change one, make a copy in the editor: the ready-made one stays as it is.</p>
+<p class="result" role="status" id="screens-result"></p>
+<div id="own-box" hidden><h2>Yours</h2><div id="own-screens" class="cards"></div></div>
+<h2>Ready-made</h2>
+<div id="ready-screens" class="cards"></div>
+<p><small>Pictures of ready-made screens may show made-up events and data.</small></p>
+</section>
 <section data-tab="schedule" aria-label="Schedule" hidden>
 <h2>Schedule</h2>
 <p>Which scene shows when. A scene stays until the next rule. The top and bottom buttons still switch by hand,
@@ -137,7 +155,10 @@
 <section data-tab="settings" aria-label="Settings" hidden>
 <h2>Settings</h2>
 <div class="locked" hidden>
-  <p>Open a group to change it. Every change needs the code above.</p>
+  <p id="intro">Open a group to change it. Every change needs the code above.</p>
+  <p id="setup-intro" hidden>Wi-Fi is all the device needs. Anything else can be set here too, now or later: a
+    <a href="#tab=screens">screen</a>, the location, a calendar. Do that before Wi-Fi: joining your network closes this
+    one. Then the device fetches what the scene shows.</p>
   <form data-path="/settings/location" id="location-form">
     <fieldset><legend>Location</legend>
       <p>Blank fields stay as they are. The forecast follows latitude and longitude; the name is only a label.</p>
@@ -183,17 +204,17 @@
       <p>A line across the bottom of the screen, over the scene: OpenTabula, when the data was updated, the
         battery, and the credit the data asks for. A low or empty battery is said there whatever this is.</p>
       <label>Show it <select name="mode" id="status-bar">
-        <option value="press">for a minute after a button press</option>
         <option value="always">always</option>
+        <option value="press">for a minute after a button press</option>
         <option value="off">only for a low battery</option>
       </select></label>
       <button>Save</button>
       <p class="result" role="status"></p>
     </fieldset>
   </form>
-  <form data-path="/settings/wifi">
+  <form data-path="/settings/wifi" id="wifi-form">
     <fieldset><legend>Wi-Fi</legend>
-      <p>This page is not encrypted: others on your current network could read what you send.</p>
+      <p id="wifi-warning">This page is not encrypted: others on your current network could read what you send.</p>
       <label>Network name <input name="ssid" maxlength="32" autocomplete="off" autocapitalize="none" required></label>
       <label>Password <input name="password" type="password" maxlength="64" autocomplete="off"></label>
       <button>Change Wi-Fi</button>
@@ -286,8 +307,10 @@
   let shown;
   // The tabs are '#tab=NAME'. Anything else after '#' is the access code, which the QR code
   // puts there: it moves into the field, out of the address, and the settings open.
-  const TABS = ["home", "schedule", "sensors", "data", "log", "settings"];
+  const TABS = ["home", "screens", "schedule", "sensors", "data", "log", "settings"];
   let tab = "home", usable, dataNeedsCode = false;
+  // Over the device's own access point changes need no code.
+  let setup = false, hasPassword = false, scheduled = false;
   function showTab() {
     for (const section of document.querySelectorAll("section[data-tab]")) section.hidden = section.dataset.tab !== tab;
     for (const anchor of document.querySelectorAll("[data-link]")) {
@@ -298,7 +321,7 @@
     // has answered.
     // The data tab asks for the code only when something there is private.
     document.getElementById("access").hidden = usable === undefined ||
-      !(tab === "settings" || tab === "schedule" || (tab === "data" && dataNeedsCode));
+      setup || !(tab === "settings" || tab === "schedule" || tab === "screens" || (tab === "data" && dataNeedsCode));
     document.getElementById("closed").hidden = usable === true;
     document.getElementById("code-box").hidden = usable !== true;
     if (usable !== true) document.getElementById("code-need").hidden = true;
@@ -316,6 +339,7 @@
     tab = TABS.includes(asked) ? asked : "home";
     showTab();
     if (tab === "data") loadData();
+    if (tab === "screens") loadScreens();
     if (tab === "log") loadLog();
   }
   addEventListener("hashchange", route);
@@ -418,7 +442,7 @@
     result.textContent = "Sending...";
     try {
       const reply = await fetch("/settings/schedule", {
-        method: "POST", headers: { "X-Code": code() }, signal: AbortSignal.timeout(15000),
+        method: "POST", headers: codeHeader(), signal: AbortSignal.timeout(15000),
         body: new URLSearchParams({ schedule: rules.map(r => `${r.days} ${r.time} ${r.scene}`).join("; ") }),
       });
       result.textContent = await reply.text();
@@ -439,7 +463,7 @@
       try {
         const reply = await fetch(form.dataset.path, {
           method: "POST", body, signal: AbortSignal.timeout(15000),
-          headers: { "X-Code": code() },
+          headers: codeHeader(),
         });
         result.textContent = await reply.text();
         if (reply.ok && form.elements.password) form.elements.password.value = "";
@@ -452,6 +476,8 @@
   // The code from the screen, or the admin password, as typed: the device ignores
   // the code's dashes and case itself.
   function code() { return document.getElementById("code").value.trim(); }
+  // While setting up without a code, "setup" says so.
+  function codeHeader() { return { "X-Code": code() || (setup ? "setup" : "") }; }
   // Each group of settings folds into a line with what is set now, so the page is a short list.
   // A group hidden because this firmware lacks it stays hidden: syncGroups copies that.
   const groups = [];
@@ -487,7 +513,7 @@
   // Every change needs the code: without one, say so by the box instead of sending a request
   // the device can only refuse.
   function guard(event) {
-    if (!event.target.closest('section[data-tab="settings"] .locked, #schedule-save') || code()) return;
+    if (!event.target.closest('section[data-tab="settings"] .locked, #schedule-save, .show-screen') || setup || code()) return;
     if (event.type === "click" && !event.target.closest("button")) return;
     if (event.type === "click" && event.target.closest("form") && !event.target.closest("button[type=button]")) return;
     event.preventDefault();
@@ -519,7 +545,7 @@
     const result = form.querySelector(".result");
     try {
       const reply = await fetch("/settings/calendar", {
-        method: "POST", headers: { "X-Code": code() }, body: new URLSearchParams({ remove: "1" }),
+        method: "POST", headers: codeHeader(), body: new URLSearchParams({ remove: "1" }),
         signal: AbortSignal.timeout(15000),
       });
       result.textContent = await reply.text();
@@ -532,7 +558,7 @@
     const result = document.getElementById("calendar-form").querySelector(".result");
     try {
       const reply = await fetch("/settings/calendar", {
-        method: "POST", headers: { "X-Code": code() }, body: new URLSearchParams({ keep: box.checked ? "1" : "0" }),
+        method: "POST", headers: codeHeader(), body: new URLSearchParams({ keep: box.checked ? "1" : "0" }),
         signal: AbortSignal.timeout(15000),
       });
       result.textContent = await reply.text();
@@ -547,7 +573,7 @@
     secretResult.textContent = "Sending...";
     try {
       const reply = await fetch("/settings/secret", {
-        method: "POST", headers: { "X-Code": code() }, body: new URLSearchParams(fields),
+        method: "POST", headers: codeHeader(), body: new URLSearchParams(fields),
         signal: AbortSignal.timeout(15000),
       });
       const text = await reply.text();
@@ -555,6 +581,125 @@
       secretResult.textContent = text;
     } catch (error) {
       secretResult.textContent = "No answer from the device. Try again.";
+    }
+  }
+  // The simple way to choose what shows: ready-made screens as they are, and the owner's own
+  // scenes. The device keeps four scenes; a ready-made one takes the place of the ready-made one
+  // on the screen, or a free place, never that of a scene the owner made without asking.
+  const NEEDS = { location: "your location", calendar: "a calendar", feed: "a feed address",
+    "home assistant": "a Home Assistant address and token", ntfy: "an ntfy topic", "server mode": "server mode, on mains power" };
+  // These are settings of the scene itself, so such a screen starts in the editor.
+  const SET_IN_EDITOR = ["feed", "home assistant", "ntfy"];
+  const pictures = new Map();
+  let ready = null, places = null, drawingPictures = false;
+  // The same text for the same scene, whatever the order of its keys; empty parts do not count.
+  function same(value) {
+    if (Array.isArray(value)) return "[" + value.map(same).join() + "]";
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    return "{" + Object.keys(value).sort().map(k => [k, same(value[k])]).filter(([, v]) => v !== "{}" && v !== "[]" && v !== '""')
+      .map(([k, v]) => k + ":" + v).join() + "}";
+  }
+  // A scene without "grid" counts blocks of 5 by 5 cells; the device saves it in cells.
+  function inCells(scene) {
+    if (scene.grid) return scene;
+    const widgets = scene.widgets.map(w => ({ ...w, at: w.at.map(v => v * 5), size: w.size.map(v => v * 5) }));
+    return { ...scene, grid: [40, 24], widgets };
+  }
+  const readyOf = scene => scene && ready.find(s => same(inCells(s.scene)) === same(inCells(scene)));
+  function screenCard(key, scene, name, about, isShown, actions) {
+    const card = make("article");
+    card.classList.toggle("shown", isShown);
+    const picture = make("div");
+    picture.className = "picture";
+    picture.dataset.key = key;
+    if (pictures.has(key)) picture.append(Object.assign(new Image(), { src: pictures.get(key), alt: "" }));
+    const row = make("div");
+    row.className = "actions";
+    row.append(...actions);
+    card.append(picture, make("h3", name + (isShown ? " (on the display)" : "")), make("p", about), row);
+    return card;
+  }
+  function showButton(action) {
+    const element = button("Show", action);
+    element.className = "primary locked show-screen";
+    element.hidden = usable !== true;
+    return element;
+  }
+  function editScreen(what) {
+    // The one-time code goes along, as in the QR code; a password never goes into an address.
+    location.href = `/editor#${what}` + (code() && !hasPassword ? `&code=${encodeURIComponent(code())}` : "");
+  }
+  async function loadScreens() {
+    try {
+      ready ??= await (await fetch("/screens.json", { signal: AbortSignal.timeout(15000) })).json();
+      places = await (await fetch("/scenes.json", { signal: AbortSignal.timeout(15000) })).json();
+    } catch (error) {
+      document.getElementById("screens-result").textContent = "The screens did not load. Try again.";
+      return;
+    }
+    const own = places.scenes.map((scene, i) => ({ scene, i })).filter(({ scene }) => scene && !readyOf(scene));
+    document.getElementById("own-box").hidden = !own.length;
+    const jobs = [];
+    document.getElementById("own-screens").replaceChildren(...own.map(({ scene, i }) => {
+      const key = "own:" + same(scene);  // so a changed scene is drawn again
+      jobs.push([key, scene]);
+      const shown = i === places.slot;
+      return screenCard(key, scene, `Scene ${i + 1}`, "", shown,
+        [...(shown ? [] : [showButton(() => sendScreen(i, scene))]), button("Edit", () => editScreen(`scene=${i}`))]);
+    }));
+    const now = readyOf(places.scenes[places.slot]);
+    document.getElementById("ready-screens").replaceChildren(...ready.map(screen => {
+      jobs.push([screen.id, { ...screen.scene, sample: true }]);
+      const needs = screen.needs.length ? ` Needs ${screen.needs.map(n => NEEDS[n] ?? n).join(", ")}.` : "";
+      const setUp = screen.needs.some(n => SET_IN_EDITOR.includes(n));
+      return screenCard(screen.id, screen.scene, screen.name, screen.about + needs, screen === now, [
+        ...(setUp || screen === now ? [] : [showButton(() => showReady(screen))]),
+        button(setUp ? "Copy and set up" : "Copy and edit", () => editScreen(`screen=${screen.id}`))]);
+    }));
+    drawPictures(jobs);
+  }
+  // One at a time, and only while they are looked at: the device is small.
+  async function drawPictures(jobs) {
+    if (drawingPictures) return;
+    drawingPictures = true;
+    for (const [key, scene] of jobs) {
+      if (tab !== "screens") break;
+      if (pictures.has(key)) continue;
+      try {
+        const reply = await fetch("/preview", { method: "POST", headers: codeHeader(), body: JSON.stringify(scene),
+          signal: AbortSignal.timeout(30000) });
+        if (!reply.ok) continue;  // a private scene without the code
+        pictures.set(key, (await reply.json()).image);
+      } catch (error) { continue; }
+      for (const picture of document.querySelectorAll(".picture")) {
+        if (picture.dataset.key === key) picture.replaceChildren(Object.assign(new Image(), { src: pictures.get(key), alt: "" }));
+      }
+    }
+    drawingPictures = false;
+  }
+  function showReady(screen) {
+    const { slot, scenes } = places;
+    let place = scenes.findIndex(scene => scene && readyOf(scene) === screen);
+    // With a schedule the places have a meaning, so none is given another scene unasked.
+    if (place < 0 && readyOf(scenes[slot]) && !scheduled) place = slot;
+    if (place < 0) place = scenes.findIndex(scene => !scene);
+    if (place < 0) {
+      if (!confirm(`All ${scenes.length} places are taken. Replace scene ${slot + 1}, the one on the display?`)) return;
+      place = slot;
+    }
+    sendScreen(place, screen.scene);
+  }
+  async function sendScreen(place, scene) {
+    const result = document.getElementById("screens-result");
+    result.textContent = "Sending...";
+    try {
+      const reply = await fetch("/settings/scene", { method: "POST", headers: codeHeader(),
+        body: JSON.stringify({ slot: place, ...scene }), signal: AbortSignal.timeout(15000) });
+      result.textContent = await reply.text();
+      result.scrollIntoView({ block: "center" });
+      if (reply.ok) setTimeout(loadScreens, 2000);
+    } catch (error) {
+      result.textContent = "No answer from the device. Try again.";
     }
   }
   function make(tag, text) {
@@ -599,7 +744,7 @@
   async function showSecrets() {
     const list = document.getElementById("secret-list");
     try {
-      const reply = await fetch("/secrets.json", { headers: { "X-Code": code() }, signal: AbortSignal.timeout(15000) });
+      const reply = await fetch("/secrets.json", { headers: codeHeader(), signal: AbortSignal.timeout(15000) });
       if (!reply.ok) { secretResult.textContent = await reply.text(); return; }
       const info = await reply.json();
       list.replaceChildren(...info.settings.map(secretEntry));
@@ -622,7 +767,7 @@
   const backupResult = document.getElementById("backup-result");
   document.getElementById("export").addEventListener("click", async () => {
     try {
-      const reply = await fetch("/export.json", { headers: { "X-Code": code() }, signal: AbortSignal.timeout(15000) });
+      const reply = await fetch("/export.json", { headers: codeHeader(), signal: AbortSignal.timeout(15000) });
       if (!reply.ok) { backupResult.textContent = await reply.text(); return; }
       const link = make("a");
       link.href = URL.createObjectURL(await reply.blob());
@@ -640,7 +785,7 @@
     backupResult.textContent = "Sending...";
     try {
       const reply = await fetch("/settings/import", {
-        method: "POST", headers: { "X-Code": code(), "Content-Type": "application/json" }, body: file,
+        method: "POST", headers: { ...codeHeader(), "Content-Type": "application/json" }, body: file,
         signal: AbortSignal.timeout(30000),
       });
       backupResult.textContent = await reply.text();
@@ -655,7 +800,7 @@
     packageResult.textContent = "Sending...";
     try {
       const reply = await fetch("/settings/package/file", {
-        method: "POST", headers: { "X-Code": code(), "Content-Type": "application/zip" }, body: file,
+        method: "POST", headers: { ...codeHeader(), "Content-Type": "application/zip" }, body: file,
         signal: AbortSignal.timeout(60000),
       });
       packageResult.textContent = await reply.text();
@@ -670,7 +815,7 @@
     firmwareResult.textContent = "Uploading, this takes a while...";
     try {
       const reply = await fetch("/settings/firmware", {
-        method: "POST", headers: { "X-Code": code(), "Content-Type": "application/octet-stream" }, body: file,
+        method: "POST", headers: { ...codeHeader(), "Content-Type": "application/octet-stream" }, body: file,
         signal: AbortSignal.timeout(180000),
       });
       firmwareResult.textContent = await reply.text();
@@ -682,7 +827,7 @@
     button.addEventListener("click", async () => {
       try {
         const reply = await fetch("/settings/update", {
-          method: "POST", headers: { "X-Code": code() }, signal: AbortSignal.timeout(15000),
+          method: "POST", headers: codeHeader(), signal: AbortSignal.timeout(15000),
           body: new URLSearchParams({ action: button.dataset.update }),
         });
         firmwareResult.textContent = await reply.text();
@@ -692,6 +837,16 @@
       }
     });
   }
+  // The first look over the device's own access point: Wi-Fi first and open, on the settings tab.
+  function startSetup() {
+    const wifi = document.getElementById("wifi-form").closest("details");
+    document.querySelector('section[data-tab="settings"] .locked details').before(wifi);
+    wifi.open = true;
+    document.getElementById("intro").hidden = true;
+    document.getElementById("setup-intro").hidden = false;
+    document.getElementById("wifi-warning").hidden = true;
+    if (!location.hash) location.replace("#tab=settings");
+  }
   async function refresh() {
     const note = document.getElementById("note");
     try {
@@ -700,7 +855,11 @@
       const status = await reply.json();
       const open = status.page === "settings";
       // With an admin password the settings can be used at any time.
+      hasPassword = status.password_set === true;
+      scheduled = !!status.schedule;
       usable = open || status.password_set === true;
+      if (status.setup === true && !setup) startSetup();
+      setup = status.setup === true;
       showTab();
       // The C++ firmware, which shares this page, has no editors.
       for (const part of document.querySelectorAll("[data-rust]")) part.hidden = !("firmware_version" in status);
@@ -967,7 +1126,7 @@
   }
   async function loadData() {
     const holder = document.getElementById("sets");
-    const headers = { "X-Code": code() };
+    const headers = codeHeader();
     try {
       const reply = await fetch("/data.json", { headers, signal: AbortSignal.timeout(15000) });
       const note = document.getElementById("data-closed");

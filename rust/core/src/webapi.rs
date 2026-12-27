@@ -257,14 +257,14 @@ pub const ROUTES: [Route; 42] = [
         post: true,
         path: "/settings/status-bar",
         content_type: "text/plain; charset=utf-8",
-        doc: "Field `mode`: when the status bar shows across the bottom row of the screen, over the scene: `press` (for a while after a button press on the main screen; the default), `always`, or `off`. A low or empty battery says so there whatever the mode. Read back as `status_bar` in `status.json`.",
+        doc: "Field `mode`: when the status bar shows across the bottom row of the screen, over the scene: `press` (for a while after a button press on the main screen), `always` (the default), or `off`. A low or empty battery says so there whatever the mode. Read back as `status_bar` in `status.json`.",
     },
     Route {
         endpoint: Endpoint::Preview,
         post: true,
         path: "/preview",
         content_type: "application/json",
-        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status, clock}`; `clock` is true when it shows the time of day, so the device redraws it every minute plugged in, every 3 minutes or less often on battery. With `\"sample\": true` in it (the editor's ready-made screens), a source that has fetched nothing draws made-up data of its kind, and the calendar is a made-up one. Needs the code only while a calendar is set. Changes nothing.",
+        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status, clock}`; `clock` is true when it shows the time of day, so the device redraws it every minute plugged in, every 3 minutes or less often on battery. With `\"sample\": true` in it (the editor's ready-made screens), a source that has fetched nothing draws made-up data of its kind, and the calendar is a made-up one. Needs the code only while a calendar is set, and never with `sample`, which then draws only made-up data. Changes nothing.",
     },
     Route {
         endpoint: Endpoint::Scene,
@@ -362,7 +362,7 @@ pub fn api_document(layout_api: &str) -> String {
     );
     out.push_str(&table(false));
     out.push_str(
-        "\n## Changing settings\n\nOnly while the settings page is open on the device (middle button, or its access point page: top button there, or hold the middle one). Send the code shown there in an `X-Code` header, and the fields as `application/x-www-form-urlencoded`. The reply is plain text: 202 accepted, 400 bad field, 401 wrong code, 403 settings page closed or not allowed over this link, 429 too many wrong codes. With an admin password set (`/settings/password`), send it in `X-Code` instead: changes then work with the settings page closed. Add `X-Approve: 1` with the password to answer yes to the question the change makes the device ask (a new address for a source, a package, server mode), in place of holding the top button; only a question that request itself caused is answered, and server mode still needs mains power. Traffic is not encrypted.\n\n| POST | What it does |\n|---|---|\n",
+        "\n## Changing settings\n\nOnly while the settings page is open on the device (middle button, or its access point page: top button there, or hold the middle one). Send the code shown there in an `X-Code` header, and the fields as `application/x-www-form-urlencoded`. The reply is plain text: 202 accepted, 400 bad field, 401 wrong code, 403 settings page closed or not allowed over this link, 429 too many wrong codes. Over the device's own access point, opened by its own address or `.local` name, nothing needs a code: send `X-Code: setup` (`setup` is true in `status.json` then). With an admin password set (`/settings/password`), send it in `X-Code` instead: changes then work with the settings page closed. Add `X-Approve: 1` with the password to answer yes to the question the change makes the device ask (a new address for a source, a package, server mode), in place of holding the top button; only a question that request itself caused is answered, and server mode still needs mains power. Traffic is not encrypted.\n\n| POST | What it does |\n|---|---|\n",
     );
     out.push_str(&table(true));
     out.push('\n');

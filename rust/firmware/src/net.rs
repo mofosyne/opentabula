@@ -115,7 +115,8 @@ impl Net {
             password: password.try_into().map_err(|_| "password too long")?,
             auth_method: AuthMethod::WPA2Personal,
             channel: 6,
-            max_connections: 2,
+            // One at a time: whoever has joined may change settings without the code.
+            max_connections: 1,
             ..Default::default()
         }))?;
         self.wifi.start()?;

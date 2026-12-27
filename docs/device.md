@@ -16,9 +16,11 @@ says it is out of date and when it was last updated.
 ## Web interface
 
 Once on Wi-Fi, the board serves `http://opentabula.local/`. A bar at the top leads to **Home**
-(the image currently on the panel and the device status), **Scenes** (your scene, ready-made ones and the editors),
+(the image currently on the panel and the device status), **Screens** (pick a ready-made screen or
+one of yours, or copy one to change it), **Editor** (the scene editor),
 **Sensors**, **Code** (the package editor, Rust firmware only) and **Settings**. Changing anything
-needs the settings page open on the device (middle button) or the admin password. The same is available to programs and LLMs,
+needs the settings page open on the device (middle button) or the admin password; over the device's own
+[access point](#access-point) it needs neither. The same is available to programs and LLMs,
 described at `/api.md` (also [api.md](api.md)):
 
 | Path | Returns |
@@ -52,8 +54,17 @@ needs one more USB flash first ([updates.md](updates.md)). USB flashing always w
 
 For setup without USB, or away from a known network. The panel shows two QR
 codes: the first joins the board's own Wi-Fi (a new name and password each
-time), the second opens the settings page at `http://192.168.4.1/`. The weather
-does not update while it is on. It closes with the middle button, after 10
+time), the second opens the settings page at `http://192.168.4.1/`. Most phones offer to open
+that page by themselves ("Sign in to network"). It starts by itself when no network has been set.
+
+**Nothing needs a code there:** joining already took the password shown on the panel, the device is on
+no other network meanwhile, and one phone or computer can join at a time. Wi-Fi is all that has to be
+filled in. A scene, the location, a calendar or a source's secrets can be set first, without any network; do
+those before Wi-Fi, because joining closes the access point. What needs the internet (a package by address,
+firmware from the website) waits until then. Whoever
+joins can therefore also see private data, such as the calendar, and set the admin password. Built 2026-12-27, not yet tried on the board.
+
+The weather does not update while it is on. It closes with the middle button, after 10
 minutes without a change, or when a new network has been joined.
 
 ## Known gaps

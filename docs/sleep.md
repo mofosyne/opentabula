@@ -123,10 +123,10 @@ level (after a battery that fills with it, a USB plug when a computer is connect
 other power) and about how long it has left ([Days left](#days-left)), and the credit that source's data asks for. Set with `statusbar press|always|off` on the
 console, the settings page, or `/settings/status-bar`:
 
-- `press` (the default): a short press of the top or bottom button on the main screen shows it.
+- `press`: a short press of the top or bottom button on the main screen shows it.
   On USB power it goes after 60 s; on battery at the next redraw, so hiding it costs no refresh
   of its own.
-- `always`: shown all the time.
+- `always` (the default since 2026-12-27): shown all the time.
 - `off`: only the status line, for a low or empty battery or a slowed clock.
 
 While the device is awake, plugging in or unplugging redraws it (within 30 s for a charger).
