@@ -90,11 +90,13 @@ jobs:
           image=rust/firmware/target/image
           cp $image/bootloader.bin $image/partitions.bin $image/otadata.bin $image/firmware.bin _site/firmware/
           version="$(date -u +%Y-%m-%d)-$(git rev-parse --short HEAD)"
+          # improv_wait_time 0: do not look for Improv (Wi-Fi setup over serial), which the firmware lacks.
           cat > _site/firmware/manifest.json <<JSON
           {
             "name": "OpenTabula",
             "version": "$version",
             "new_install_prompt_erase": true,
+            "new_install_improv_wait_time": 0,
             "builds": [
               {
                 "chipFamily": "ESP32-S3",
