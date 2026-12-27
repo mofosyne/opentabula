@@ -909,7 +909,10 @@ async function fillLists() {
   }
 }
 fetch("/status.json").then(r => r.json()).then(status => {
-  if (status.setup) $("code").parentElement.hidden = true;
+  if (!status.setup) return;
+  $("code").parentElement.hidden = true;
+  // An open page keeps the access point up.
+  setInterval(() => fetch("/status.json").catch(() => {}), 60000);
 }).catch(() => {});
 if (location.hash) {
   $("code").value = location.hash.slice(1);

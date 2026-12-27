@@ -43,7 +43,9 @@ pub struct AccessPointInfo {
     pub address: String,
     /// For example why the last network was not joined.
     pub message: String,
-    pub closes_after_min: u32,
+    pub closes_after_min: u64,
+    /// No network is set yet: on power it then stays open.
+    pub first_setup: bool,
 }
 
 const MARGIN: i32 = 32;
@@ -205,10 +207,29 @@ pub fn draw_access_point(canvas: &mut Canvas, info: &AccessPointInfo) {
 
     centred_at(canvas, font::sans18(), WIDTH / 2, 404, &info.message, WIDTH - 2 * MARGIN);
     canvas.fill_rect(MARGIN, HEIGHT - 52, WIDTH - 2 * MARGIN, 1, Black);
-    let footer =
-        format!("Middle button: close. Closes by itself after {} minutes without changes.", info.closes_after_min);
+    let closes = if info.first_setup { "On battery it closes" } else { "It closes by itself" };
+    let footer = format!("Middle button: close. {closes} after {} minutes unused.", info.closes_after_min);
     put(canvas, font::sans18(), MARGIN, HEIGHT - 40, &footer, WIDTH - MARGIN);
 }
+
+/// In place of the default scene while no network has been set and no scene chosen.
+pub fn draw_not_set_up(canvas: &mut Canvas) {
+    canvas.clear(White);
+    let width = WIDTH - 2 * MARGIN;
+    centred_at(canvas, font::bold32(), WIDTH / 2, 150, "Not set up yet", width);
+    centred_at(canvas, font::sans24(), WIDTH / 2, 218, "Hold the middle button for 2 seconds to start setup.", width);
+    centred_at(
+        canvas,
+        font::sans18(),
+        WIDTH / 2,
+        268,
+        "You need a phone or a computer, and your Wi-Fi password.",
+        width,
+    );
+}
+
+/// The same, as a note under a scene that was chosen.
+pub const NO_NETWORK_NOTE: &str = "No Wi-Fi set: hold the middle button for 2 seconds";
 
 /// Paints over the QR code and the password.
 pub fn hide_access_point_secrets(canvas: &mut Canvas) {

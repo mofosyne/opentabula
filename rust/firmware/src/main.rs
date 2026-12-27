@@ -65,8 +65,8 @@ use opentabula_core::font::find_font;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::json::{from_json, to_json};
 use opentabula_core::pages::{
-    draw_access_point, draw_settings, draw_status_line, mark_low_battery, AccessPointInfo,
-    SettingsInfo,
+    draw_access_point, draw_not_set_up, draw_settings, draw_status_line, mark_low_battery, AccessPointInfo,
+    SettingsInfo, NO_NETWORK_NOTE,
 };
 use opentabula_core::lifetime::{self, Estimate};
 use opentabula_core::power::{self, Charge, ChargeWatch, Quiet};
@@ -105,8 +105,6 @@ const FORECAST_TOLERANCE: i64 = 10 * 60;
 /// A button down longer than this is taken to be stuck, and no longer keeps the device awake.
 const STUCK_AFTER: Duration = Duration::from_secs(60);
 const REFRESH_AT_MOST: Duration = Duration::from_secs(60);
-/// Then the access point closes, and updates resume.
-const AP_IDLE_MINUTES: u32 = 10;
 /// 50 bits.
 const AP_PASSWORD_LENGTH: usize = 10;
 /// The calendar's key in flash, when the owner keeps it there: not a valid source id, so no
@@ -156,7 +154,11 @@ pub struct Shared {
     /// Accepted from the web, not yet applied.
     pub pending: Option<Change>,
     pub access_point: bool,
+    /// The access point: when a change or a preview last came, when a page last asked for
+    /// anything, and when it came up.
     pub ap_used_at: Instant,
+    pub ap_seen_at: Instant,
+    pub ap_opened_at: Instant,
     pub calendar_set: bool,
     /// The calendar's events are kept in flash too.
     pub calendar_keep: bool,
@@ -269,6 +271,20 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// The access point has just come up, or counts as if it had.
+    fn restart_access_point_clock(&mut self) {
+        let now = Instant::now();
+        (self.ap_used_at, self.ap_seen_at, self.ap_opened_at) = (now, now, now);
+    }
+
+    fn access_point_use(&self) -> rules::AccessPointUse {
+        rules::AccessPointUse {
+            since_change: self.ap_used_at.elapsed().as_secs(),
+            since_seen: self.ap_seen_at.elapsed().as_secs(),
+            open_for: self.ap_opened_at.elapsed().as_secs(),
+        }
+    }
+
     /// Whether the power lets the device serve ([`servermode::power_allows`]).
     pub fn may_serve(&self) -> bool {
         servermode::power_allows(self.on_mains, self.sleep_policy == Policy::Never.name())
@@ -850,6 +866,8 @@ struct Device {
     partials: u32,
     /// The local time and battery (millivolts) the main screen was last drawn with.
     drawn_with: Option<(i64, Option<i64>)>,
+    /// Whether no network was set when the main screen was last drawn.
+    drawn_without_network: bool,
     /// When time alone next changes the screen.
     redraw_at: Option<Instant>,
     /// Until when the status bar shows after a press; gone after a sleep.
@@ -1258,6 +1276,21 @@ impl Device {
         self.power_drawn = Some((conditions.usb_host, powered));
         let calendar_stale = self.calendar_stale();
         self.drawn_stale = calendar_stale;
+        self.drawn_without_network = self.config.ssid.is_empty();
+        if self.drawn_without_network && self.config.scene.is_empty() {
+            self.drawn_with = None;
+            self.note_uses(Uses::default());
+            let mut frame = std::mem::take(&mut self.frame);
+            draw_not_set_up(&mut Canvas::planes(&mut frame));
+            self.mark_main(&mut frame);
+            self.frame = frame;
+            let mut s = self.shared();
+            s.script = "not set up yet".into();
+            s.page = "weather";
+            drop(s);
+            self.frame_secrets = Secrets::None;
+            return;
+        }
         let context = self.shared().context();
         let millivolts = (context.battery_percent >= 0).then(|| (context.battery_volts * 1000.0).round() as i64);
         let (slots, data, context, placed) = {
@@ -1305,6 +1338,9 @@ impl Device {
                 notes.push("Battery empty: please charge. Updates have stopped".to_string());
             }
             Charge::Fine => {}
+        }
+        if self.config.ssid.is_empty() && !self.config.scene.is_empty() {
+            notes.push(NO_NETWORK_NOTE.to_string());
         }
         if self.uses.clock && self.charge.charge != Charge::Empty {
             notes.extend(clock::slowed_note(self.clock_every()));
@@ -1387,7 +1423,8 @@ impl Device {
             password: ap.password.clone(),
             address,
             message: ap.message.clone(),
-            closes_after_min: AP_IDLE_MINUTES,
+            closes_after_min: rules::ACCESS_POINT_IDLE / 60,
+            first_setup: self.config.ssid.is_empty(),
         };
         drop(s);
         draw_access_point(&mut Canvas::planes(&mut self.frame), &info);
@@ -1541,7 +1578,9 @@ impl Device {
             return;
         }
         let newly_stale = self.calendar_stale() && !self.drawn_stale;
-        if !self.show_settings && (changed || !self.drawn_once || newly_stale) {
+        // A network was set or forgotten: the screen says to set one, or no longer does.
+        let network_changed = self.drawn_without_network != self.config.ssid.is_empty();
+        if !self.show_settings && (changed || !self.drawn_once || newly_stale || network_changed) {
             self.show();
         }
     }
@@ -1729,7 +1768,7 @@ impl Device {
         self.note_network();
         let mut s = self.shared();
         s.access_point = true;
-        s.ap_used_at = Instant::now();
+        s.restart_access_point_clock();
         true
     }
 
@@ -4437,6 +4476,8 @@ fn main() {
         pending: None,
         access_point: false,
         ap_used_at: Instant::now(),
+        ap_seen_at: Instant::now(),
+        ap_opened_at: Instant::now(),
         calendar_set: !config.calendar.is_empty(),
         calendar_keep: config.calendar_keep,
         status_bar: StatusBar::parse(&config.status_bar).unwrap_or_default(),
@@ -4512,6 +4553,7 @@ fn main() {
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
+    let drawn_without_network = config.ssid.is_empty();
     let mut device = Device {
         config,
         shared: shared.clone(),
@@ -4533,6 +4575,7 @@ fn main() {
         full_at: None,
         partials: 0,
         drawn_with: None,
+        drawn_without_network,
         redraw_at: None,
         bar_until: None,
         timer_woke: cause == sleep::Cause::Timer,
@@ -4617,7 +4660,7 @@ fn main() {
     }
     // First boot, or Wi-Fi forgotten: nothing could be fetched, so start on the setup screen
     // (the same access point as the middle button, then the top one) instead of an empty layout.
-    // It closes by itself after AP_IDLE_MINUTES unused, as then.
+    // It closes by itself when unused, but not on power: `rules::holds_access_point`.
     if cause == sleep::Cause::Start && device.config.ssid.is_empty() && device.net.is_some() {
         device.open_access_point();
     }
@@ -4742,11 +4785,20 @@ fn main() {
             _ => {}
         }
 
-        let ap_idle =
-            device.ap.is_some() && shared.lock().unwrap().ap_used_at.elapsed().as_secs() >= AP_IDLE_MINUTES as u64 * 60;
-        if ap_idle {
-            info!("access point: closed after {AP_IDLE_MINUTES} minutes unused");
-            device.close_settings();
+        if device.ap.is_some() {
+            let hold = rules::holds_access_point(&device.conditions(), !device.config.ssid.is_empty());
+            let lapsed = {
+                let mut s = device.shared();
+                if hold {
+                    // Unplugged later, it has the whole time again.
+                    s.restart_access_point_clock();
+                }
+                s.access_point_use().lapsed()
+            };
+            if lapsed {
+                info!("access point: closed, unused");
+                device.close_settings();
+            }
         }
         if std::mem::take(&mut device.charge_changed) {
             device.show_main_if_due(true);

@@ -1343,7 +1343,10 @@ async function start() {
   // Over the device's own access point nothing needs a code, which "setup" says; elsewhere the
   // device takes that for no code at all.
   fetch("/status.json").then(r => r.json()).then(status => {
-    if (status.setup) document.getElementById("code-box").style.display = "none";
+    if (!status.setup) return;
+    document.getElementById("code-box").style.display = "none";
+    // An open page keeps the access point up.
+    setInterval(() => fetch("/status.json").catch(() => {}), 60000);
   }).catch(() => {});
   const widgets = await (await fetch("/widgets.json")).json();
   document.getElementById("file").textContent = widgets.scene;

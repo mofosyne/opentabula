@@ -187,6 +187,17 @@ fn setting_up(shared: &Mutex<Shared>, request: &Request<&mut EspHttpConnection>)
     is_setup(s.access_point, request.header("Host"), &s.ip, &names)
 }
 
+/// Notes that someone has a page open over the access point, which keeps it up a while longer.
+/// The phone's own checks for internet ask for other hosts, and do not count.
+fn note_seen(shared: &Mutex<Shared>, request: &Request<&mut EspHttpConnection>) {
+    let mut s = shared.lock().unwrap();
+    let names = [s.hostname.as_str(), s.chosen_name.as_deref().unwrap_or("")];
+    let ours = is_setup(s.access_point, request.header("Host"), &s.ip, &names);
+    if ours {
+        s.ap_seen_at = Instant::now();
+    }
+}
+
 fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, approve: bool, setup: bool) -> Reply {
     let mut s = shared.lock().unwrap();
     // Said at once: the main loop would only note it on the console.
@@ -442,6 +453,7 @@ fn authoring_request(
 fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHttpConnection>) -> Result<(), Error> {
     let code = request.header(CODE_HEADER).unwrap_or("").to_string();
     let approve = request.header(APPROVE_HEADER) == Some("1");
+    note_seen(shared, &request);
     // Which requests arrive, never their contents: helps when a phone cannot
     // reach the page. The status page polls every 10 s and the Log tab every 5 s, so those are
     // left out, as are the pictures the home tab reloads.

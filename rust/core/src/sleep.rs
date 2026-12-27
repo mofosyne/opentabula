@@ -138,6 +138,31 @@ pub fn may_sleep(c: &Conditions) -> Result<(), &'static str> {
     }
 }
 
+/// The access point closes when nobody has used it for this long.
+pub const ACCESS_POINT_IDLE: u64 = 10 * 60;
+/// An open page alone keeps it up no longer than this, so a forgotten one cannot empty the battery.
+pub const ACCESS_POINT_WATCHED: u64 = 60 * 60;
+
+/// The device's own access point: seconds since a change or a preview, since a page last asked
+/// for anything, and since it came up.
+pub struct AccessPointUse {
+    pub since_change: u64,
+    pub since_seen: u64,
+    pub open_for: u64,
+}
+
+impl AccessPointUse {
+    pub fn lapsed(&self) -> bool {
+        let watched = self.since_seen < ACCESS_POINT_IDLE && self.open_for < ACCESS_POINT_WATCHED;
+        self.since_change >= ACCESS_POINT_IDLE && !watched
+    }
+}
+
+/// Whether the access point stays up however long it is unused: on power, until a network is set.
+pub fn holds_access_point(c: &Conditions, has_network: bool) -> bool {
+    !has_network && !c.test && (c.usb_host || c.on_mains)
+}
+
 /// Whether a settings page left alone for `idle` seconds closes itself.
 pub fn settings_lapse(c: &Conditions, idle: u64) -> bool {
     c.on_battery_terms() && idle >= SETTINGS_IDLE
@@ -575,6 +600,24 @@ mod tests {
         assert!(settings_lapse(&battery(), SETTINGS_IDLE));
         assert!(!settings_lapse(&battery(), SETTINGS_IDLE - 1));
         assert!(!settings_lapse(&Conditions { on_mains: true, ..battery() }, 10 * SETTINGS_IDLE));
+    }
+
+    #[test]
+    fn the_access_point_closes_when_unused() {
+        let lapsed =
+            |since_change, since_seen, open_for| AccessPointUse { since_change, since_seen, open_for }.lapsed();
+        assert!(!lapsed(599, 599, 599));
+        assert!(lapsed(600, 600, 600));
+        assert!(!lapsed(1800, 10, 1800), "a page is open");
+        assert!(lapsed(3600, 10, 3600), "but not for ever");
+        assert!(!lapsed(30, 10, 7200), "still being changed");
+
+        let on_power = Conditions { on_mains: true, ..battery() };
+        assert!(holds_access_point(&on_power, false));
+        assert!(holds_access_point(&Conditions { usb_host: true, ..battery() }, false));
+        assert!(!holds_access_point(&on_power, true));
+        assert!(!holds_access_point(&battery(), false));
+        assert!(!holds_access_point(&Conditions { test: true, ..on_power }, false));
     }
 
     #[test]

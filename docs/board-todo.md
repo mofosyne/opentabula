@@ -81,6 +81,11 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     "Open them here" with no Wi-Fi set, on Wi-Fi, and with the access point on; how long a page takes; while a
     fetch or a redraw runs; the console commands and sending a package as before (the port is now read by its own
     thread); unplugging in the middle; a change over the network still needs the code.
+18. **When the access point closes** (2026-12-27, the rule tested on a PC only). **To try:** with no Wi-Fi set, on a
+    computer or charger it stays up past 10 minutes; unplugged, it closes 10 minutes later and the screen says
+    "Not set up yet"; holding the middle button for 2 seconds then opens it, also from sleep; on battery with the
+    page open on a phone it stays up, for an hour at most; with a scene chosen, that scene comes back with the
+    line at the bottom; after joining Wi-Fi both messages go.
 
 ## Build next (needs the board)
 

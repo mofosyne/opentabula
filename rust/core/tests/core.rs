@@ -545,6 +545,7 @@ fn hidden_secrets() {
             join: code(n, dark),
             password: password.into(),
             closes_after_min: 10,
+            first_setup: false,
         };
         let mut a = drawn(|c| draw_access_point(c, &access_point(true, "WWWWWWWWWW")));
         let mut b = drawn(|c| draw_access_point(c, &access_point(false, "2222222222")));

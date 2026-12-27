@@ -64,8 +64,17 @@ those before Wi-Fi, because joining closes the access point. What needs the inte
 firmware from the website) waits until then. Whoever
 joins can therefore also see private data, such as the calendar, and set the admin password. Built 2026-12-27, not yet tried on the board.
 
-The weather does not update while it is on. It closes with the middle button, after 10
-minutes without a change, or when a new network has been joined.
+The weather does not update while it is on. It closes with the middle button, or when a new network has
+been joined. It also closes by itself:
+
+- **No network set yet, on power:** it stays open until one is. A charger that the device cannot tell from
+  the battery counts as battery ([docs/sleep.md](sleep.md)).
+- **Otherwise** after 10 minutes unused. A change or a preview counts as use, and so does a page of the device
+  open on the phone, but that alone for an hour at most.
+
+Closed with no network set, the screen says "Not set up yet" and how to start again: hold the middle button
+for 2 seconds. A scene that was already chosen stays, with a line at the bottom instead, as some work without
+Wi-Fi. Built 2026-12-27, not yet tried on the board.
 
 ## Over USB
 
