@@ -113,6 +113,9 @@ async function release() {
   device = null;
   try {
     if (ours) await ours.close().catch(() => {});
+    // The flashing tool still reads the port after a failure.
+    await window.esploader?.transport?.disconnect().catch(() => {});
+    window.esploader = undefined;
     for (const port of await navigator.serial.getPorts()) {
       if (port.readable || port.writable) await port.close();
     }

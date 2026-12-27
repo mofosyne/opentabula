@@ -94,6 +94,11 @@ tool said and each opening and closing of the USB port, to copy or save. It has 
 board's MAC address. "The port is already open" meant that the same page still held the port, from its setup
 section or a failed install; the page now gives it back (`tools/test-port.js`).
 
+"Failed to set control signals" (Chrome) or "Failed to set signals" (Firefox), seen on 2026-12-27, cause not
+known: the computer could not restart the board into download mode. The installer now goes on without, which works
+only if the board is already in that mode: hold **BOOT**, tap **RESET**, release **BOOT**, connect again, and tap
+**RESET** once it is installed. Not yet tried on the board.
+
 ## Known gaps
 
 - Deep sleep is new; battery life in normal use is not measured ([sleep.md](sleep.md)).

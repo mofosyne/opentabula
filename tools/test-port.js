@@ -20,7 +20,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const server = http.createServer((request, response) => {
   const at = request.url.split("?")[0];
   response.setHeader("Content-Type", TYPES[path.extname(at)] ?? "application/octet-stream");
-  if (at === "/firmware/manifest.json") return response.end('{"name":"OpenTabula","version":"test","new_install_improv_wait_time":0,"builds":[]}');
+  if (at === "/firmware/manifest.json") return response.end('{"name":"OpenTabula","version":"test","new_install_improv_wait_time":0,"new_install_prompt_erase":true,"builds":[{"chipFamily":"ESP32-S3","parts":[]}]}');
   if (at === "/esp-web-tools/install-button.js" && !tools) return response.end(BUTTON);
   const file = at.startsWith("/esp-web-tools/") && tools ? path.join(tools, path.basename(at)) : path.join(site, at);
   try { response.end(fs.readFileSync(file)); } catch { response.statusCode = 404; response.end(); }
@@ -32,7 +32,6 @@ function fakeSerial() {
   const port = Object.assign(new SerialPort(), {
     readable: null, writable: null, opened: 0,
     getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
-    setSignals: async () => {},
     _open: async () => {
       if (port.readable) throw new DOMException("Failed to execute 'open' on 'SerialPort': The port is already open.", "InvalidStateError");
       port.opened++;
@@ -51,6 +50,10 @@ function fakeSerial() {
   });
   SerialPort.prototype.open = () => port._open();
   SerialPort.prototype.close = () => port._close();
+  SerialPort.prototype.setSignals = async () => {
+    port.signals = (port.signals ?? 0) + 1;
+    throw new DOMException("Failed to execute 'setSignals' on 'SerialPort': Failed to set control signals.", "NetworkError");
+  };
   window.thePort = port;
   Object.defineProperty(navigator, "serial", { value: {
     requestPort: () => new Promise((r) => setTimeout(() => r(port), 200)),  // the person picks it
@@ -107,6 +110,29 @@ function fakeSerial() {
     for (const part of ["open the port: ok", "esptool.js", "error: Error: no sync", "offers test"]) assert(log.includes(part), `${part} in: ${log}`);
     assert(!/secret/i.test(log) && !log.includes("Home"), log);
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: false });
+
+    // The computer cannot restart the board, and it is not in download mode: the real installer
+    // tries, then says what to do, and can connect again.
+    if (tools) {
+      const failing = await open("install.html");
+      for (let turn = 0; turn < 2; turn++) {
+        await connect(failing.page);
+        const dialog = failing.page.locator("ewt-install-dialog"), started = Date.now();
+        await dialog.getByText(/^\s*Install OpenTabula\s*$/).click();
+        await dialog.getByText(/^\s*Next\s*$/).click();
+        await dialog.getByText(/^\s*Install\s*$/).click();
+        await failing.page.waitForFunction(() =>
+          document.querySelector("ewt-install-dialog")._installState?.message.includes("hold BOOT"), null, { timeout: 30000 });
+        console.log(`gave up after ${Date.now() - started} ms, ${await failing.page.evaluate(() => thePort.signals)} signals tried`);
+        await failing.page.waitForTimeout(1800);
+        assert.deepEqual(await failing.page.evaluate(() => [!!thePort.readable, !!thePort.readable?.locked]), [true, false], "the port is free");
+        await failing.page.evaluate(() => document.querySelector("ewt-install-dialog")._handleClose());
+        await failing.page.waitForTimeout(300);
+      }
+      assert.deepEqual(failing.alerts, []);
+      assert(!failing.errors.some((e) => /open|locked/.test(e)), failing.errors.join());
+      assert(!(await failing.page.locator("#debug-log").textContent()).includes("already open"));
+    }
 
     const helper = await open("helper.html");
     for (let turn = 1; turn <= 2; turn++) {
