@@ -130,6 +130,8 @@ function fakeSerial() {
         await failing.page.waitForTimeout(300);
       }
       assert.deepEqual(failing.alerts, []);
+      // With no install under way, as from the log window's Reset Device, the failure is told.
+      assert(await failing.page.evaluate(() => { thePort.signalsBroken = false; return thePort.setSignals({}).then(() => false, () => true); }));
       assert(!failing.errors.some((e) => /open|locked/.test(e)), failing.errors.join());
       assert(!(await failing.page.locator("#debug-log").textContent()).includes("already open"));
     }
@@ -143,6 +145,10 @@ function fakeSerial() {
       assert.deepEqual(await state(helper.page), { open: false, opened: turn }, "Disconnect closes the port");
     }
     assert(!(await helper.page.locator("#log").textContent()).includes("error"));
+    // The made-up device answers nothing to this: the page says so.
+    await helper.page.click("#connect");
+    await helper.page.locator("button[data-command=status]").click();
+    await helper.page.locator("#log", { hasText: "nothing from the device" }).waitFor({ timeout: 8000 });
     assert.deepEqual(helper.errors, []);
     console.log("ok");
   } finally {

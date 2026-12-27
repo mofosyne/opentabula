@@ -113,7 +113,8 @@ export class Tunnel {
       if (got?.[0] === "got") have = Number(got[1]);
       if (have !== at) tries = 0;
       else if (++tries >= TRIES) {
-        throw new Error(at === null ? "The device did not answer. Its firmware may be from before this page: update it."
+        throw new Error(at === null ? "The device did not answer over USB. Tap RESET on it (it may still be in download mode), reload this page and " +
+            "connect again. Firmware from before 27 December 2026 cannot do this: update it."
           : "The device stopped answering.");
       }
     }

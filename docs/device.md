@@ -55,7 +55,7 @@ needs one more USB flash first ([updates.md](updates.md)). USB flashing always w
 For setup without USB, or away from a known network. The panel shows a QR
 code that joins the board's own Wi-Fi (a new name and password each time). A Wi-Fi QR code cannot
 also open a page, but the phone's own check for internet is sent to the settings page, so most phones
-offer to open it ("Sign in to network"). If not, go to `http://192.168.4.1/`, also on the panel. It starts by itself when no network has been set.
+offer to open it ("Sign in to network"). If not, go to the address on the panel (`http://192.168.71.1/` on the board, 2026-12-27). It starts by itself when no network has been set.
 
 **Nothing needs a code there:** joining already took the password shown on the panel, the device is on
 no other network meanwhile, and one phone or computer can join at a time. Wi-Fi is all that has to be
@@ -87,6 +87,11 @@ installed packages, which would run beside the helper's USB connection and could
 firmware uploads (512 KB at most), for which there is the installer. Built 2026-12-27, tried in a browser against a
 stand-in (`tools/test-tunnel.js`), not yet on the board.
 
+If the device does not answer over USB, its **Log** tab (over Wi-Fi) tells which way is broken: "usb: heard from a
+computer" means the computer's lines arrive, "usb: the computer does not read" or "usb: output had stopped" that the
+answers did not leave. None of these: nothing arrives. The e-paper keeps its picture in download mode, so a screen that
+looks right does not mean that the firmware runs.
+
 ## When the installer fails
 
 The [installer page](https://mofosyne.github.io/opentabula/install.html) has a **Debug log**: what the flashing
@@ -94,8 +99,8 @@ tool said and each opening and closing of the USB port, to copy or save. It has 
 board's MAC address. "The port is already open" meant that the same page still held the port, from its setup
 section or a failed install; the page now gives it back (`tools/test-port.js`).
 
-"Failed to set control signals" (Chrome) or "Failed to set signals" (Firefox), seen on 2026-12-27, cause not
-known: the computer could not restart the board into download mode. The installer now goes on without, which works
+"Failed to set control signals" (Chrome) or "Failed to set signals" (Firefox), seen on 2026-12-27 with a long
+cable and not with a very short one: the computer could not restart the board into download mode. The installer now goes on without, which works
 only if the board is already in that mode: hold **BOOT**, tap **RESET**, release **BOOT**, connect again, and tap
 **RESET** once it is installed. Not yet tried on the board.
 

@@ -11,6 +11,7 @@ let writer = null;
 let reading = false;
 let stop = null;  // ends what reads and writes the port
 let running = [];
+let heardAt = 0;  // when the device last said anything
 let tunnel = null;
 
 // Waiting for the device to answer a package line.
@@ -132,6 +133,7 @@ async function readLoop() {
       while (reading) {
         const { value, done: finished } = await reader.read();
         if (finished) break;
+        if (value) heardAt = performance.now();
         const text = value && (tunnel?.hear(value) ?? value);
         if (text) {
           log(text);
@@ -224,6 +226,10 @@ async function send(fields, shown) {
   }
   await writer.write(fields.join("\t") + "\n");
   log(`\n> ${shown ?? fields.join(" ")}\n`);
+  const sent = performance.now();
+  setTimeout(() => {
+    if (writer && heardAt < sent) log("[nothing from the device in 5 seconds. Is it running? Tap RESET on it, then connect again]\n");
+  }, 5000);
 }
 
 function number(id, limit) {

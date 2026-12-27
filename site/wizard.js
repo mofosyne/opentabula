@@ -108,7 +108,8 @@ async function connected() {
 // The installer opens the port itself, and cannot while this page has it open: from the setup
 // below, or left so by an install that failed. Closed while the browser asks for the port.
 async function release() {
-  $("port-note").hidden = true;
+  // Missing if the browser kept an older page.
+  $("port-note")?.setAttribute("hidden", "");
   const ours = device;
   device = null;
   try {
@@ -120,7 +121,7 @@ async function release() {
       if (port.readable || port.writable) await port.close();
     }
   } catch {
-    $("port-note").hidden = false;
+    $("port-note")?.removeAttribute("hidden");
   }
 }
 document.querySelector("esp-web-install-button").addEventListener("click", () => {

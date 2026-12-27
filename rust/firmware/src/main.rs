@@ -4345,7 +4345,11 @@ fn firmware_line(version: &str, note: &str) -> String {
 
 fn main() {
     esp_idf_svc::sys::link_patches();
-    sleep::let_go_of_usb();
+    // Only after a sleep, which used them. At any other start they are the USB port's already, and
+    // touching them can make a computer drop the port it has open.
+    if sleep::cause() != sleep::Cause::Start {
+        sleep::let_go_of_usb();
+    }
     logbook::init();
     net::keep_addresses_out_of_the_log();
     let mut console = console::Console::start();

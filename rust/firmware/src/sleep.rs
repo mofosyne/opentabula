@@ -55,8 +55,8 @@ fn watch_usb() -> u64 {
     1 << USB_DP
 }
 
-/// Gives the USB lines back after a sleep that watched them. First thing in every start: until
-/// then a computer cannot see the device.
+/// Gives the USB lines back after a sleep that watched them. First thing after a wake:
+/// until then a computer cannot see the device.
 pub fn let_go_of_usb() {
     unsafe {
         for pin in [USB_DM, USB_DP] {

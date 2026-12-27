@@ -22,6 +22,12 @@
     try {
       await setSignals.call(this, signals);
     } catch (e) {
+      // Only while installing: the log window's Reset Device would seem to have worked.
+      const { state } = document.querySelector("ewt-install-dialog")?._installState ?? {};
+      if (!state || state === "finished") {
+        window.debugNote?.(`the board could not be restarted: ${e.name}: ${e.message}. Tap RESET on it.`);
+        throw e;
+      }
       this.signalsBroken = window.signalsFailed = true;
       window.debugNote?.(`control signals ${JSON.stringify(signals)}: ${e.name}: ${e.message}; going on without them`);
     }
