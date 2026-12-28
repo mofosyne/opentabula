@@ -10,7 +10,7 @@
   window.signalsFailed = false;
   proto.open = async function (...given) {
     // After a failure the installer opens the port again without having closed it. Its error,
-    // "already open", would only hide the real one; wizard.js frees the port at the next Connect.
+    // "already open", would only hide the real one; install.js frees the port at the next Connect.
     const failed = document.querySelector("ewt-install-dialog")?._installState?.state === "error";
     if (failed && (this.readable || this.writable)) return;
     this.signalsBroken = false;

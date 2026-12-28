@@ -46,7 +46,7 @@ letters, digits and underscores, with one dot.
    page, then choose the **Home** screen.
 2. In the source's settings, enter the Home Assistant address and up to four entity ids.
 3. Enter the token. It is never typed into the scene and never shows again. Either:
-   - open the website's [helper page](../site/helper.html) over USB, use "A source's secret address
+   - open the website's [helper page](../site/helper.html) over USB, choose "USB console" and use "A source's secret address
      or token": Source `home`, Setting `token`, the token as the value; or
    - enter it over the device's own access point (middle button, then top), or with the admin
      password.

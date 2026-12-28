@@ -78,7 +78,7 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     events only.
 
 17. **The device's pages over USB** (2026-12-27, a browser against a stand-in only). **To try:** the helper's
-    "Open them here" with no Wi-Fi set, on Wi-Fi, and with the access point on; how long a page takes; while a
+    "The device's pages" with no Wi-Fi set, on Wi-Fi, and with the access point on; how long a page takes; while a
     fetch or a redraw runs; the console commands and sending a package as before (the port is now read by its own
     thread); unplugging in the middle; a change over the network still needs the code.
 18. **When the access point closes** (2026-12-27, the rule tested on a PC only). **To try:** with no Wi-Fi set, on a

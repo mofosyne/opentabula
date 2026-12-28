@@ -1,8 +1,8 @@
 // The maintenance helper: talks to the device's USB console (Web Serial) and
 // reads the browser's location. Nothing is sent anywhere except to the device.
 
-import { screenPicker } from "./screens.js";
 import { Tunnel, showPages } from "./tunnel.js";
+import { startWizard } from "./wizard.js";
 
 const $ = (id) => document.getElementById(id);
 const logBox = $("log");
@@ -139,6 +139,7 @@ async function readLoop() {
           log(text);
           hear(text);
           hearStatus(text);
+          device.heard = (device.heard + text).slice(-4000);
         }
       }
     } catch (e) {
@@ -151,15 +152,21 @@ async function readLoop() {
   }
 }
 
+// A port this page may already use, such as the one just installed over, is taken without asking,
+// if it is the only one and was not given up here.
+let givenUp = false;
 async function connect() {
   try {
-    port = await navigator.serial.requestPort();
+    const known = givenUp ? [] : await navigator.serial.getPorts();
+    port = known.length === 1 ? known[0] : await navigator.serial.requestPort();
     await port.open({ baudRate: 115200, bufferSize: 65536 });
   } catch (e) {
     $("usb-state").textContent = `Could not connect: ${e.message}`;
     port = null;
+    givenUp = true;  // the next try asks for a port
     return;
   }
+  givenUp = false;
   stop = new AbortController();
   const encoder = new TextEncoderStream();
   const sent = encoder.readable.pipeTo(port.writable, { signal: stop.signal }).catch(() => {});
@@ -168,8 +175,10 @@ async function connect() {
   setConnected(true);
   log("[connected]\n");
   running = [sent, readLoop()];
+  if (!$("pages-mode").hidden) openPages();
   port.addEventListener("disconnect", () => {
     closePages();
+    writer = null;
     setConnected(false);
     log("\n[device disconnected]\n");
   });
@@ -182,7 +191,6 @@ async function openPages() {
   try {
     await showPages($("pages"), () => tunnel);
     $("pages").hidden = false;
-    $("close-pages").hidden = false;
     $("pages").addEventListener("load", () => { if (tunnel) state.textContent = ""; }, { once: true });
   } catch (e) {
     state.textContent = `Could not open them: ${e.message}`;
@@ -196,11 +204,60 @@ function closePages() {
 function hidePages() {
   $("pages").hidden = true;
   $("pages").removeAttribute("src");
-  $("close-pages").hidden = true;
-  $("pages-state").textContent = "";
+  $("pages-state").textContent = "Connect above, and they open here.";
+}
+
+// The modes share the connection. What the hidden one shows is kept: the device's pages stay
+// as they were.
+const MODES = ["setup", "pages", "console"];
+function choose(mode) {
+  for (const name of MODES) {
+    $(`${name}-mode`).hidden = name !== mode;
+    $(`mode-${name}`).setAttribute("aria-pressed", String(name === mode));
+  }
+  if (location.hash.slice(1) !== mode) history.replaceState(null, "", `#${mode}`);
+  if (mode === "pages" && tunnel && $("pages").hidden) openPages();
+}
+// "#setup", "#pages" or "#console".
+function chooseFromAddress() {
+  const id = location.hash.slice(1);
+  if (MODES.includes(id)) choose(id);
+}
+
+// The same connection for the quick setup: `heard` is what the device said since `waitFor` began.
+const device = {
+  heard: "",
+  async send(fields) {
+    if (!writer) throw new Error("not connected");
+    if (fields.some((f) => /[\t\r\n]/.test(f))) throw new Error("a field holds a tab or line break");
+    log(`\n> ${fields[0]}\n`);  // the rest may be a password
+    await writer.write(fields.join("\t") + "\n");
+  },
+  // What the device says next that matches, or null after `ms`. Called before sending what it answers.
+  async waitFor(pattern, ms) {
+    device.heard = "";
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const found = device.heard.match(pattern);
+      if (found) return found;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return null;
+  },
+};
+async function connectedDevice() {
+  if (!writer) {
+    await connect();
+    if (!writer) throw new Error($("usb-state").textContent);
+    // The first line after connecting can be lost.
+    await writer.write("\n");
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return device;
 }
 
 async function disconnect() {
+  givenUp = true;
   closePages();
   reading = false;
   // The port closes only once nothing reads or writes it.
@@ -232,22 +289,10 @@ async function send(fields, shown) {
   }, 5000);
 }
 
-function number(id, limit) {
-  const v = Number($(id).value.trim());
-  return $(id).value.trim() !== "" && Number.isFinite(v) && Math.abs(v) <= limit ? v : null;
-}
-
 let chosenScreen = null;
 
 function init() {
-  screenPicker($("screen-list"), (screen) => {
-    chosenScreen = screen;
-    $("screen-state").textContent = screen.name;
-  });
-  $("send-screen").addEventListener("click", () => {
-    if (!chosenScreen) return ($("screen-state").textContent = "Pick a screen first.");
-    send(["scene", JSON.stringify(chosenScreen.scene)], `scene (${chosenScreen.name})`);
-  });
+  startWizard(connectedDevice);
   if (!("serial" in navigator)) {
     $("no-serial").hidden = false;
     $("connect").disabled = true;
@@ -255,55 +300,13 @@ function init() {
   $("connect").addEventListener("click", connect);
   $("disconnect").addEventListener("click", disconnect);
   $("open-pages").addEventListener("click", openPages);
-  $("close-pages").addEventListener("click", hidePages);
+  for (const mode of MODES) $(`mode-${mode}`).addEventListener("click", () => choose(mode));
+  addEventListener("hashchange", chooseFromAddress);
+  chooseFromAddress();
   $("send-package").addEventListener("click", sendPackage);
 
-  $("send-wifi").addEventListener("click", () => {
-    const ssid = $("ssid").value;
-    if (!ssid) return log("[enter the network name]\n");
-    send(["wifi", ssid, $("password").value], `wifi ${ssid} (password hidden)`);
-    $("password").value = "";
-    askAddress(6);
-  });
   $("show-ip").addEventListener("click", () => askAddress(1));
 
-  $("locate").addEventListener("click", () => {
-    if (!navigator.geolocation) return ($("locate-state").textContent = "This browser has no location.");
-    $("locate-state").textContent = "Asking the browser...";
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        $("lat").value = p.coords.latitude.toFixed(2);
-        $("lon").value = p.coords.longitude.toFixed(2);
-        $("locate-state").textContent = "Filled in, rounded to two decimals (about 1 km).";
-      },
-      (e) => ($("locate-state").textContent = `No location: ${e.message}`),
-      { enableHighAccuracy: false, timeout: 15000 },
-    );
-  });
-  $("copy-location").addEventListener("click", async () => {
-    const lat = number("lat", 90), lon = number("lon", 180);
-    if (lat === null || lon === null) return ($("locate-state").textContent = "Enter latitude and longitude first.");
-    try {
-      await navigator.clipboard.writeText(`${lat}, ${lon}`);
-      $("locate-state").textContent = `Copied "${lat}, ${lon}".`;
-    } catch {
-      $("locate-state").textContent = `Copy this: ${lat}, ${lon}`;
-    }
-  });
-  $("send-location").addEventListener("click", () => {
-    const lat = number("lat", 90), lon = number("lon", 180);
-    if (lat === null || lon === null) return log("[latitude must be -90 to 90 and longitude -180 to 180]\n");
-    const fields = ["location", String(lat), String(lon)];
-    if ($("place").value.trim()) fields.push($("place").value.trim());
-    send(fields);
-  });
-
-  $("send-calendar").addEventListener("click", () => {
-    const url = $("calendar").value.trim();
-    if (!/^(https|webcal):\/\//i.test(url)) return log("[the address must start with https:// or webcal://]\n");
-    send(["calendar", url], "calendar (address hidden)");
-    $("calendar").value = "";
-  });
   $("calendar-off").addEventListener("click", () => send(["calendar", "off"]));
   const secretNames = () => {
     const source = $("secret-source").value.trim(), key = $("secret-key").value.trim();

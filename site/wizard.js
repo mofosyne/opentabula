@@ -1,9 +1,8 @@
-// The installer's setup: a few questions, then one button sends the answers to the device over
+// The helper's quick setup: a few questions, then one button sends the answers to the device over
 // USB. The answers can be saved as a setup file and loaded next time, to skip the questions.
 // Nothing is sent anywhere except to the device.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Device } from "./serial.js";
 import { needsCalendar, screenPicker, select } from "./screens.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +15,7 @@ function show(n) {
   step = Math.max(0, Math.min(STEPS.length - 1, n));
   document.querySelectorAll("#wizard .step").forEach((s) => (s.hidden = s.dataset.step !== STEPS[step]));
   $("back").hidden = step === 0;
-  $("forward").hidden = step === 0 || step === STEPS.length - 1;
+  $("forward").hidden = $("to-end").hidden = step === 0 || step === STEPS.length - 1;
   $("step-count").textContent = step > 0 ? `Step ${step} of ${STEPS.length - 1}` : "";
   if (STEPS[step] === "screen") $("calendar-row").hidden = !needsCalendar(chosen);
   if (STEPS[step] === "finish") summarize();
@@ -91,42 +90,9 @@ function summarize() {
 }
 
 const say = (text) => ($("setup-state").textContent = text);
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// One connection for the page, opened when first needed.
-let device = null;
-async function connected() {
-  if (device?.connected) return device;
-  device = new Device();
-  await device.open();
-  // The first line after connecting can be lost.
-  await device.send([""]);
-  await pause(500);
-  return device;
-}
-
-// The installer opens the port itself, and cannot while this page has it open: from the setup
-// below, or left so by an install that failed. Closed while the browser asks for the port.
-async function release() {
-  // Missing if the browser kept an older page.
-  $("port-note")?.setAttribute("hidden", "");
-  const ours = device;
-  device = null;
-  try {
-    if (ours) await ours.close().catch(() => {});
-    // The flashing tool still reads the port after a failure.
-    await window.esploader?.transport?.disconnect().catch(() => {});
-    window.esploader = undefined;
-    for (const port of await navigator.serial.getPorts()) {
-      if (port.readable || port.writable) await port.close();
-    }
-  } catch {
-    $("port-note")?.removeAttribute("hidden");
-  }
-}
-document.querySelector("esp-web-install-button").addEventListener("click", () => {
-  if ("serial" in navigator) release();
-}, true);
+// The helper's connection to the device (helper.js), opened when first needed.
+let connected = async () => { throw new Error("not connected"); };
 
 // The networks the device sees, as buttons that fill in the name.
 async function scan() {
@@ -220,11 +186,12 @@ function save() {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-async function init() {
-  if (!("serial" in navigator)) $("no-usb").hidden = false;
+export async function startWizard(connect) {
+  connected = connect;
   $("begin").addEventListener("click", () => show(1));
   $("back").addEventListener("click", () => show(step - 1));
   $("forward").addEventListener("click", () => show(step + 1));
+  $("to-end").addEventListener("click", () => show(STEPS.length - 1));
   $("setup-file").addEventListener("change", async () => {
     const file = $("setup-file").files[0];
     if (!file) return;
@@ -249,6 +216,16 @@ async function init() {
       { enableHighAccuracy: false, timeout: 15000 },
     );
   });
+  $("copy-location").addEventListener("click", async () => {
+    const lat = number("lat", 90), lon = number("lon", 180);
+    if (lat === null || lon === null) return ($("locate-state").textContent = "Enter latitude and longitude first.");
+    try {
+      await navigator.clipboard.writeText(`${lat}, ${lon}`);
+      $("locate-state").textContent = `Copied "${lat}, ${lon}": paste it into the latitude box of the device's page.`;
+    } catch {
+      $("locate-state").textContent = `Copy this: ${lat}, ${lon}`;
+    }
+  });
   $("password-again").addEventListener("input", () => ($("password").value = $("password-again").value));
   $("password-again").addEventListener("change", summarize);
   $("open-net").addEventListener("change", () => ($("password").disabled = $("open-net").checked));
@@ -262,5 +239,3 @@ async function init() {
   });
   show(0);
 }
-
-init();

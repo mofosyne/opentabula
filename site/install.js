@@ -14,6 +14,24 @@
       await dialog.port.open({ baudRate: 115200, bufferSize: 8192 }).catch(() => {});
     }
   };
+  // The installer opens the port itself, and cannot while this page still has it open from an
+  // install that failed. Closed while the browser asks for the port.
+  const release = async () => {
+    const note = document.getElementById("port-note");
+    if (note) note.hidden = true;  // missing if the browser kept an older page
+    try {
+      await window.esploader?.transport?.disconnect().catch(() => {});
+      window.esploader = undefined;
+      for (const port of await navigator.serial.getPorts()) {
+        if (port.readable || port.writable) await port.close();
+      }
+    } catch {
+      if (note) note.hidden = false;
+    }
+  };
+  document.querySelector("esp-web-install-button").addEventListener("click", () => {
+    if (navigator.serial) release();
+  }, true);
   const watch = dialog => {
     let finished = false;
     let last = "";

@@ -20,7 +20,7 @@
 <p class="lede">Set up your display over USB. What you type goes only to the device.</p>
 
 <h2 id="usb">Over USB</h2>
-<p>Connect the kit by USB, then connect below (Chrome or Edge on a desktop). The device must be running
+<p>Connect the kit by USB, then connect here (Chrome or Edge on a desktop). The device must be running
 OpenTabula, not in download mode.</p>
 <p class="row">
   <button id="connect">Connect</button>
@@ -31,68 +31,128 @@ OpenTabula, not in download mode.</p>
 <p id="no-serial" class="note" hidden>This browser cannot talk to USB serial devices. Use Chrome or Edge on a desktop computer,
 or set up from a phone with the device's access point instead (middle button, then top button).</p>
 
-<fieldset>
-  <legend>The device's own pages</legend>
-  <p class="muted">Its screens, editor and settings, over the USB cable: no Wi-Fi and no code needed. What the device asks
-  on its screen is still answered with its button. Needs firmware from 27 December 2026 or later.</p>
-  <p class="row"><button data-needs-port id="open-pages" disabled>Open them here</button>
-  <button id="close-pages" class="secondary" hidden>Close</button>
-  <span id="pages-state" class="muted" role="status"></span></p>
-  <iframe id="pages" title="The device's own pages" hidden></iframe>
-</fieldset>
+<div class="modes" role="group" aria-label="What to do over USB">
+  <button class="pick" id="mode-setup" aria-pressed="true" aria-controls="setup-mode"><strong>Quick setup</strong>
+  <span>A few questions, then one button: Wi-Fi, location, screen. For a new device.</span></button>
+  <button class="pick" id="mode-pages" aria-pressed="false" aria-controls="pages-mode"><strong>The device's pages</strong>
+  <span>What the device shows on your network: screens, editor, settings. For everyday use.</span></button>
+  <button class="pick" id="mode-console" aria-pressed="false" aria-controls="console-mode"><strong>USB console</strong>
+  <span>Direct commands, secrets, packages and the device's log. For when something does not work.</span></button>
+</div>
 
-<fieldset>
-  <legend>Wi-Fi</legend>
+<section id="setup-mode">
+<h2>Quick setup</h2>
+<p>A few questions, then one button sends the answers to the device over USB. Nothing is sent anywhere else.
+Questions left empty leave the device as it is.</p>
+<div id="wizard">
+<section class="step" data-step="start">
+  <p class="row"><button id="begin">Start</button>
+  <label class="button secondary">Load a setup file<input type="file" id="setup-file" accept=".json,application/json" hidden></label></p>
+  <p class="muted" id="file-state" role="status">A setup file is saved at the end, with your answers in it.</p>
+</section>
+<section class="step" data-step="wifi" hidden>
+  <h3>Wi-Fi</h3>
+  <p class="row"><button id="scan" class="secondary">Find networks</button>
+  <span class="muted" id="scan-state">The device looks for them, over USB.</span></p>
+  <ul id="networks"></ul>
   <div class="row">
     <label>Network name <input id="ssid" autocomplete="off" spellcheck="false"></label>
     <label>Password <input id="password" type="password" autocomplete="off"></label>
   </div>
-  <p class="row"><button data-needs-port id="send-wifi" disabled>Save on the device</button>
-  <span class="muted">Leave the password empty for an open network.</span></p>
-  <p class="row"><button data-needs-port id="show-ip" class="secondary" disabled>Show the current address</button>
-  <span id="ip-state" class="muted" aria-live="polite">Not asked yet.</span></p>
-</fieldset>
-
-<fieldset id="location">
-  <legend>Location</legend>
-  <p class="muted">The forecast follows latitude and longitude; the name is only a label on the screen.
-  Only these numbers are sent, rounded to two decimals, to Open-Meteo by the device when it fetches the forecast.</p>
+  <p><label class="check"><input type="checkbox" id="open-net"> An open network, with no password</label></p>
+  <p class="muted">Or leave it empty and set it later from a phone: middle button, then top button.</p>
+</section>
+<section class="step" data-step="location" hidden>
+  <h3>Location</h3>
+  <p class="muted">For the forecast. Only these numbers, rounded to two decimals, go to Open-Meteo when the device fetches it.</p>
   <label>Find a town or city <input id="find-place" autocomplete="off" spellcheck="false" placeholder="Melbourne"></label>
   <ul id="places-found"></ul>
   <p class="muted" id="find-state" role="status"></p>
-  <p class="muted">Or tap the map for a rough position (to tens of kilometres).</p>
   <div id="map"><img src="world.svg" alt="World map: tap to set latitude and longitude, or type them below"><span id="pin" hidden></span></div>
   <p class="muted">Places: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Map: Natural Earth.
   Both come from this site: what you type or tap is sent nowhere.</p>
   <div class="row">
     <label>Latitude <input id="lat" inputmode="decimal" placeholder="-33.87"></label>
     <label>Longitude <input id="lon" inputmode="decimal" placeholder="151.21"></label>
-    <label>Name <input id="place" maxlength="40" placeholder="Kitchen"></label>
+    <label>Name on the screen <input id="place" maxlength="40" placeholder="Kitchen"></label>
   </div>
-  <p class="row">
-    <button id="locate" class="secondary">Use this browser's location</button>
-    <button id="copy-location" class="secondary">Copy as "latitude, longitude"</button>
-    <button data-needs-port id="send-location" disabled>Save on the device</button>
-  </p>
-  <p class="muted" id="locate-state">Your phone's location works here because this page is served over HTTPS; the
-  device's own page cannot ask for it. Copy the pair and paste it into the latitude box on the device's page.</p>
-</fieldset>
-
-<fieldset id="screen">
-  <legend>Screen</legend>
-  <p class="muted">Pick what the display shows. Each can be changed later on the device's own page.</p>
+  <p class="row"><button id="locate" class="secondary">Use this browser's location</button>
+  <button id="copy-location" class="secondary">Copy as "latitude, longitude"</button>
+  <span class="muted" id="locate-state"></span></p>
+</section>
+<section class="step" data-step="screen" hidden>
+  <h3>Screen</h3>
+  <p class="muted">What the display shows. More, and your own, on the device's page later.</p>
   <div class="screens" id="screen-list"><p class="muted">Loading...</p></div>
-  <p class="row"><button data-needs-port id="send-screen" disabled>Show it on the device</button>
-  <span class="muted" id="screen-state" role="status"></span></p>
-</fieldset>
+  <div id="calendar-row" hidden>
+    <label>Calendar address (<code>https://</code> or <code>webcal://</code>)
+    <input id="calendar" type="password" autocomplete="off" spellcheck="false"></label>
+    <p class="muted">The device never shows it again or logs it.</p>
+  </div>
+</section>
+<section class="step" data-step="extras" hidden>
+  <h3>A few more</h3>
+  <p class="row"><label>No Wi-Fi at night, on battery
+  <select id="quiet-mode">
+    <option value="">Leave as it is</option>
+    <option value="off">None</option>
+    <option value="on">From... to...</option>
+  </select></label>
+  <span id="quiet-times" hidden><input type="time" id="quiet-from" value="23:00" aria-label="From"> to
+  <input type="time" id="quiet-to" value="06:00" aria-label="To"></span></p>
+  <label>Status bar along the bottom
+  <select id="status-bar">
+    <option value="">Leave as it is</option>
+    <option value="press">After a button press</option>
+    <option value="always">Always</option>
+    <option value="off">Off</option>
+  </select></label>
+  <label>Device name, for <code>http://NAME.local</code> (letters, digits, hyphens)
+  <input id="device-name" autocomplete="off" spellcheck="false" placeholder="kitchen"></label>
+</section>
+<section class="step" data-step="finish" hidden>
+  <h3>Ready</h3>
+  <table id="summary"></table>
+  <p class="row" id="password-row" hidden><label>Wi-Fi password, not kept in the file
+  <input id="password-again" type="password" autocomplete="off"></label></p>
+  <p class="row"><button id="set-up">Set up the device</button></p>
+  <p id="setup-state" role="status" class="muted">If the device is asleep on battery, press its middle button first.</p>
+  <p class="row"><button id="save" class="secondary">Save as a setup file</button>
+  <label class="check"><input type="checkbox" id="save-secrets"> With the Wi-Fi password and calendar address (keep the file safe)</label></p>
+</section>
+<p class="row"><button id="back" class="secondary" hidden>Back</button><button id="forward" hidden>Next</button>
+<button id="to-end" class="secondary" hidden>Skip to the end</button>
+<span class="muted" id="step-count"></span></p>
+</div>
+</section>
 
+<section id="pages-mode" hidden>
+<h2>The device's pages</h2>
+<p class="muted">They come from the device itself, over the cable: no Wi-Fi and no code needed. What the device asks
+on its screen is still answered with its button. Needs firmware from 27 December 2026 or later.</p>
+<p class="row"><button data-needs-port id="open-pages" class="secondary" disabled>Load them again</button>
+<span id="pages-state" class="muted" role="status">Connect above, and they open here.</span></p>
+<iframe id="pages" title="The device's own pages" hidden></iframe>
+</section>
+
+<section id="console-mode" hidden>
+<h2>USB console</h2>
 <fieldset>
-  <legend>Calendar</legend>
-  <p class="muted">An iCalendar address (<code>https://</code> or <code>webcal://</code>). The device never shows it again or logs it.
-  Calendar events are not drawn by the layout yet.</p>
-  <label>Address <input id="calendar" type="password" autocomplete="off" spellcheck="false"></label>
-  <p class="row"><button data-needs-port id="send-calendar" disabled>Save on the device</button>
-  <button data-needs-port id="calendar-off" class="secondary" disabled>Remove the calendar</button></p>
+  <legend>Check and control</legend>
+  <p class="row">
+    <button data-needs-port data-command="status" disabled>Status</button>
+    <button data-needs-port data-command="fetch" class="secondary" disabled>Update now</button>
+    <button data-needs-port data-command="redraw" class="secondary" disabled>Redraw</button>
+    <button data-needs-port data-command="settings" class="secondary" disabled>Settings page</button>
+    <button data-needs-port data-command="ap" class="secondary" disabled>Start access point</button>
+    <button data-needs-port id="forget" class="secondary" disabled>Forget Wi-Fi</button>
+    <button data-needs-port id="calendar-off" class="secondary" disabled>Remove the calendar</button>
+  </p>
+  <p class="row"><button data-needs-port id="show-ip" class="secondary" disabled>Show the current address</button>
+  <span id="ip-state" class="muted" aria-live="polite">Not asked yet.</span></p>
+  <label>Log <pre id="log" aria-live="polite"></pre></label>
+  <p class="row"><button id="save-log" class="secondary">Save the log</button>
+  <span class="muted">The log can contain your network name and IP address; check before sharing it.</span></p>
 </fieldset>
 
 <fieldset>
@@ -118,16 +178,7 @@ or set up from a phone with the device's access point instead (middle button, th
 </fieldset>
 
 <fieldset>
-  <legend>Device</legend>
-  <p class="row">
-    <button data-needs-port data-command="status" disabled>Status</button>
-    <button data-needs-port data-command="fetch" class="secondary" disabled>Update now</button>
-    <button data-needs-port data-command="redraw" class="secondary" disabled>Redraw</button>
-    <button data-needs-port data-command="settings" class="secondary" disabled>Settings page</button>
-    <button data-needs-port data-command="ap" class="secondary" disabled>Start access point</button>
-    <button data-needs-port id="forget" class="secondary" disabled>Forget Wi-Fi</button>
-  </p>
-  <h3>Install a package</h3>
+  <legend>Install a package</legend>
   <p>Sends a package to the device over the cable; no Wi-Fi is needed. The screen then says what the package may
   do, and it runs only when you hold the top button.</p>
   <label>Starter package <select id="starter">
@@ -143,10 +194,8 @@ or set up from a phone with the device's access point instead (middle button, th
   <label>Or a file <input type="file" id="package-file" accept=".zip,application/zip"></label>
   <p class="row"><button data-needs-port id="send-package" disabled>Send to the device</button>
   <span class="muted" id="package-state" role="status"></span></p>
-  <label>Log <pre id="log" aria-live="polite"></pre></label>
-  <p class="row"><button id="save-log" class="secondary">Save the log</button>
-  <span class="muted">The log can contain your network name and IP address; check before sharing it.</span></p>
 </fieldset>
+</section>
 
 <h2 id="find">On your network</h2>
 <p>Once it has joined Wi-Fi, the device serves its own page. This site cannot reach it for you (browsers block

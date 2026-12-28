@@ -77,9 +77,9 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
       page.evaluate((t) => window.fromDevice(t), text).catch(() => {});
     });
     await page.goto(`http://127.0.0.1:${sitePort}/opentabula/helper.html`);
-    await page.click("#connect");
+    await page.click("#mode-pages");
     const started = Date.now();
-    await page.click("#open-pages");
+    await page.click("#connect");  // the pages then open by themselves
     const pages = page.frameLocator("#pages");
     await pages.locator("#wifi-form [name=ssid]").waitFor({ timeout: 30000 });
     console.log(`the device page came in ${Date.now() - started} ms`);
@@ -101,7 +101,16 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     await pages.locator("nav >> text=Screens").click();
     await pages.locator("#ready-screens article").first().waitFor({ timeout: 30000 });
     await pages.locator("#ready-screens article", { hasText: "Year" }).getByText("Copy and edit").click();
+    const left = Date.now();
     await pages.locator("#copy-note", { hasText: "A copy of Year" }).waitFor({ timeout: 30000 });
+    // Not after the pictures of the page before, nor a second for each lost part (it was 30 s).
+    console.log(`the editor came in ${Date.now() - left} ms`);
+    assert(Date.now() - left < 15000, "the editor took too long");
+    // To the console and back: one connection, and the pages stay as they were.
+    await page.click("#mode-console");
+    assert(await page.locator("#log").isVisible() && !(await page.locator("#pages").isVisible()));
+    await page.click("#mode-pages");
+    assert(await pages.locator("#copy-note").isVisible(), "the editor is still open");
     await pages.locator("nav >> text=Home").click();
     await pages.locator("#screen").waitFor({ timeout: 30000 });
     const log = await page.locator("#log").textContent();

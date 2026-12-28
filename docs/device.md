@@ -79,7 +79,8 @@ Wi-Fi. Built 2026-12-27, not yet tried on the board.
 ## Over USB
 
 The website's helper (<https://mofosyne.github.io/opentabula/helper.html>, Chrome or Edge on a desktop) can show
-the device's own pages over the USB cable: connect, then "Open them here". It needs no Wi-Fi and no code, like the
+the device's own pages over the USB cable: choose "The device's pages", then connect; its other modes are the quick
+setup (a few questions, for a new device) and the USB console (direct commands and the log). It needs no Wi-Fi and no code, like the
 USB console. A service worker on the helper's page takes each request the pages make and sends it as console
 lines; the device asks its own web server and sends the answer back in checked parts
 (`rust/core/src/tunnel.rs` describes the lines). Nothing of it goes to the website. Not over USB: the pages of

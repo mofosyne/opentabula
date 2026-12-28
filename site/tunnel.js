@@ -22,6 +22,7 @@ export class Tunnel {
     this.write = write;
     this.partial = "";
     this.queue = Promise.resolve();
+    this.page = 0;  // counts the pages opened
     this.lines = [];
     this.wake = null;
     this.closed = false;
@@ -74,9 +75,15 @@ export class Tunnel {
   }
 
   // One request at a time: { method, path, headers, body (Uint8Array) } gives
-  // { status, type, body }.
+  // { status, type, body }. A page being opened (`what.page`) drops what the page before it still
+  // waits for, such as its pictures; never what was to be saved.
   request(what) {
-    const answer = this.queue.then(() => this.exchange(what));
+    if (what.page) this.page++;
+    const page = this.page;
+    const answer = this.queue.then(() => {
+      if (page !== this.page && (what.method === "GET" || what.path === "/preview")) throw new Error("The page was left.");
+      return this.exchange(what);
+    });
     this.queue = answer.catch(() => {});
     return answer;
   }
@@ -136,15 +143,17 @@ export class Tunnel {
     for (let from = 0, tries = 0; from < size;) {
       await this.write(`web ${id} get ${from} ${WINDOW}`);
       const end = Math.min(size, from + WINDOW * PART);
+      const last = from + (Math.ceil((end - from) / PART) - 1) * PART;
       const missing = () => {
         for (let at = from; at < end; at += PART) if (!have.has(at)) return at;
         return end;
       };
-      while (missing() < end) {
+      // The device sends them in order: after the last one, what is missing was lost.
+      for (let at = -1; at !== last && missing() < end;) {
         const got = await this.next(id, 1000);
         if (!got) break;
         if (got[0] !== "part") continue;
-        const at = Number(got[1]);
+        at = Number(got[1]);
         let part;
         try { part = Uint8Array.from(atob(got[3] ?? ""), (c) => c.charCodeAt(0)); } catch { continue; }
         if (at % PART || part.length !== Math.min(PART, size - at) || crc32(part) !== parseInt(got[2], 16)) continue;

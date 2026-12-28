@@ -21,7 +21,7 @@ async function answer(request, path) {
     if (request.headers.has(name)) headers[name] = request.headers.get(name);
   }
   const body = request.method === "POST" ? await request.arrayBuffer() : new ArrayBuffer(0);
-  const got = await ask({ method: request.method, path, headers, body });
+  const got = await ask({ method: request.method, path, headers, body, page: request.mode === "navigate" });
   if (got.error) {
     const text = `${got.error}\n`;
     return new Response(text, { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });

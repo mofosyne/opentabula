@@ -1,5 +1,5 @@
-// The website gives the USB port back: the installer can connect after the setup on the same page
-// used it, and the helper's Disconnect closes it. A made-up port keeps the browser's rules: it
+// The website gives the USB port back: the installer can connect again after an install that
+// failed, and the helper's Disconnect closes it. The quick setup and the console share one connection. A made-up port keeps the browser's rules: it
 // opens once, and does not close while something reads or writes it.
 // Needs Playwright: node tools/test-port.js [DIRECTORY with the published esp-web-tools files]
 const assert = require("assert"), fs = require("fs"), http = require("http"), path = require("path");
@@ -82,33 +82,28 @@ function fakeSerial() {
     };
 
     const { page, alerts, errors } = await open("install.html");
-    await page.click("#begin");
-    await look(page);
     await connect(page);
     await page.locator("ewt-install-dialog").waitFor({ state: "attached" });
     await page.waitForTimeout(300);
-    assert.deepEqual([alerts, await state(page)], [[], { open: true, opened: 2 }], "installing after the setup");
+    assert.deepEqual([alerts, await state(page)], [[], { open: true, opened: 1 }], "installing");
     // An install that failed, its dialog gone and the port left open.
     await page.evaluate(() => document.querySelector("ewt-install-dialog").remove());
     await connect(page);
     await page.locator("ewt-install-dialog").waitFor({ state: "attached" });
-    assert.deepEqual([alerts, await state(page)], [[], { open: true, opened: 3 }], "installing again");
+    assert.deepEqual([alerts, await state(page)], [[], { open: true, opened: 2 }], "installing again");
     // The same with something still holding it: the page says what to do.
     await page.evaluate(() => { document.querySelector("ewt-install-dialog").remove(); thePort.readable.getReader(); });
     await connect(page);
     await page.locator("#port-note").waitFor();
     assert.deepEqual(errors, []);
-    // The debug log says what happened to the port, and never what was sent over it.
+    // The debug log says what happened to the port.
     await page.reload();
-    await page.click("#begin");
-    await page.fill("#ssid", "SecretNet");
-    await page.fill("#password", "secret-password");
-    await look(page);
-    await page.evaluate(() => { console.log("esptool.js"); console.error(new Error("no sync")); });
+    await connect(page);
+    await page.locator("ewt-install-dialog").waitFor({ state: "attached" });
+    await page.evaluate(() => { document.querySelector("ewt-install-dialog").remove(); console.log("esptool.js"); console.error(new Error("no sync")); });
     await page.locator("summary", { hasText: "Debug log" }).click();
     const log = await page.locator("#debug-log").textContent();
     for (const part of ["open the port: ok", "esptool.js", "error: Error: no sync", "offers test"]) assert(log.includes(part), `${part} in: ${log}`);
-    assert(!/secret/i.test(log) && !log.includes("Home"), log);
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: false });
 
     // The computer cannot restart the board, and it is not in download mode: the real installer
@@ -146,10 +141,27 @@ function fakeSerial() {
     }
     assert(!(await helper.page.locator("#log").textContent()).includes("error"));
     // The made-up device answers nothing to this: the page says so.
+    await helper.page.click("#mode-console");
     await helper.page.click("#connect");
     await helper.page.locator("button[data-command=status]").click();
     await helper.page.locator("#log", { hasText: "nothing from the device" }).waitFor({ timeout: 8000 });
-    assert.deepEqual(helper.errors, []);
+    // The quick setup uses that connection, or opens one. The log never shows the password.
+    const quick = await open("helper.html#setup");
+    assert(!(await quick.page.locator("#forward").isVisible()), "nothing to go on to before the start");
+    await helper.page.click("#mode-setup");
+    for (const [one, opened] of [[helper, 3], [quick, 1]]) {
+      await one.page.click("#begin");
+      await look(one.page);
+      await one.page.locator("#networks button").click();
+      await one.page.fill("#password", "secret-password");
+      await one.page.click("#to-end");
+      await one.page.click("#set-up");
+      await one.page.locator("#setup-state", { hasText: "Waiting for the device" }).waitFor();
+      assert.deepEqual(await state(one.page), { open: true, opened });
+      const said = await one.page.locator("#log").textContent();
+      assert(said.includes("> wifi") && !said.includes("secret-password"), said);
+      assert.deepEqual(one.errors, []);
+    }
     console.log("ok");
   } finally {
     await browser.close();
