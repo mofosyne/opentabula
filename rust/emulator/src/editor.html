@@ -145,6 +145,7 @@ aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacin
   <span class="spacer"></span>
   <label id="code-box" hidden>Code <input id="code" size="10" maxlength="12" autocomplete="off"
     autocapitalize="characters" spellcheck="false" placeholder="on the screen"></label>
+  <label class="toggle" title="Draw the previews with made-up data. The device's screen is not changed."><input type="checkbox" id="samples"> Sample data</label>
   <label class="toggle"><input type="checkbox" id="outlines" checked> Outlines</label>
   <span id="saved">Saved</span>
   <button id="revert">Revert</button>
@@ -901,15 +902,30 @@ function schedulePreview() {
 const POWER_NOTE = "Best plugged in: redrawn every 3 minutes (less often on a low battery).";
 const powerNote = () => Object.assign(document.createElement("span"), { className: "power", textContent: POWER_NOTE });
 
+// Samples in the previews: the device decides ("auto": before it was ever online it has
+// nothing to show) until someone uses the box.
+const samplesBox = document.getElementById("samples");
+let samples = "auto";
+samplesBox.addEventListener("change", () => {
+  samples = samplesBox.checked;
+  schedulePreview();
+  if (saved) drawThumbnails();
+});
+const sampleNote = () => samples === "auto"
+  ? "Sample data: this device has none of its own yet. It fetches the real data once it is on Wi-Fi."
+  : "Sample data, not the device's own.";
+
 async function refreshPreview() {
   const seq = ++previewSeq;
   try {
-    const res = await fetch("/preview", { method: "POST", body: sceneJson(), headers: codeHeader() });
+    const res = await fetch("/preview", { method: "POST", body: JSON.stringify({ ...JSON.parse(sceneJson()), sample: samples }), headers: codeHeader() });
     if (seq !== previewSeq) return;
     if (!res.ok) { showStatus(await res.text(), false); return; }
     const out = await res.json();
     preview.src = out.image;
-    showStatus(out.ok ? `Drawn: ${out.status}` + (out.clock ? `. ${POWER_NOTE}` : "") : out.status, out.ok);
+    samplesBox.checked = !!out.sampled;
+    showStatus((out.sampled ? sampleNote() + "\n" : "")
+      + (out.ok ? `Drawn: ${out.status}` + (out.clock ? `. ${POWER_NOTE}` : "") : out.status), out.ok);
   } catch (e) {
     showStatus("The emulator is not answering: " + e.message, false);
   }
@@ -1180,7 +1196,7 @@ function showSlots() {
 // Pictures of the widgets in the list, with made-up data
 // (and the made-up calendar). Drawn as they scroll into view, one at a time, and kept for
 // the visit.
-const PIC_KEY = "opentabula-widget-pics-2";
+const PIC_KEY = "opentabula-widget-pics-3";
 let pics = {};
 try { pics = JSON.parse(sessionStorage.getItem(PIC_KEY)) || {}; } catch {}
 const picQueue = [];
@@ -1234,7 +1250,7 @@ async function drawThumbnails() {
   for (const [i, scene] of saved.scenes.entries()) {
     if (!scene) { delete thumbs[i]; continue; }
     try {
-      const res = await fetch("/preview", { method: "POST", body: JSON.stringify(scene), headers: codeHeader() });
+      const res = await fetch("/preview", { method: "POST", body: JSON.stringify({ ...scene, sample: samples }), headers: codeHeader() });
       if (res.ok) thumbs[i] = (await res.json()).image;
     } catch (e) {
       return;
@@ -1243,8 +1259,7 @@ async function drawThumbnails() {
   }
 }
 
-// Pictures of the ready-made screens, drawn by the device with the data it has (a source
-// that has not run yet shows that it has no data).
+// Pictures of the ready-made screens, drawn by the device with made-up data.
 // Which ready-made screens show the time: the device redraws those every 3 minutes.
 const screenClocks = [];
 const screenThumbs = [];

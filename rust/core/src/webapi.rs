@@ -264,7 +264,7 @@ pub const ROUTES: [Route; 42] = [
         post: true,
         path: "/preview",
         content_type: "application/json",
-        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status, clock}`; `clock` is true when it shows the time of day, so the device redraws it every minute plugged in, every 3 minutes or less often on battery. With `\"sample\": true` in it (the editor's ready-made screens), a source that has fetched nothing draws made-up data of its kind, and the calendar is a made-up one. Needs the code only while a calendar is set, and never with `sample`, which then draws only made-up data. Changes nothing.",
+        doc: "Body: a scene as JSON. Draws it with the current data without showing it: `{image (a PNG data URL), ok, status, clock, sampled}`; `clock` is true when it shows the time of day, so the device redraws it every minute plugged in, every 3 minutes or less often on battery. With `\"sample\": true` in it (the editor's widget list and ready-made screens), everything is made up: sources, calendar, sensors and clock. `\"sample\": \"auto\"` does that only while the clock is not set, before the device was ever online; `sampled` says whether it did. Needs the code only while a calendar is set, and never for a sampled picture. Changes nothing.",
     },
     Route {
         endpoint: Endpoint::Scene,

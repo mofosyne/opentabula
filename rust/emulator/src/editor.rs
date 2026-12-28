@@ -219,7 +219,7 @@ pub fn edit(options: &Options) -> Result<bool, String> {
                     draw_scene_sampled(&scene, &base, options, &slots)
                 });
                 match result {
-                    Ok((frame, outcome)) => {
+                    Ok((frame, outcome, sampled)) => {
                         let mut out = Value::map();
                         let status = if outcome.ok {
                             format!("ok, {} ms, {} bytes", outcome.milliseconds, outcome.peak_memory)
@@ -229,7 +229,8 @@ pub fn edit(options: &Options) -> Result<bool, String> {
                         out.set("image", format!("data:image/png;base64,{}", base64(&encode_png(&frame))))
                             .set("ok", outcome.ok)
                             .set("status", status)
-                            .set("clock", outcome.read.iter().any(|n| n == opentabula_script::CLOCK));
+                            .set("clock", outcome.read.iter().any(|n| n == opentabula_script::CLOCK))
+                            .set("sampled", sampled);
                         respond(&mut stream, "200 OK", "application/json", to_json(&out).as_bytes());
                     }
                     Err(e) => respond(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", e.as_bytes()),

@@ -449,7 +449,17 @@ fn draw_scene(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>
     let path = &options.layout;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let scene = from_json(&text).ok_or(format!("{}: not JSON", path.display()))?;
-    draw_scene_live(&scene, path.parent().unwrap_or(Path::new(".")), options, slots, live, false)
+    draw_scene_live(&scene, path.parent().unwrap_or(Path::new(".")), options, slots, live, Samples::None)
+}
+
+/// Which parts of a scene draw made-up data.
+#[derive(Clone, Copy, PartialEq)]
+enum Samples {
+    None,
+    /// Inputs linked to nothing.
+    Unlinked,
+    /// Everything, the clock too.
+    All,
 }
 
 /// Draws a scene already parsed; script paths are relative to `base`.
@@ -459,18 +469,22 @@ fn draw_scene_value(
     options: &Options,
     slots: &Value,
 ) -> Result<(Vec<u8>, Outcome), String> {
-    draw_scene_live(scene, base, options, slots, &Value::map(), false)
+    draw_scene_live(scene, base, options, slots, &Value::map(), Samples::None)
 }
 
-/// As [`draw_scene_value`], for the editor's preview: an input linked to nothing reads
-/// made-up data of its kind.
+/// As [`draw_scene_value`], for the editor's preview, as the device draws it: all made up when
+/// the scene asks for samples, else an input linked to nothing reads made-up data of its kind.
+/// Also returns whether it was all made up.
 fn draw_scene_sampled(
     scene: &Value,
     base: &Path,
     options: &Options,
     slots: &Value,
-) -> Result<(Vec<u8>, Outcome), String> {
-    draw_scene_live(scene, base, options, slots, &Value::map(), true)
+) -> Result<(Vec<u8>, Outcome, bool), String> {
+    let sampled = opentabula_script::authoring::wants_samples(scene, &context(options, 800, 480));
+    let samples = if sampled { Samples::All } else { Samples::Unlinked };
+    let (frame, outcome) = draw_scene_live(scene, base, options, slots, &Value::map(), samples)?;
+    Ok((frame, outcome, sampled))
 }
 
 /// As [`draw_scene_value`], with data sets a page app has changed since the files were
@@ -481,7 +495,7 @@ fn draw_scene_live(
     options: &Options,
     slots: &Value,
     live: &Value,
-    samples: bool,
+    samples: Samples,
 ) -> Result<(Vec<u8>, Outcome), String> {
     if !options.set.is_empty() {
         return Err("--set is for a single widget; put settings in the scene file".into());
@@ -492,7 +506,7 @@ fn draw_scene_live(
     // linked to the wrong kind of data is an error.
     let (sources, mut placed) = scene::validate_scene(&scene::parse_sources(scene)?, &scene::parse(scene)?, &manifests)?;
     let mut data = load_data_sets(&sources, &options.data_dir())?;
-    if samples {
+    if samples == Samples::Unlinked {
         opentabula_script::authoring::add_sample_inputs(&mut placed, &mut data, &manifests);
     }
     if let Value::Map(entries) = live {
@@ -504,9 +518,14 @@ fn draw_scene_live(
     let mut frame = vec![0xFF; 2 * FRAME_BYTES];
     // The host has already checked the name: it cannot leave the folder.
     let find = |_: &str, library: &str| std::fs::read_to_string(options.lib.join(format!("{library}.lua"))).ok();
-    let context = context(options, 800, 480);
+    let mut context = context(options, 800, 480);
+    let mut slots = slots.clone();
+    if samples == Samples::All {
+        let made_up = opentabula_script::authoring::made_up(&sources, &mut placed, &manifests);
+        (slots, data, context) = (made_up.slots, made_up.data, made_up.context);
+    }
     let outcome =
-        scene::draw(&placed, &mut frame, slots, &data, context, Limits::default(), &source, &manifests, Some(&find));
+        scene::draw(&placed, &mut frame, &slots, &data, context, Limits::default(), &source, &manifests, Some(&find));
     Ok((frame, outcome))
 }
 

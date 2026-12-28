@@ -20,7 +20,7 @@ use crate::manifest::{normalize_secret_site, normalize_secret_text, Kind, Manife
 use crate::package::{self, Package, PackageKind, Part};
 use crate::scene::{self, Placed, SourceSpec, BUILTIN_SLOTS};
 use crate::CLOCK;
-use crate::{run_fetch, Context, Limits};
+use crate::{run_fetch, Context, Limits, ZoneName};
 
 /// The most of a previewed data set sent back, as JSON text.
 const MAX_SHOWN_DATA: usize = 16 * 1024;
@@ -366,6 +366,9 @@ pub fn sample_for_kind(kind: &str) -> Option<Value> {
         "note/1" => include_str!("../../../tests/fixtures/data/sticky.json"),
         "readings/1" => include_str!("../../../tests/fixtures/data/home.json"),
         "weather/1" => include_str!("../../../tests/fixtures/data/forecast.json"),
+        "air-quality/1" => include_str!("../../../tests/fixtures/data/air.json"),
+        "fire-danger/1" => include_str!("../../../tests/fixtures/data/fire.json"),
+        "bin-days/1" => include_str!("../../../tests/fixtures/data/bins.json"),
         _ => return None,
     };
     from_json(text)
@@ -390,7 +393,7 @@ pub fn add_sample_inputs(placed: &mut [Placed], data: &mut Value, manifests: &dy
 
 /// For a preview of a scene not yet on the device (a ready-made one): a source that has
 /// fetched nothing reads made-up data of the kind it provides, when there is some.
-pub fn add_sample_sources(sources: &[SourceSpec], data: &mut Value, manifests: &dyn Fn(&str) -> Option<String>) {
+fn add_sample_sources(sources: &[SourceSpec], data: &mut Value, manifests: &dyn Fn(&str) -> Option<String>) {
     for spec in sources {
         if data.get(&spec.id).is_some() {
             continue;
@@ -400,6 +403,54 @@ pub fn add_sample_sources(sources: &[SourceSpec], data: &mut Value, manifests: &
             data.set(&spec.id, sample);
         }
     }
+}
+
+/// Everything a preview draws from when it shows samples.
+pub struct MadeUp {
+    pub slots: Value,
+    pub data: Value,
+    pub context: Context,
+}
+
+/// The day the made-up data sets are of: Saturday 28 November 2026, 09:00 in Melbourne.
+fn sample_context() -> Context {
+    Context {
+        local_time: 1_795_856_400,
+        utc_offset: 39_600,
+        zone: ZoneName::new("Australia/Melbourne"),
+        battery_volts: 3.98,
+        battery_percent: 82,
+        ..Default::default()
+    }
+}
+
+/// Whether a scene sent for a preview is to be drawn with samples: `"sample": true`, or
+/// `"auto"` while the device has no clock, which is before it was ever online.
+pub fn wants_samples(scene: &Value, context: &Context) -> bool {
+    match scene.get("sample") {
+        Some(Value::Bool(on)) => *on,
+        Some(Value::Str(mode)) => mode == "auto" && context.local_time == 0,
+        _ => false,
+    }
+}
+
+/// Samples for every widget and source of a scene: nothing of the device's own, not even its
+/// clock, so that the parts agree on the day and nothing private can show.
+pub fn made_up(sources: &[SourceSpec], placed: &mut [Placed], manifests: &dyn Fn(&str) -> Option<String>) -> MadeUp {
+    let context = sample_context();
+    let mut slots = preview_slots(&Value::map(), &context);
+    slots.set("sensors", from_json(include_str!("../../../tests/fixtures/sensors.json")).unwrap_or_else(Value::map));
+    let mut page = Value::map();
+    page.set("on", true)
+        .set("title", "Sample page")
+        .set("host", "192.168.1.50")
+        .set("path", "/apps/sample/")
+        .set("url", "http://192.168.1.50/apps/sample/");
+    slots.set("page", page);
+    let mut data = Value::map();
+    add_sample_sources(sources, &mut data, manifests);
+    add_sample_inputs(placed, &mut data, manifests);
+    MadeUp { slots, data, context }
 }
 
 struct Drawn {
@@ -922,10 +973,23 @@ mod tests {
 
     #[test]
     fn every_data_kind_the_widgets_accept_has_a_sample() {
-        for kind in ["feed-items/1", "inventory/1", "bookings/1", "note/1", "readings/1"] {
+        for kind in ["feed-items/1", "inventory/1", "bookings/1", "note/1", "readings/1", "weather/1", "air-quality/1", "fire-danger/1", "bin-days/1"] {
             assert!(sample_for_kind(kind).is_some(), "{kind}");
         }
         assert!(sample_for_kind("unknown/1").is_none());
+    }
+
+    #[test]
+    fn samples_are_asked_for_or_stand_in_before_the_clock_is_set() {
+        let (unset, set) = (Context::default(), sample_context());
+        let asks = |text: &str, context: &Context| wants_samples(&from_json(text).unwrap(), context);
+        assert!(asks(r#"{"sample":true}"#, &set) && asks(r#"{"sample":"auto"}"#, &unset));
+        assert!(!asks(r#"{"sample":"auto"}"#, &set) && !asks("{}", &unset) && !asks(r#"{"sample":false}"#, &unset));
+        let made_up = made_up(&[], &mut [], &|_| None);
+        for slot in ["cal", "sensors", "page"] {
+            assert!(made_up.slots.get(slot).is_some(), "{slot}");
+        }
+        assert!(made_up.slots.get("cal").unwrap().get("events").is_some_and(|e| !e.items().is_empty()));
     }
 
     #[test]

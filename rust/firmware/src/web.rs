@@ -678,8 +678,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 return refuse(request, Reply { status: 413, message: "Request too large." });
             };
             let value = from_json(&body);
-            // "sample": true (for a ready-made screen): sources that fetched nothing draw made-up data.
-            let sampled = matches!(value.as_ref().and_then(|v| v.get("sample")), Some(Value::Bool(true)));
+            let asked = value.clone().unwrap_or(Value::Nil);
             let checked = value.ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v));
             // A source new to the scene has fetched nothing yet: its widgets say so.
             let (sources, mut placed) = match checked {
@@ -687,12 +686,13 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 Err(e) => return reply(request, 400, "text/plain; charset=utf-8", e.as_bytes()),
             };
             let setup = setting_up(shared, &request);
-            let (slots, mut data, context) = {
+            let (mut slots, mut data, mut context, sampled) = {
                 let mut s = shared.lock().unwrap();
                 // The preview draws the current data sets by source id, so it needs the code when
                 // the screen is private, when any source now on the device is, or when the
-                // scene being previewed reads private data. A ready-made screen then gets none of
-                // that data, only made-up data, and so needs no code.
+                // scene being previewed reads private data. With samples nothing of the device's
+                // is drawn, so that needs no code.
+                let sampled = opentabula_script::authoring::wants_samples(&asked, &s.context());
                 let private = s.private_data()
                     || s.holds_private_source()
                     || opentabula_script::scene::reads_private(&sources, &placed, &crate::builtin::manifest);
@@ -702,15 +702,14 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 }
                 // Someone is making a scene: the access point stays up for them.
                 s.ap_used_at = Instant::now();
-                let data = if private && sampled { Value::map() } else { s.data.clone() };
-                (s.slots_for_drawing(), data, s.context())
+                (s.slots_for_drawing(), s.data.clone(), s.context(), sampled)
             };
-            // Inputs linked to nothing show made-up data in a preview, never on the screen.
-            opentabula_script::authoring::add_sample_inputs(&mut placed, &mut data, &crate::builtin::manifest);
-            // A ready-made screen draws the made-up calendar, never the owner's.
-            let slots = if sampled { opentabula_script::authoring::preview_slots(&slots, &context) } else { slots };
             if sampled {
-                opentabula_script::authoring::add_sample_sources(&sources, &mut data, &crate::builtin::manifest);
+                let made_up = opentabula_script::authoring::made_up(&sources, &mut placed, &crate::builtin::manifest);
+                (slots, data, context) = (made_up.slots, made_up.data, made_up.context);
+            } else {
+                // Inputs linked to nothing show made-up data in a preview, never on the screen.
+                opentabula_script::authoring::add_sample_inputs(&mut placed, &mut data, &crate::builtin::manifest);
             }
             let mut frame = vec![0xFF; crate::PLANES];
             let (status, uses) = render_main(&mut frame, &slots, &data, context, &placed);
@@ -718,7 +717,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             out.set("image", format!("data:image/png;base64,{}", base64(&encode_png(&frame))))
                 .set("ok", status.starts_with("ok"))
                 .set("status", status)
-                .set("clock", uses.clock);
+                .set("clock", uses.clock)
+                .set("sampled", sampled);
             reply(request, 200, route.content_type, to_json(&out).as_bytes())
         }
         Endpoint::Scene => {
