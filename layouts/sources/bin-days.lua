@@ -13,6 +13,7 @@ local time = require("time/1")
 
 local REASONS = {
   ADDRESS_NOT_FOUND = "address not found",
+  INVALID_INPUT = "needs house number, street and suburb",
   COUNCIL_NOT_SUPPORTED = "council not covered by bindays.au",
 }
 

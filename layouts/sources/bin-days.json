@@ -5,6 +5,6 @@
   "tolerance_minutes": 120,
   "hosts": ["bindays.au"],
   "settings": [
-    { "key": "address", "label": "Street address, sent to bindays.au", "type": "secret_text" }
+    { "key": "address", "label": "House number, street and suburb (sent to bindays.au)", "type": "secret_text" }
   ]
 }
