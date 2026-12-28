@@ -29,7 +29,7 @@ rust/firmware/flash.sh full
 ```
 
 `PORT=/dev/ttyACM1` picks another port. Then give it your Wi-Fi network: either from a phone
-(middle button, then top button; see [the access point](device.md#access-point)), or over USB, which can
+(hold the middle button; see [the access point](device.md#access-point)), or over USB, which can
 also set a location (needs Python with pyserial):
 
 ```bash

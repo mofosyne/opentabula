@@ -4,6 +4,7 @@
 use opentabula_core::canvas::{self, Align, Black, Canvas, Color, Dark, Light, White, FRAME_BYTES};
 use opentabula_core::font::{find_font, FONTS};
 use opentabula_core::json::to_json;
+use opentabula_core::menu::{Menu, Page};
 use opentabula_core::pages::*;
 use opentabula_core::png::{encode_png, encode_region};
 use opentabula_core::press::{Press, PressEvent};
@@ -516,6 +517,40 @@ fn code(size: usize, dark: bool) -> QrCode {
     QrCode { size, modules: vec![dark; size * size] }
 }
 
+/// Moving the mark must stay a quick, partial refresh: no grey anywhere on the settings pages,
+/// and at most half the screen changed.
+#[test]
+fn the_settings_menu_redraws_in_part() {
+    use opentabula_core::clock;
+    for connected in [true, false] {
+        let info = SettingsInfo {
+            ssid: "W".repeat(32),
+            ip: if connected { "192.168.1.50".into() } else { String::new() },
+            last_update: "W".repeat(60),
+            firmware: "W".repeat(60),
+            no_reset: "W".repeat(80),
+            qr: code(33, true),
+            code: "WWWW-WWWW".into(),
+            ..SettingsInfo::default()
+        };
+        for page in [Page::Main, Page::Details, Page::Reset] {
+            let draw = |at: usize| {
+                let mut planes = vec![0xFF; 2 * canvas::FRAME_BYTES];
+                draw_settings(&mut Canvas::planes(&mut planes), &info, &Menu { page, at });
+                let (frame, tone) = planes.split_at(canvas::FRAME_BYTES);
+                assert!(!canvas::has_grey(frame, tone), "{page:?}");
+                frame.to_vec()
+            };
+            let count = page.items().len();
+            for at in 0..count {
+                if let Some(window) = clock::changed_window(&draw(at), &draw((at + 1) % count)) {
+                    assert!(clock::worth_partial(window), "{page:?} {at}: {window:?}");
+                }
+            }
+        }
+    }
+}
+
 /// Two pages that differ only in their secrets must look the same once hidden,
 /// or the web copy would leak them.
 #[test]
@@ -534,12 +569,19 @@ fn hidden_secrets() {
             code: secret.into(),
             ..SettingsInfo::default()
         };
-        let mut a = drawn(|c| draw_settings(c, &settings(true, "WWWW-WWWW")));
-        let mut b = drawn(|c| draw_settings(c, &settings(false, "2222-2222")));
-        assert!(a != b);
-        hide_settings_secrets(&mut Canvas::new(&mut a));
-        hide_settings_secrets(&mut Canvas::new(&mut b));
-        assert!(a == b, "settings page, QR size {n}");
+        for page in [Page::Main, Page::Details] {
+            let menu = Menu { page, at: 0 };
+            let mut a = drawn(|c| draw_settings(c, &settings(true, "WWWW-WWWW"), &menu));
+            let mut b = drawn(|c| draw_settings(c, &settings(false, "2222-2222"), &menu));
+            assert!(a != b);
+            hide_settings_secrets(&mut Canvas::new(&mut a));
+            hide_settings_secrets(&mut Canvas::new(&mut b));
+            assert!(a == b, "settings page {page:?}, QR size {n}");
+        }
+        // The web copy of the reset page is not painted over: it must hold no secret.
+        let menu = Menu { page: Page::Reset, at: 1 };
+        let a = drawn(|c| draw_settings(c, &settings(true, "WWWW-WWWW"), &menu));
+        assert!(a == drawn(|c| draw_settings(c, &settings(false, "2222-2222"), &menu)));
 
         let access_point = |dark: bool, password: &str| AccessPointInfo {
             ssid: "OpenTabula-WWWW".into(),

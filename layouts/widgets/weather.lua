@@ -36,7 +36,7 @@ function render(ctx)
   local days = forecast.days(w, ctx)
   if not days or not days[1] then
     text(400, 180, "No forecast yet", { font = "bold48", align = "center" })
-    text(400, 260, "To set up Wi-Fi: press the middle button, then the top one", { align = "center", max_w = 752 })
+    text(400, 260, "To set up Wi-Fi, hold the middle button for 2 seconds", { align = "center", max_w = 752 })
     return
   end
 

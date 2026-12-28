@@ -26,6 +26,7 @@ mod apps;
 mod battery;
 mod board;
 mod builtin;
+mod buttons;
 mod captive;
 mod console;
 mod i2cscan;
@@ -43,6 +44,7 @@ mod tunnel;
 mod update;
 mod usbprobe;
 mod web;
+mod wipe;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -64,6 +66,7 @@ use opentabula_core::firmware::{self, Trial};
 use opentabula_core::font::find_font;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::json::{from_json, to_json};
+use opentabula_core::menu::{self, Action, Menu, Page};
 use opentabula_core::pages::{
     draw_access_point, draw_not_set_up, draw_settings, draw_status_line, mark_low_battery, AccessPointInfo,
     SettingsInfo, NO_NETWORK_NOTE,
@@ -271,6 +274,18 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// Why everything saved may not be erased now; empty when it may.
+    fn no_reset(&self) -> &'static str {
+        if self.firmware_on_trial {
+            // A restart would go back to the firmware before it, which may not know of the reset.
+            "Not now: new firmware is on trial. Try again in a few minutes."
+        } else if self.firmware_busy {
+            "Not now: a firmware update is under way."
+        } else {
+            ""
+        }
+    }
+
     /// The access point has just come up, or counts as if it had.
     fn restart_access_point_clock(&mut self) {
         let now = Instant::now();
@@ -909,7 +924,9 @@ struct Device {
     /// A frame has reached the panel since the start: part of new firmware's trial.
     panel_ok: bool,
     show_settings: bool,
-    /// A fetch asked for with the bottom button on the settings page: it says "fetching now" there
+    /// The page and row of the settings menu, while it is open.
+    menu: Menu,
+    /// A fetch asked for on the settings menu: it says "fetching now" there
     /// until the sources have run.
     fetching: bool,
     ap: Option<AccessPoint>,
@@ -1403,13 +1420,15 @@ impl Device {
             },
             // The code is of no use without an address to send it to.
             code: if s.ip.is_empty() { String::new() } else { s.access.display().unwrap_or_default() },
+            no_reset: s.no_reset().into(),
         };
         drop(s);
-        draw_settings(&mut Canvas::planes(&mut self.frame), &info);
+        draw_settings(&mut Canvas::planes(&mut self.frame), &info, &self.menu);
         let mut s = self.shared();
         s.page = "settings";
         drop(s);
-        self.frame_secrets = Secrets::Settings;
+        // The reset page has no QR code or code to hide.
+        self.frame_secrets = if self.menu.page == Page::Reset { Secrets::None } else { Secrets::Settings };
     }
 
     fn draw_access_point_page(&mut self) {
@@ -1724,12 +1743,69 @@ impl Device {
             }
         }
         self.show_settings = true;
+        self.menu = Menu::default();
         if let Some(net) = &mut self.net {
             net.power_save(false);
             net.warm_up_radio(); // so the code is truly random
         }
         self.shared().access.open(&mut net::random);
         self.show();
+    }
+
+    /// A press while the settings menu shows. Returns whether "Fetch now" was chosen, which the
+    /// main loop does.
+    fn menu_press(&mut self, button: usize, event: PressEvent) -> bool {
+        let mut waiting = std::collections::VecDeque::from([(button, event)]);
+        while let Some((button, event)) = waiting.pop_front() {
+            match self.menu.press(button, event) {
+                Action::Nothing => {}
+                Action::Redraw => {
+                    // Presses made during the refresh are taken together, with one redraw.
+                    if waiting.is_empty() {
+                        let made = buttons::during(|| self.show());
+                        if !made.is_empty() {
+                            info!("menu: {} more presses during the refresh", made.len());
+                            self.used_at = Instant::now();
+                            self.pressed_at = Some(Instant::now());
+                        }
+                        waiting.extend(made.into_iter().map(|i| (i, PressEvent::Short)));
+                    }
+                    continue;
+                }
+                // Anything else ends it: a press after a choice was not meant for the menu.
+                Action::OpenAccessPoint => self.open_access_point(),
+                Action::Fetch => return true,
+                Action::Update => self.update_by_button(),
+                Action::Close => self.close_settings(),
+                Action::ResetToDefaults => self.reset_to_defaults(),
+            }
+            break;
+        }
+        false
+    }
+
+    /// The middle button was held on the reset page. Everything is erased at the next start
+    /// (wipe.rs), which this makes.
+    fn reset_to_defaults(&mut self) {
+        let why = self.shared().no_reset();
+        if !why.is_empty() {
+            println!("reset: refused. {why}");
+            return self.show();
+        }
+        if let Err(e) = wipe::ask() {
+            println!("reset: cannot be asked for: {e}");
+            return;
+        }
+        println!("reset: restarting to erase everything saved");
+        let mut canvas = Canvas::planes(&mut self.frame);
+        canvas.clear(White);
+        canvas.text(find_font("bold32").unwrap(), 32, 24, "Resetting", Black, Align::Left, 736);
+        let note = "This can take a few minutes. The setup screen then appears.";
+        canvas.text(find_font("sans18").unwrap(), 32, 90, note, Black, Align::Left, 736);
+        if let Err(e) = self.panel.show(&self.frame[..FRAME_BYTES]) {
+            info!("panel: {e}");
+        }
+        update::restart();
     }
 
     fn lower_access_point(&mut self) {
@@ -2281,8 +2357,8 @@ impl Device {
         update::restart();
     }
 
-    /// Bottom button held on the settings page: asks the website, downloads what it has if it
-    /// is newer, and asks for the top button. The page says how it went.
+    /// "Update firmware" on the settings menu: asks the website, downloads what it has if it
+    /// is newer, and asks for the top button. The menu says how it went.
     fn update_by_button(&mut self) {
         info!("button: update from the website");
         self.firmware_note("Asking the website.");
@@ -4367,12 +4443,14 @@ fn main() {
         _ => "unknown",
     };
     info!("start: reset by {reason}");
-    if !keep::init() {
+    let keep_open = keep::init();
+    if !keep_open {
         info!("keep: cannot open the kept data");
     }
     if let Err(e) = store::init() {
         info!("store: {e}");
     }
+    wipe::finish(keep_open);
     let config = store::load();
 
     let peripherals = Peripherals::take().expect("peripherals");
@@ -4603,6 +4681,7 @@ fn main() {
         test_seconds: 0,
         panel_ok: false,
         show_settings: false,
+        menu: Menu::default(),
         fetching: false,
         ap: None,
         next_calendar: Instant::now(),
@@ -4663,7 +4742,7 @@ fn main() {
         device.injected[i] = Some(press);
     }
     // First boot, or Wi-Fi forgotten: nothing could be fetched, so start on the setup screen
-    // (the same access point as the middle button, then the top one) instead of an empty layout.
+    // (the same access point as holding the middle button) instead of an empty layout.
     // It closes by itself when unused, but not on power: `rules::holds_access_point`.
     if cause == sleep::Cause::Start && device.config.ssid.is_empty() && device.net.is_some() {
         device.open_access_point();
@@ -4749,19 +4828,12 @@ fn main() {
             (Some(PressEvent::Short), _, _) if device.approval.is_some() => {
                 info!("button: top pressed briefly; hold it 2 s to allow");
             }
-            (_, Some(PressEvent::Hold), _) => device.open_access_point(),
-            (_, Some(PressEvent::Short), _) => {
-                if device.show_settings {
-                    device.close_settings()
-                } else {
-                    device.open_settings()
-                }
-            }
-            (Some(PressEvent::Short), _, _) if device.show_settings => device.open_access_point(),
-            (_, _, Some(PressEvent::Hold)) if device.show_settings => device.update_by_button(),
-            // Bottom, on the settings page: fetch everything now.
-            (_, _, Some(PressEvent::Short)) if device.show_settings => {
-                if last_refresh.elapsed() >= REFRESH_AT_MOST && !device.jobs.is_empty() {
+            (_, Some(PressEvent::Short), _) if device.ap.is_some() => device.close_settings(),
+            // Not under a question, whose screen hides the menu's rows.
+            _ if device.show_settings && device.ap.is_none() && device.approval.is_none() => {
+                let press = [menu::TOP, menu::MIDDLE, menu::BOTTOM].into_iter().find_map(|i| Some((i, events[i]?)));
+                let fetch = press.is_some_and(|(button, event)| device.menu_press(button, event));
+                if fetch && last_refresh.elapsed() >= REFRESH_AT_MOST && !device.jobs.is_empty() {
                     info!("button: fetch now");
                     last_refresh = Instant::now();
                     device.fetch_soon();
@@ -4769,6 +4841,8 @@ fn main() {
                     device.show();
                 }
             }
+            (_, Some(PressEvent::Hold), _) => device.open_access_point(),
+            (_, Some(PressEvent::Short), _) => device.open_settings(),
             // Top: the saved scene before; bottom: the one after. With only one, refresh.
             // Either also shows the status bar for a while.
             (top @ Some(PressEvent::Short), _, _) | (top, _, Some(PressEvent::Short)) if !device.show_settings => {
@@ -4866,6 +4940,16 @@ fn main() {
         {
             info!("settings: closed, unused on battery");
             device.close_settings();
+        }
+        // A reset page left open must not wait for whoever presses next.
+        if device.show_settings
+            && device.ap.is_none()
+            && device.approval.is_none()
+            && device.menu.page == Page::Reset
+            && device.used_at.elapsed().as_secs() >= menu::RESET_LAPSES
+        {
+            device.menu.back();
+            device.show();
         }
         let verdict = rules::may_sleep(&conditions);
         let because = verdict.err().unwrap_or("");

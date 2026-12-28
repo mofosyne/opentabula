@@ -2,13 +2,31 @@
 
 ## Buttons
 
-A short press of the middle button opens the settings page, which shows the IP
-address, network status and a QR code for the web page. Press it again to go
-back. Press the top button on that page, or hold the middle button for 2
-seconds, to start the access point. The bottom button on that page fetches
-everything now (at most once a minute); held for 2 seconds, it asks the project's website
-for newer firmware, downloads it, and installs it once you hold the top button. The page
-shows the firmware version, and its last line says which button does what.
+A short press of the middle button opens the settings menu, with a QR code for the web page
+beside it. In the menu the top button moves up, the bottom button moves down and the middle
+button chooses:
+
+| Row | What it does |
+|---|---|
+| Set up from a phone | Starts the [access point](#access-point) |
+| Fetch now | Fetches everything (at most once a minute) |
+| Update firmware | Asks the project's website for newer firmware, downloads it, and installs it once you hold the top button |
+| Device details | IP address, name, Wi-Fi, signal, location, last update, battery, firmware version |
+| Reset... | Opens the [reset page](#reset) |
+| Close | Back to your screen |
+
+Each move takes about a second. Several quick presses are taken together.
+Holding the middle button for 2 seconds starts the access point from any screen but the reset page.
+
+### Reset
+
+"Reset to OpenTabula defaults" erases everything saved on the device: Wi-Fi, location, screens,
+calendar, addresses, passwords, packages, fetched data, sensor readings and any crash report. The
+firmware stays. It cannot be undone. The page opens on "Cancel"; to reset, press the bottom button
+once, then hold the middle one for 2 seconds. The device restarts, erases, and shows the access
+point as when new. If the power goes meanwhile, the next start does it again from the beginning.
+Left alone for a minute, the page goes back to the menu. There is deliberately no web page for a
+reset. While new firmware is on trial or an update is under way, a reset is refused.
 
 If no update succeeds for 2 hours, a bar across the top of the weather screen
 says it is out of date and when it was last updated.
@@ -109,7 +127,7 @@ only if the board is already in that mode: hold **BOOT**, tap **RESET**, release
 
 - Deep sleep is new; battery life in normal use is not measured ([sleep.md](sleep.md)).
 - The access point does not start by itself when the saved network is missing:
-  press the middle button, then the top one (or hold the middle one).
+  hold the middle button for 2 seconds (or choose "Set up from a phone" in the settings menu).
   Top and bottom buttons switch between saved scenes (with only one, they refresh).
 - A phone's location cannot be read by the page: browsers allow that only over
   HTTPS.

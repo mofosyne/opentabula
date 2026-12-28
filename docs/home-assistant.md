@@ -48,7 +48,7 @@ letters, digits and underscores, with one dot.
 3. Enter the token. It is never typed into the scene and never shows again. Either:
    - open the website's [helper page](../site/helper.html) over USB, choose "USB console" and use "A source's secret address
      or token": Source `home`, Setting `token`, the token as the value; or
-   - enter it over the device's own access point (middle button, then top), or with the admin
+   - enter it over the device's own access point (hold the middle button), or with the admin
      password.
 4. The device fetches within a few minutes. A refused token shows "the token was refused", and a
    wrong address or entity shows "missing" or "n/a" on that row.

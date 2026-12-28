@@ -28,6 +28,7 @@
 //!   --battery P      battery percent, or "none" (default 87)
 //!   --stale          mark the weather as out of date
 //!   --settings       draw the firmware's settings page instead of the layout
+//!   --menu PAGE:ROW  one of its pages (main, details, reset), with that row marked
 //!   --lib DIR        where require("name") finds name.lua (default: layouts/lib)
 //!   --set KEY=VALUE  a setting for the widget or source being run (repeatable); its
 //!                    manifest, NAME.json beside NAME.lua, says which exist
@@ -65,6 +66,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use opentabula_core::canvas::FRAME_BYTES;
 use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::json::{from_json, to_json};
+use opentabula_core::menu::{Menu, Page};
 use opentabula_core::pages::{draw_settings, SettingsInfo};
 use opentabula_core::png::encode_png;
 use opentabula_core::slots::Value;
@@ -93,6 +95,8 @@ struct Options {
     battery: i32,
     stale: bool,
     settings: bool,
+    /// The page and row of the settings menu to draw.
+    menu: Menu,
     port: u16,
     /// The key `POST /data/ID` must carry in `X-Key` (the same for every source here).
     push_key: String,
@@ -166,6 +170,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         battery: 87,
         stale: false,
         settings: false,
+        menu: Menu::default(),
         port: 8080,
         push_key: "emulator".to_string(),
         lib: PathBuf::from(DEFAULT_LIB),
@@ -200,6 +205,18 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             }
             "--stale" => options.stale = true,
             "--settings" => options.settings = true,
+            "--menu" => {
+                let value = value()?;
+                let (page, at) = value.split_once(':').unwrap_or((&value, "0"));
+                let page = match page {
+                    "main" => Page::Main,
+                    "details" => Page::Details,
+                    "reset" => Page::Reset,
+                    _ => return Err("--menu wants main, details or reset, then :ROW".into()),
+                };
+                let at = at.parse().ok().filter(|&at: &usize| at < page.items().len()).ok_or("--menu: no such row")?;
+                (options.settings, options.menu) = (true, Menu { page, at });
+            }
             "--lib" => options.lib = value()?.into(),
             "--data" => options.data = Some(value()?.into()),
             "--data-dir" => options.data_dir = Some(value()?.into()),
@@ -346,8 +363,9 @@ fn draw_live(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>,
             qr: opentabula_core::qr::encode(b"http://192.168.1.50/#ABCDEFGH", opentabula_core::qr::Ecc::Medium)
                 .unwrap_or_default(),
             code: "ABCD-EFGH".into(),
+            no_reset: String::new(),
         };
-        draw_settings(&mut opentabula_core::canvas::Canvas::planes(&mut frame), &info);
+        draw_settings(&mut opentabula_core::canvas::Canvas::planes(&mut frame), &info, &options.menu);
         return Ok((frame, Outcome { ok: true, ..Default::default() }));
     }
     if options.layout.extension().is_some_and(|e| e == "json") {

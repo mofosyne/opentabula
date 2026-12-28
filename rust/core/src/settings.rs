@@ -520,8 +520,8 @@ pub fn accept_change(
             if !own_link {
                 return Err(reply(
                     403,
-                    "To keep the address private, add a calendar over the device's own access point (top button on \
-                     its settings page) or over USB.",
+                    "To keep the address private, add a calendar over the device's own access point (hold its \
+                     middle button) or over USB.",
                 ));
             }
             let url = normalize_calendar_url(&form.url)
@@ -535,7 +535,7 @@ pub fn accept_change(
             if !own_link {
                 return Err(reply(
                     403,
-                    "Set a password over the device's own access point (top button on its settings page), over USB, \
+                    "Set a password over the device's own access point (hold its middle button), over USB, \
                      or while using the current password.",
                 ));
             }
@@ -564,8 +564,8 @@ pub fn accept_change(
             if !own_link {
                 return Err(reply(
                     403,
-                    "To keep the address private, enter it over the device's own access point (top button on its \
-                     settings page) or over USB.",
+                    "To keep the address private, enter it over the device's own access point (hold its middle \
+                     button) or over USB.",
                 ));
             }
             // An address (https://, webcal://, or http:// on the local network) or a token (printable
@@ -575,7 +575,9 @@ pub fn accept_change(
                 .iter()
                 .any(|s| address.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)))
                 || (address.starts_with("http://") && crate::address::origin(address).is_ok());
-            let token_ok = !address.contains("://") && address.bytes().all(|b| b.is_ascii_graphic() || b == b' ') && !address.contains("  ");
+            let token_ok = !address.contains("://")
+                && address.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+                && !address.contains("  ");
             if address.is_empty() || address.len() > 200 || !(scheme_ok || token_ok) {
                 return Err(reply(
                     400,

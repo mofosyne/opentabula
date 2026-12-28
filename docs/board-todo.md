@@ -91,6 +91,10 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
 20. **Fire danger, air quality and bin days** (2026-12-28, real answers read in the emulator only). **To try:** the three
     sources over the device's own HTTPS; the street address entered as a secret over USB and over the access point,
     and that it is not in the log; the widgets the day after, with and without Wi-Fi.
+21. **Settings menu and reset** (2026-12-28, pictures and logic checked in the emulator and host tests only).
+    **To try:** each row; quick presses during a move; ghosting where the mark was; the time a move takes;
+    the reset, that nothing is left (`status`, `sensors log`, the package list), how long it takes, and pulling
+    the power during it.
 
 ## Build next (needs the board)
 

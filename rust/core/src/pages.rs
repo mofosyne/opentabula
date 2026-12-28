@@ -3,6 +3,7 @@
 
 use crate::canvas::{Align, Black, Canvas, White, HEIGHT, WIDTH};
 use crate::font::{self, Font};
+use crate::menu::{Item, Menu, Page};
 
 #[derive(Clone, Debug, Default)]
 pub struct QrCode {
@@ -31,6 +32,8 @@ pub struct SettingsInfo {
     pub qr: QrCode,
     /// Access code for changes; empty shows none.
     pub code: String,
+    /// Why a reset cannot be done now; empty when it can.
+    pub no_reset: String,
 }
 
 #[derive(Default)]
@@ -140,26 +143,115 @@ pub fn draw_status_line(canvas: &mut Canvas, text: &str) {
     canvas.text(font::sans18(), WIDTH / 2, top + 3, text, Black, Align::Center, WIDTH - 2 * MARGIN);
 }
 
-pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo) {
-    let edge = WIDTH - MARGIN;
+/// The settings menu and the pages it opens. Black and white only: one grey pixel would cost
+/// every move of the mark a whole refresh (docs/grey.md).
+pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
     canvas.clear(White);
-    put(canvas, font::bold32(), MARGIN, 20, "Settings", edge);
-    canvas.fill_rect(MARGIN, 70, WIDTH - 2 * MARGIN, 2, Black);
+    let title = match menu.page {
+        Page::Main => "Settings",
+        Page::Details => "Device details",
+        Page::Reset => "Reset",
+    };
+    put(canvas, font::bold32(), MARGIN, 20, title, WIDTH - MARGIN);
+    canvas.fill_rect(MARGIN, 66, WIDTH - 2 * MARGIN, 2, Black);
+    let footer = match menu.page {
+        Page::Main => {
+            draw_menu(canvas, info, menu);
+            "Top: up     Bottom: down     Middle: choose"
+        }
+        Page::Details => {
+            draw_details(canvas, info);
+            "Middle: back"
+        }
+        Page::Reset => {
+            draw_reset(canvas, info, menu);
+            match menu.marked() {
+                Item::Defaults if info.no_reset.is_empty() => "Top: up     Bottom: down     Hold middle 2 s: reset",
+                _ => "Top: up     Bottom: down     Middle: choose",
+            }
+        }
+    };
+    canvas.fill_rect(MARGIN, HEIGHT - 52, WIDTH - 2 * MARGIN, 1, Black);
+    put(canvas, font::sans18(), MARGIN, HEIGHT - 40, footer, WIDTH - MARGIN);
+}
 
-    let right = draw_secrets(canvas, info);
+/// One row of a menu: white on black when marked.
+fn menu_row(canvas: &mut Canvas, y: i32, right: i32, marked: bool, name: &str, detail: &str) {
+    if marked {
+        canvas.fill_rect(MARGIN - 8, y, right - MARGIN + 8, MENU_ROW - 2, Black);
+    }
+    let color = if marked { White } else { Black };
+    let (x, room) = (MARGIN + 4, right - MARGIN - 12);
+    let name_y = if detail.is_empty() { y + 13 } else { y + 3 };
+    canvas.text(font::bold24(), x, name_y, name, color, Align::Left, room);
+    canvas.text(font::sans18(), x, y + 30, detail, color, Align::Left, room);
+}
+
+const MENU_TOP: i32 = 78;
+const MENU_ROW: i32 = 57;
+/// Where the menu's rows end, clear of the QR code.
+const MENU_RIGHT: i32 = SECRET_LEFT - 24;
+
+fn draw_menu(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
+    if info.ip.is_empty() {
+        centred(canvas, font::bold24(), 180, "Not connected");
+        centred(canvas, font::sans18(), 214, "To set up Wi-Fi, choose");
+        centred(canvas, font::sans18(), 238, "\"Set up from a phone\"");
+    } else {
+        draw_secrets(canvas, info);
+    }
+    let address = if info.ip.is_empty() { "Address" } else { &info.ip };
+    let fetched = match info.last_update.as_str() {
+        now if now.starts_with("fetching") => now.to_string(),
+        last => format!("Last: {last}"),
+    };
+    let details = format!("{address}, signal, battery");
+    for (i, item) in menu.page.items().iter().enumerate() {
+        let (name, detail) = match item {
+            Item::Phone if info.ssid.is_empty() => ("Set up from a phone", "Wi-Fi is not set up"),
+            Item::Phone => ("Set up from a phone", "Wi-Fi, location, screens"),
+            Item::Fetch => ("Fetch now", fetched.as_str()),
+            Item::Update => ("Update firmware", info.firmware.as_str()),
+            Item::Details => ("Device details", details.as_str()),
+            Item::Reset => ("Reset...", "Erase everything and start again"),
+            Item::Close => ("Close", ""),
+            Item::Back | Item::Defaults => continue,
+        };
+        menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, MENU_RIGHT, i == menu.at, name, detail);
+    }
+}
+
+fn draw_reset(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
+    let edge = WIDTH - MARGIN;
+    for (i, item) in menu.page.items().iter().enumerate() {
+        let (name, detail) = match item {
+            Item::Back => ("Cancel", "Change nothing"),
+            _ => ("Reset to OpenTabula defaults", "Then set it up again, as when new"),
+        };
+        menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, edge, i == menu.at, name, detail);
+    }
+    put(canvas, font::bold24(), MARGIN, 220, "This erases everything saved on the device:", edge);
+    let lines = [
+        "Wi-Fi, location, screens, calendar, addresses, passwords,",
+        "packages, fetched data and sensor readings.",
+        "The firmware stays as it is. A reset cannot be undone.",
+    ];
+    for (i, line) in lines.into_iter().enumerate() {
+        put(canvas, font::sans18(), MARGIN, 256 + 26 * i as i32, line, edge);
+    }
+    put(canvas, font::bold24(), MARGIN, 360, &info.no_reset, edge);
+}
+
+fn draw_details(canvas: &mut Canvas, info: &SettingsInfo) {
+    let edge = WIDTH - MARGIN;
     let connected = !info.ip.is_empty();
+    let right = if connected { draw_secrets(canvas, info) } else { edge };
     put(canvas, font::sans18(), MARGIN, 88, "IP address", edge);
     if connected {
         put(canvas, font::bold48(), MARGIN, 116, &info.ip, right);
         put(canvas, font::sans24(), MARGIN, 180, &format!("http://{}.local/", info.hostname), right);
     } else {
         put(canvas, font::bold48(), MARGIN, 116, "Not connected", edge);
-        let advice = if info.ssid.is_empty() {
-            "Press the top button to set up Wi-Fi"
-        } else {
-            "Press the top button to change Wi-Fi"
-        };
-        put(canvas, font::sans24(), MARGIN, 180, advice, edge);
     }
 
     row(canvas, 226, "Wi-Fi", if info.ssid.is_empty() { "not set up" } else { &info.ssid }, right);
@@ -173,10 +265,6 @@ pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo) {
     };
     row(canvas, 354, "Battery", &battery, right);
     row(canvas, 386, "Firmware", if info.firmware.is_empty() { "-" } else { &info.firmware }, right);
-
-    canvas.fill_rect(MARGIN, HEIGHT - 52, WIDTH - 2 * MARGIN, 1, Black);
-    let footer = "Top: access point     Middle: back     Bottom: fetch now, hold to update";
-    put(canvas, font::sans18(), MARGIN, HEIGHT - 40, footer, edge);
 }
 
 /// Paints over the QR code and access code of a drawn settings page, for copies

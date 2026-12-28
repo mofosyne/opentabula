@@ -20,6 +20,7 @@ pub mod ical;
 pub mod json;
 pub mod lifetime;
 pub mod mdns;
+pub mod menu;
 pub mod pages;
 pub mod password;
 pub mod png;
