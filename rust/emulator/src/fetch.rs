@@ -300,6 +300,90 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The three sources of layouts/preview/victoria.json on their made-up answers.
+    #[test]
+    fn the_victoria_samples_are_what_the_sources_make() {
+        // To regenerate tests/fixtures/data/{fire,air,bins}.json: OT_WRITE_SAMPLES=1 cargo test victoria
+        let samples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/data");
+        let temp = std::env::temp_dir().join(format!("ot-victoria-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp);
+        let write = std::env::var_os("OT_WRITE_SAMPLES").is_some();
+        let dir = if write { Path::new(samples).to_path_buf() } else { temp.clone() };
+        let scene = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/preview/victoria.json");
+        let air = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=-37.81&longitude=144.96\
+                   &current=us_aqi,european_aqi,pm2_5,pm10&hourly=us_aqi,european_aqi&timezone=auto&forecast_days=2\
+                   =ROOT/tests/fixtures/air-quality.json";
+        // The address is escaped, and four weeks are asked for.
+        let bins = "https://bindays.au/v1/collections?address=1%20Example%20Street%2C%20Sampleton%20VIC&to=2026-12-25\
+                    =ROOT/tests/fixtures/bin-days.json";
+        let fire =
+            "https://www.cfa.vic.gov.au/cfa/rssfeed/central-firedistrict_rss.xml=ROOT/tests/fixtures/cfa-fire.xml";
+        let secret = "bins.address=1 Example Street, Sampleton VIC";
+        let args = [
+            scene,
+            "--secret",
+            secret,
+            "--http",
+            air,
+            "--http",
+            bins,
+            "--http",
+            fire,
+            "--data-dir",
+            dir.to_str().unwrap(),
+        ];
+        assert!(fetch(&options(&args)).unwrap());
+        for name in ["fire", "air", "bins"] {
+            let made = std::fs::read_to_string(dir.join(format!("{name}.json"))).unwrap();
+            let kept = std::fs::read_to_string(Path::new(samples).join(format!("{name}.json"))).unwrap();
+            assert_eq!(from_json(&made).unwrap(), from_json(&kept).unwrap(), "{name}.json is out of date");
+            assert!(!made.contains("Example Street") && !made.contains("error"), "{made}");
+        }
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn a_fire_ban_counts_only_in_the_districts_named() {
+        let dir = std::env::temp_dir().join(format!("ot-fire-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let text = std::fs::read_to_string(format!("{root}/tests/fixtures/cfa-fire.xml")).unwrap();
+        // The bans of the five days, "?" where the feed is not understood.
+        let bans = |district: &str, feed: &str| -> String {
+            let (file, data) = (dir.join("feed.xml"), dir.join("data.json"));
+            std::fs::write(&file, feed).unwrap();
+            let _ = std::fs::remove_file(&data);
+            let name = district.to_lowercase().replace(' ', "");
+            let http = format!("https://www.cfa.vic.gov.au/cfa/rssfeed/{name}-firedistrict_rss.xml={}", file.display());
+            let set = format!("district={district}");
+            let source = format!("{root}/layouts/sources/cfa-fire.lua");
+            let args = [source.as_str(), "--set", &set, "--http", &http, "--data", data.to_str().unwrap()];
+            assert!(fetch(&options(&args)).unwrap());
+            let made = from_json(&std::fs::read_to_string(&data).unwrap()).unwrap();
+            let ban = |day: &Value| match day.get("ban") {
+                Some(Value::Bool(true)) => 'Y',
+                Some(Value::Bool(false)) => 'n',
+                _ => '?',
+            };
+            made.get("days").unwrap().items().iter().map(ban).collect()
+        };
+        assert_eq!(bans("Central", &text), "nYnnn");
+        // Its feed speaks of the ban too, but it is not one of the districts.
+        let other = std::fs::read_to_string(format!("{root}/tests/fixtures/cfa-fire-other.xml")).unwrap();
+        assert_eq!(bans("East Gippsland", &other), "nnnnn");
+        // "North Central" is not "Central"; the picture without a ban agrees.
+        let north = text.replace(", Central (includes Melbourne and Geelong)", "").replace("extreme_tfb", "extreme");
+        assert_eq!(bans("Central", &north), "nnnnn");
+        // The words and the picture differ, or the words are new: not known, never "no ban".
+        assert_eq!(bans("Central", &text.replace("extreme_tfb", "extreme")), "n?nnn");
+        assert_eq!(bans("Central", &text.replace("has been declared a day of", "will be a day of")), "n?nnn");
+        let whole = "in the whole State of Victoria";
+        let from = text.find("in the Mallee").unwrap();
+        let to = from + text[from..].find("of Victoria").unwrap() + "of Victoria".len();
+        assert_eq!(bans("Central", &format!("{}{whole}{}", &text[..from], &text[to..])), "nYnnn");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_scene_refreshes_all_its_sources() {
         let dir = std::env::temp_dir().join(format!("ot-scene-fetch-{}", std::process::id()));

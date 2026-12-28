@@ -1,0 +1,10 @@
+{
+  "min_size": [1, 1],
+  "inputs": [
+    { "name": "air", "label": "Air quality", "accepts": "air-quality/1" }
+  ],
+  "settings": [
+    { "key": "index", "label": "Index", "type": "choice", "options": ["US", "European"], "default": "US" },
+    { "key": "graph", "label": "Graph when tall", "type": "bool", "default": true }
+  ]
+}

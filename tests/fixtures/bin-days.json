@@ -1,0 +1,61 @@
+{
+ "council": {
+  "id": "vic/sampleton",
+  "name": "Sampleton City Council"
+ },
+ "today": "2026-11-28",
+ "days": [
+  {
+   "date": "2026-11-29",
+   "weekday": "Sunday",
+   "bins": [
+    {
+     "type": "general",
+     "name": "General waste",
+     "colour": "red",
+     "confidence": "projected"
+    },
+    {
+     "type": "recycling",
+     "name": "Recycling",
+     "colour": "red",
+     "confidence": "projected"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "weekday": "Sunday",
+   "bins": [
+    {
+     "type": "general",
+     "name": "General waste",
+     "colour": "red",
+     "confidence": "projected"
+    },
+    {
+     "type": "organics",
+     "name": "Food and garden",
+     "colour": "red",
+     "confidence": "projected"
+    }
+   ]
+  },
+  {
+   "date": "2026-12-25",
+   "weekday": "Friday",
+   "holiday": {
+    "name": "Christmas Day",
+    "date": "2026-12-25"
+   },
+   "bins": [
+    {
+     "type": "glass",
+     "name": "Glass",
+     "colour": "red",
+     "confidence": "projected"
+    }
+   ]
+  }
+ ]
+}

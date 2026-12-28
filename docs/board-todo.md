@@ -86,6 +86,11 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     "Not set up yet"; holding the middle button for 2 seconds then opens it, also from sleep; on battery with the
     page open on a phone it stays up, for an hour at most; with a scene chosen, that scene comes back with the
     line at the bottom; after joining Wi-Fi both messages go.
+19. **Logs over USB** (2026-12-28, not tried on the board). **To try:** after a tap of RESET, the helper's Status; if it
+    stays silent, the device's Log tab for lines that start with "usb:" ([device.md](device.md)).
+20. **Fire danger, air quality and bin days** (2026-12-28, real answers read in the emulator only). **To try:** the three
+    sources over the device's own HTTPS; the street address entered as a secret over USB and over the access point,
+    and that it is not in the log; the widgets the day after, with and without Wi-Fi.
 
 ## Build next (needs the board)
 

@@ -20,6 +20,13 @@ The C++ firmware's Open-Meteo parser and the weather and clothing icons are adap
 ## Weather data
 [Open-Meteo](https://open-meteo.com/), CC BY 4.0 data; free API for non-commercial use.
 
+## Fire danger, air quality and bin days
+Fire danger ratings and fire bans, when a scene shows them, come from the feeds of the
+[Country Fire Authority](https://www.cfa.vic.gov.au/rss-feeds), Victoria ([CC BY 3.0 AU](https://data.gov.au/data/dataset/afaf5309-2ec9-4f74-8676-11921689132d)
+as listed on data.gov.au; the CFA asks that its text is not changed, so the ratings are shown in its words). Air
+quality: Open-Meteo, CC BY 4.0, from the Copernicus Atmosphere Monitoring Service. Bin days:
+[Bin Days](https://bindays.au), which states no licence for them.
+
 ## Board schematic
 `docs/boards/seeed-ee04/schematic-v1.2.pdf`: "XIAO ePaper Display Board EE04", Rev v1.2, by
 [Seeed Studio](https://wiki.seeedstudio.com/epaper_ee04/), unchanged. CC BY-SA 4.0, as its title blocks

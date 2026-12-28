@@ -3653,7 +3653,7 @@ impl Device {
             Some(text) if is_text => match opentabula_script::manifest::normalize_secret_text(text) {
                 Some(token) => Some(token),
                 None => {
-                    println!("secret: not a token (printable characters, no spaces, up to 200)");
+                    println!("secret: not fit to keep (plain characters, single spaces, up to 200)");
                     return;
                 }
             },

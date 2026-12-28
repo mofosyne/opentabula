@@ -1,0 +1,84 @@
+{
+  "sources": [
+    {
+      "id": "fire",
+      "script": "../sources/cfa-fire.lua"
+    },
+    {
+      "id": "air",
+      "script": "../sources/air-quality.lua"
+    },
+    {
+      "id": "bins",
+      "script": "../sources/bin-days.lua"
+    }
+  ],
+  "widgets": [
+    {
+      "script": "../widgets/fire.lua",
+      "at": [
+        0,
+        0
+      ],
+      "size": [
+        12,
+        10
+      ],
+      "inputs": {
+        "fire": "fire"
+      },
+      "border": "right,bottom"
+    },
+    {
+      "script": "../widgets/bins.lua",
+      "at": [
+        12,
+        0
+      ],
+      "size": [
+        8,
+        10
+      ],
+      "inputs": {
+        "bins": "bins"
+      },
+      "border": "bottom"
+    },
+    {
+      "script": "../widgets/air.lua",
+      "at": [
+        0,
+        10
+      ],
+      "size": [
+        12,
+        10
+      ],
+      "inputs": {
+        "air": "air"
+      },
+      "border": "right"
+    },
+    {
+      "script": "../widgets/bins.lua",
+      "at": [
+        12,
+        10
+      ],
+      "size": [
+        8,
+        10
+      ],
+      "settings": {
+        "day": "Tuesday",
+        "date_a": "2026-12-01",
+        "fourth": "Glass",
+        "date_fourth": "2026-12-03"
+      }
+    }
+  ],
+  "grid": [
+    40,
+    24
+  ]
+}

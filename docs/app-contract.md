@@ -701,8 +701,8 @@ Content-Type: application/json
   it in a browser, and the wording of the relink screen on the panel has not been looked at. Carrying
   secrets across a package update is tested on the PC only. No secret form without an admin password;
   the website's USB helper can still set them.
-- **Secret text (2026-12-04):** a setting of type `secret_text` is a token or password (up to 200
-  printable characters, no spaces), for headers such as `Authorization = "Bearer " ..
+- **Secret text (2026-12-04):** a setting of type `secret_text` is a token, password or street address (up to
+  200 printable characters; single spaces since 2026-12-28), for headers such as `Authorization = "Bearer " ..
   ctx.settings.token`. It is kept and handed over exactly like a `secret_site`, but it is no host to
   approve. `layouts/sources/homeassistant.lua` is the first user. `http.get` already took request
   headers; a Home Assistant on the local network may use plain `http://` and a port (the owner agreed,

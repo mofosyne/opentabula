@@ -27,6 +27,9 @@ its smallest size up (often 200 × 120), and to say something useful when its da
 | [widgets/sticky.lua](widgets/sticky.lua) | A short note left from a phone, in the largest type that fits. Needs the sticky source (see [Page apps](#page-apps)) | none |
 | [widgets/sensors.lua](widgets/sensors.lua) | The last two days of one of the board's own readings as a line, the latest value beside the title; chip temperature says when Wi-Fi is on ([docs/sensors.md](../docs/sensors.md)) | `show`, `title` |
 | [widgets/readings.lua](widgets/readings.lua) | Named values (a temperature, a door) as rows, from the Home Assistant source (`preview/home.json`) | `title` |
+| [widgets/fire.lua](widgets/fire.lua) | Victoria, Australia: the Fire Danger Rating today and the next days, a black band on a day of Total Fire Ban. A reminder, not a warning service. Needs the `cfa-fire` source | `days` |
+| [widgets/air.lua](widgets/air.lua) | The air quality index now and what it means, PM2.5, and from 200 pixels high a graph of today and tomorrow. Needs the `air-quality` source | `index` (US, European), `graph` |
+| [widgets/bins.lua](widgets/bins.lua) | Which bins go out for the next collection; white on black from the day before. Works from its settings alone, or from the `bin-days` source | `day`, `weekly`, `turn_a`, `date_a`, `turn_b`, `fourth`, `date_fourth` |
 | [widgets/room.lua](widgets/room.lua) | Whether a room is free now, what is next today and a sticky note. Needs a bookings source (see [Page apps](#page-apps)) | `title` |
 | [widgets/page.lua](widgets/page.lua) | A QR code to the page app, with its name and address. The device adds it when server mode is turned on (see [Page apps](#page-apps)) | none |
 | [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | `rain` |
@@ -134,6 +137,20 @@ fetch run. On your local network the address may be plain `http://` with a port,
 `https://` with no port (Home Assistant Cloud, or your own reverse proxy with a certificate). The test fakes a server that wants the
 token (`opentabula-emu fetch --bearer URL=TOKEN`). Written and tested without a real Home Assistant: the
 REST shape is from its documentation, not tried against one.
+
+Three sources for the day ahead (`preview/victoria.json`; answers of the real services were read with them on
+2026-12-28 in the emulator, not on the board):
+
+- `sources/cfa-fire.lua`: Fire Danger Ratings and Total Fire Bans of a fire district of Victoria, from the CFA's
+  feeds. Every district's feed speaks of a ban that is on anywhere, so the source reads the list of districts, checks it
+  against the feed's picture, and says "not known" when they differ. The widget says "no ban" only after a
+  check that worked today.
+- `sources/air-quality.lua`: Open-Meteo's air quality (a model, CAMS) for the device's location. Open-Meteo's pollen
+  is for Europe only, so it is not read.
+- `sources/bin-days.lua`: bin days from <https://bindays.au> (free, no key, 217 Australian councils). **It sends your
+  street address there**, and they pass it to OpenStreetMap's Nominatim and your council
+  ([their privacy page](https://bindays.au/privacy)). The address is a secret setting, so it is not in the scene. To send
+  nothing, leave the source out and give the widget the collection day.
 
 `sources/ics.lua` fetches an iCalendar address (a `secret_site` setting: entered over the device's
 access point or USB, never in the scene) into a private data set, read with the

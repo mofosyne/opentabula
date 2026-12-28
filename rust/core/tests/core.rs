@@ -362,13 +362,16 @@ fn a_secret_setting_is_taken_only_over_the_access_point() {
         let f = Form { url: good.into(), ..form.clone() };
         assert_eq!(send(&mut access, "ABCDEFGH", &f, true), 202, "{good:?}");
     }
-    // A token is taken too (the device checks it against the setting's type), but not with spaces or
-    // an odd scheme, and only over the access point like an address.
+    // A token is taken too (the device checks it against the setting's type), as is a street
+    // address, but not with two spaces together, a line break or an odd scheme, and only over the access point like an address.
     let token = Form { id: "home".into(), key: "token".into(), url: "eyJ0.abc-DEF_1".into(), ..form.clone() };
     let (change, _) = accept_change(Endpoint::Secret, &mut access, "ABCDEFGH", &token, true, false).unwrap();
     assert_eq!(change, Change::Secret { source: "home".into(), key: "token".into(), address: Some(token.url.clone()) });
     assert_eq!(send(&mut access, "ABCDEFGH", &token, false), 403);
-    for bad in ["two words", "caf\u{e9}", "ssh://x"] {
+    let street = Form { url: "1 Example Street, Sampleton VIC".into(), ..token.clone() };
+    assert_eq!(send(&mut access, "ABCDEFGH", &street, true), 202);
+    assert_eq!(send(&mut access, "ABCDEFGH", &street, false), 403);
+    for bad in ["two  spaces", "a\nline", "tab\there", "caf\u{e9}", "ssh://x"] {
         let f = Form { url: bad.into(), ..token.clone() };
         assert_eq!(send(&mut access, "ABCDEFGH", &f, true), 400, "{bad:?}");
     }

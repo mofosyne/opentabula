@@ -1,0 +1,10 @@
+{
+  "title": "Bin days (Australia)",
+  "provides": "bin-days/1",
+  "every_minutes": 720,
+  "tolerance_minutes": 120,
+  "hosts": ["bindays.au"],
+  "settings": [
+    { "key": "address", "label": "Street address, sent to bindays.au", "type": "secret_text" }
+  ]
+}

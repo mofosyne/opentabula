@@ -177,11 +177,11 @@ pub fn normalize_secret_site(text: &str) -> Option<String> {
     site_host(&url).ok().map(|_| url)
 }
 
-/// A secret token as it is kept: up to 200 printable ASCII characters without spaces (so it
-/// is fit for a header); `None` otherwise.
+/// A secret text as it is kept: up to 200 printable ASCII characters, with single spaces
+/// inside it (a street address has them), so it is fit for a header; `None` otherwise.
 pub fn normalize_secret_text(text: &str) -> Option<String> {
     let text = text.trim();
-    let ok = !text.is_empty() && text.len() <= MAX_SITE && text.bytes().all(|b| b.is_ascii_graphic());
+    let ok = !text.is_empty() && text.len() <= MAX_SITE && text.bytes().all(|b| b.is_ascii_graphic() || b == b' ') && !text.contains("  ");
     ok.then(|| text.to_string())
 }
 
@@ -725,10 +725,11 @@ mod tests {
         let resolved = m.resolve_with_secrets(&stored, &secrets);
         assert_eq!(resolved.get("token").and_then(Value::as_str), Some("eyJ0.abc-DEF_1"));
         assert_eq!(m.site_hosts(&resolved), ["ha.example.com"]); // the token is not a host
-        for bad in ["", "two words", "tab\there", "caf\u{e9}", "x".repeat(201).as_str()] {
+        assert_eq!(normalize_secret_text(" 1 Example Street ").as_deref(), Some("1 Example Street"));
+        for bad in ["", "two  spaces", "a\r\nline", "tab\there", "caf\u{e9}", "x".repeat(201).as_str()] {
             assert_eq!(normalize_secret_text(bad), None, "{bad:?}");
         }
-        let r = m.resolve_with_secrets(&Value::map(), &from_json(r#"{"token":"bad token"}"#).unwrap());
+        let r = m.resolve_with_secrets(&Value::map(), &from_json(r#"{"token":"bad  token"}"#).unwrap());
         assert_eq!(r.get("token").and_then(Value::as_str), Some(""));
     }
 

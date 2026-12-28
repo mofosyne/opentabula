@@ -1,0 +1,10 @@
+{
+  "min_size": [2, 1],
+  "min_cells": [8, 5],
+  "inputs": [
+    { "name": "fire", "label": "Fire danger", "accepts": "fire-danger/1" }
+  ],
+  "settings": [
+    { "key": "days", "label": "Days shown (at most)", "type": "number", "min": 1, "max": 5, "default": 2 }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "title": "Air quality",
+  "provides": "air-quality/1",
+  "location": true,
+  "every_minutes": 60,
+  "tolerance_minutes": 15,
+  "hosts": ["air-quality-api.open-meteo.com"],
+  "settings": [
+    { "key": "latitude", "label": "Latitude", "type": "text", "max_len": 12, "default": "" },
+    { "key": "longitude", "label": "Longitude", "type": "text", "max_len": 12, "default": "" },
+    { "key": "place", "label": "Place name", "type": "text", "max_len": 24, "default": "" }
+  ]
+}

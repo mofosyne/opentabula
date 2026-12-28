@@ -1,0 +1,13 @@
+{
+  "title": "Fire danger (CFA, Victoria)",
+  "provides": "fire-danger/1",
+  "every_minutes": 60,
+  "tolerance_minutes": 10,
+  "hosts": ["www.cfa.vic.gov.au"],
+  "settings": [
+    {
+      "key": "district", "label": "Fire district", "type": "choice", "default": "Central",
+      "options": ["Central", "East Gippsland", "Mallee", "North Central", "North East", "Northern Country", "South West", "West and South Gippsland", "Wimmera"]
+    }
+  ]
+}
