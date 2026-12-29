@@ -1,0 +1,87 @@
+// The scene editor (rust/emulator/src/editor.html) as the device serves it, against a made-up
+// device: a source's secret typed in the editor, and unsaved changes kept over a look at another
+// page. No board. Needs Playwright: node tools/test-editor.js [screenshot.png]
+const assert = require("assert"), fs = require("fs"), http = require("http"), path = require("path");
+const { chromium } = require("playwright");
+const read = (file) => fs.readFileSync(path.join(__dirname, "..", file));
+const json = (file) => JSON.parse(read(file));
+
+const status = { setup: true, usb: true, busy: false };
+const widgets = { needs_code: true, scene: "", builtin: [],
+  widgets: [{ name: "bins", about: "Bins", ...json("layouts/widgets/bins.json") }],
+  sources: [{ name: "bin-days", about: "Bin days", ...json("layouts/sources/bin-days.json") }] };
+let scene = { grid: [40, 24], widgets: [], sources: [] }, secrets = [], refuse = false;
+const posts = [];
+const apply = (at, body) => {
+  if (at === "/settings/scene") {
+    scene = JSON.parse(body);
+    secrets = scene.sources.map((s) => ({ id: s.id, key: "address", label: "Full address", token: true, set: false }));
+  } else for (const s of secrets) if (s.id === new URLSearchParams(body).get("id")) s.set = true;
+};
+const device = http.createServer((request, response) => {
+  const parts = [];
+  request.on("data", (part) => parts.push(part)).on("end", () => {
+    const body = Buffer.concat(parts).toString(), at = request.url.split("?")[0];
+    const give = (type, what) => { response.setHeader("Content-Type", type); response.end(what); };
+    if (at === "/preview") return give("application/json", JSON.stringify({ ok: true, status: "ok", image: "data:image/png;base64," + read("docs/screens/month.png").toString("base64") }));
+    if (request.method === "POST") {
+      posts.push([at, body]);
+      if (refuse && at === "/settings/secret") { response.statusCode = 403; return response.end("Only over the access point.\n"); }
+      status.busy = true;
+      setTimeout(() => { status.busy = false; apply(at, body); }, 900);
+      return give("text/plain", "Saved.\n");
+    }
+    const answers = { "/status.json": status, "/widgets.json": widgets, "/screens.json": [], "/scenes.json": { slot: 0, scenes: [scene, null, null, null] },
+      "/secrets.json": { settings: secrets, saved: [] } };
+    if (answers[at]) return give("application/json", JSON.stringify(answers[at]));
+    if (at === "/editor") return give("text/html; charset=utf-8", read("rust/emulator/src/editor.html").toString().replace("<!--header-->", '<a href="/#tab=settings">Settings</a>'));
+    if (at === "/") return give("text/html", "the settings");
+    response.statusCode = 404; response.end("no");
+  });
+});
+
+(async () => {
+  const port = await new Promise((done) => device.listen(0, "127.0.0.1", () => done(device.address().port)));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    page.setDefaultTimeout(8000);
+    const errors = [], asked = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("dialog", (d) => { asked.push(d.type()); d.accept(); });
+    const editor = `http://127.0.0.1:${port}/editor`;
+    await page.goto(editor);
+    await page.locator("#widgets li .add").first().click();
+    await page.locator("#saved", { hasText: "Not saved" }).waitFor();
+
+    // To the settings and back: no question, nothing lost.
+    await page.click("text=Settings");
+    await page.waitForURL(/#tab=settings$/);
+    await page.goto(editor);
+    await page.locator("#copy-note", { hasText: "unsaved changes are back" }).waitFor();
+    assert.deepEqual(asked, []);
+    assert.equal(await page.evaluate(() => placed.length), 1);
+
+    // The address, typed where the source is.
+    await page.selectOption("#add-source", "bin-days");
+    await page.click("#add-source-button");
+    await page.locator("#settings input[type=password]").fill("1 Example St, Exampleton VIC");
+    if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
+    assert(!(await page.evaluate(() => sessionStorage.getItem("draft"))).includes("Example St"), "a secret is in the draft");
+    refuse = true;
+    await page.click("#save");
+    await page.getByText("but not what you typed for its sources: Only over the access point.").waitFor();
+    refuse = false;
+    await page.click("#save");
+    await page.getByText("Saved, with what you typed for its sources.").waitFor({ timeout: 15000 });
+    assert(posts.filter(([at]) => at === "/settings/scene").every(([, body]) => !body.includes("Example St")), "a secret is in the scene");
+    assert.equal(new URLSearchParams(posts.at(-1)[1]).get("url"), "1 Example St, Exampleton VIC");
+    await page.getByText("One is saved.").waitFor();
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("draft")), null);
+    assert.deepEqual(errors, []);
+    console.log("ok");
+  } finally {
+    await browser.close();
+    device.close();
+  }
+})().catch((e) => { console.error(e); process.exit(1); });

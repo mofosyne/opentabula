@@ -375,19 +375,44 @@ pub fn sample_for_kind(kind: &str) -> Option<Value> {
 }
 
 /// For a preview of a scene: an input linked to nothing reads made-up data of its kind, when
-/// there is some. The sample goes in `data` under `sample:KIND`, and the widget is linked to it.
-pub fn add_sample_inputs(placed: &mut [Placed], data: &mut Value, manifests: &dyn Fn(&str) -> Option<String>) {
+/// there is some. The sample goes in `data` under `sample:KIND`, and the widget is linked to it. With the
+/// time, its dates are moved so that it is of today. An optional input is left alone once the
+/// widget has settings of its own, which are what the owner then wants to see.
+pub fn add_sample_inputs(
+    placed: &mut [Placed],
+    data: &mut Value,
+    context: &Context,
+    manifests: &dyn Fn(&str) -> Option<String>,
+) {
+    let today = context.local_time.div_euclid(86_400);
+    let later = if context.local_time == 0 { 0 } else { today - sample_context().local_time.div_euclid(86_400) };
     for p in placed.iter_mut() {
         let Some(manifest) = manifests(&p.script).and_then(|text| Manifest::parse(&text).ok()) else { continue };
+        let own = manifest.resolve(&p.settings) != manifest.resolve(&Value::map());
         for input in &manifest.inputs {
-            if p.inputs.iter().any(|(name, _)| *name == input.name) {
+            if p.inputs.iter().any(|(name, _)| *name == input.name) || (input.optional && own) {
                 continue;
             }
-            let Some(sample) = sample_for_kind(&input.accepts) else { continue };
+            let Some(mut sample) = sample_for_kind(&input.accepts) else { continue };
+            move_dates(&mut sample, later);
             let id = format!("sample:{}", input.accepts);
             data.set(&id, sample);
             p.inputs.push((input.name.clone(), id));
         }
+    }
+}
+
+/// Every text that starts with a date, moved by so many days.
+fn move_dates(value: &mut Value, days: i64) {
+    match value {
+        Value::Str(text) if days != 0 => {
+            if let Some(date) = dates::parse_date(text).and_then(|d| dates::format_date(d + days)) {
+                text.replace_range(..10, &date);
+            }
+        }
+        Value::List(items) => items.iter_mut().for_each(|v| move_dates(v, days)),
+        Value::Map(entries) => entries.iter_mut().for_each(|(_, v)| move_dates(v, days)),
+        _ => {}
     }
 }
 
@@ -449,7 +474,7 @@ pub fn made_up(sources: &[SourceSpec], placed: &mut [Placed], manifests: &dyn Fn
     slots.set("page", page);
     let mut data = Value::map();
     add_sample_sources(sources, &mut data, manifests);
-    add_sample_inputs(placed, &mut data, manifests);
+    add_sample_inputs(placed, &mut data, &context, manifests);
     MadeUp { slots, data, context }
 }
 
@@ -954,7 +979,7 @@ mod tests {
             border: String::new(),
         }];
         let mut data = Value::map();
-        add_sample_inputs(&mut placed, &mut data, &manifests);
+        add_sample_inputs(&mut placed, &mut data, &Context::default(), &manifests);
         assert_eq!(placed[0].inputs, vec![("stock".to_string(), "sample:inventory/1".to_string())]);
         assert!(data.get("sample:inventory/1").is_some());
         // A source with nothing fetched gets the sample of its kind; one with data keeps it.
@@ -967,8 +992,30 @@ mod tests {
         assert_eq!(data.get("kept").and_then(Value::as_str), Some("real"));
         // A linked input is left alone.
         let before = placed.clone();
-        add_sample_inputs(&mut placed, &mut data, &manifests);
+        add_sample_inputs(&mut placed, &mut data, &Context::default(), &manifests);
         assert_eq!(placed[0].inputs, before[0].inputs);
+    }
+
+    #[test]
+    fn sample_bins_are_of_today_and_give_way_to_the_widgets_own_settings() {
+        let manifests = |_: &str| Some(include_str!("../../../layouts/widgets/bins.json").to_string());
+        let mut bins = [Placed {
+            script: "w.lua".into(),
+            at: (0, 0),
+            size: (5, 5),
+            settings: Value::map(),
+            inputs: Vec::new(),
+            border: String::new(),
+        }];
+        let context = Context { local_time: dates::parse_date("2027-03-01").unwrap() * 86_400 + 60, ..Default::default() };
+        let mut data = Value::map();
+        add_sample_inputs(&mut bins, &mut data, &context, &manifests);
+        let first = data.get("sample:bin-days/1").and_then(|d| d.get("days")).map(|d| d.items()[0].clone()).unwrap();
+        assert_eq!(first.get("date").and_then(Value::as_str), Some("2027-03-02"), "tomorrow, as in the sample");
+        bins[0].inputs.clear();
+        bins[0].settings.set("day", "Monday");
+        add_sample_inputs(&mut bins, &mut data, &context, &manifests);
+        assert!(bins[0].inputs.is_empty(), "the day that was set shows");
     }
 
     #[test]

@@ -508,7 +508,12 @@ fn draw_scene_live(
     let (sources, mut placed) = scene::validate_scene(&scene::parse_sources(scene)?, &scene::parse(scene)?, &manifests)?;
     let mut data = load_data_sets(&sources, &options.data_dir())?;
     if samples == Samples::Unlinked {
-        opentabula_script::authoring::add_sample_inputs(&mut placed, &mut data, &manifests);
+        opentabula_script::authoring::add_sample_inputs(
+            &mut placed,
+            &mut data,
+            &context(options, 800, 480),
+            &manifests,
+        );
     }
     if let Value::Map(entries) = live {
         for (id, set) in entries {

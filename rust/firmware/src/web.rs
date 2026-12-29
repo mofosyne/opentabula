@@ -730,7 +730,12 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 (slots, data, context) = (made_up.slots, made_up.data, made_up.context);
             } else {
                 // Inputs linked to nothing show made-up data in a preview, never on the screen.
-                opentabula_script::authoring::add_sample_inputs(&mut placed, &mut data, &crate::builtin::manifest);
+                opentabula_script::authoring::add_sample_inputs(
+                    &mut placed,
+                    &mut data,
+                    &context,
+                    &crate::builtin::manifest,
+                );
             }
             let mut frame = vec![0xFF; crate::PLANES];
             let (status, uses) = render_main(&mut frame, &slots, &data, context, &placed);

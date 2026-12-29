@@ -101,6 +101,8 @@ pub struct Input {
     pub label: String,
     /// The kind of data it accepts, such as `inventory/1`.
     pub accepts: String,
+    /// The widget can do without, by its own settings.
+    pub optional: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -463,10 +465,15 @@ impl Manifest {
                 let label = label.ok_or(format!("{name}: the label is 1 to {MAX_LABEL} plain characters"))?;
                 let accepts = text("accepts").filter(|k| valid_kind(k));
                 let accepts = accepts.ok_or(format!("{name}: \"accepts\" is a kind of data such as inventory/1"))?;
+                let optional = match item.get("optional") {
+                    None => false,
+                    Some(Value::Bool(on)) => *on,
+                    Some(_) => return Err(format!("{name}: \"optional\" is true or false")),
+                };
                 if manifest.inputs.iter().any(|i| i.name == name) {
                     return Err(format!("{name}: listed twice"));
                 }
-                manifest.inputs.push(Input { name: name.into(), label: label.into(), accepts: accepts.into() });
+                manifest.inputs.push(Input { name: name.into(), label: label.into(), accepts: accepts.into(), optional });
             }
         }
         if let Some(list) = value.get("hosts") {
@@ -937,6 +944,7 @@ mod tests {
             r#"{"inputs":[{"name":"a","accepts":"a/1"}]}"#,
             r#"{"inputs":[{"name":"a","label":"L"}]}"#,
             r#"{"inputs":[{"name":"a","label":"L","accepts":"nope"}]}"#,
+            r#"{"inputs":[{"name":"a","label":"L","accepts":"a/1","optional":"yes"}]}"#,
             r#"{"inputs":[{"name":"a","label":"L","accepts":"a/1"},{"name":"a","label":"M","accepts":"b/1"}]}"#,
         ] {
             assert!(Manifest::parse(bad).is_err(), "{bad}");

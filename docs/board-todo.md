@@ -100,6 +100,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     wakes it into the menu; the sample screens and how long each takes; how long opening the access point
     takes now that it looks for networks first; whether a phone's sign-in window runs the steps to the end;
     a wrong Wi-Fi password, then the right one; the same steps over USB; **Skip setup**.
+23. **Secrets typed in the editor** (2026-12-29, a browser against a stand-in only). **To try:** a street address
+    typed at the bin days source, then Save, over USB and over the access point; unsaved changes after a look at
+    another page; the Bins widget in the preview, with and without a day set.
 
 ## Build next (needs the board)
 

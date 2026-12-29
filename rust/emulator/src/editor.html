@@ -502,6 +502,10 @@ function addSource(name) {
       if (!(input.name in p.inputs) && targetsFor(input.accepts).length === 1) p.inputs[input.name] = targetsFor(input.accepts)[0].id;
     }
   }
+  // Its settings, such as an address it cannot do without, are what comes next.
+  selected = -1;
+  selectedBuiltin = null;
+  selectedSource = sources.length - 1;
   renderSources();
   renderSettings();
   changed();
@@ -657,8 +661,8 @@ function setSetting(values, setting, value) {
   changed();
 }
 
-// One setting's row: its label and a control for its type, editing `values`.
-function settingRow(setting, values) {
+// One setting's row: its label and a control for its type, editing `values`; `source` is whose, if a source's.
+function settingRow(setting, values, source = null) {
   const row = document.createElement("label");
   row.className = "setting";
   const name = document.createElement("span");
@@ -695,7 +699,8 @@ function settingRow(setting, values) {
     // An address or a token that is a secret: never in the scene, so there is nothing to edit here.
     control = document.createElement("span");
     control.className = "range";
-    control.textContent = "Enter it on the device's own access point (hold the middle button). It is not kept in the scene.";
+    control.textContent = "On the device you type it here. It is not kept in the scene.";
+    if (saved) control = secretField(setting, source);
   } else {
     // text, or site: an https:// address whose host the source may then contact
     control = document.createElement("input");
@@ -707,6 +712,56 @@ function settingRow(setting, values) {
   }
   row.append(control);
   return row;
+}
+
+// Secrets typed here wait in this page, never in the scene or the kept draft, and are sent once
+// the scene is saved: the device keeps a secret for a source it has.
+const typedSecrets = new Map();  // "id key" -> { id, key, value }
+
+function secretField(setting, source) {
+  const box = document.createElement("span"), input = document.createElement("input"), about = document.createElement("span");
+  const name = `${source.id} ${setting.key}`;
+  Object.assign(input, { type: "password", autocomplete: "off", maxLength: 1000, value: typedSecrets.get(name)?.value ?? "" });
+  if (setting.type === "secret_site") input.placeholder = "https://…";
+  about.className = "range";
+  about.textContent = "Sent to the device when you press Save. Kept there, not in the scene.";
+  input.addEventListener("input", () => {
+    if (input.value.trim()) typedSecrets.set(name, { id: source.id, key: setting.key, value: input.value.trim() });
+    else typedSecrets.delete(name);
+    changed();
+  });
+  box.append(input, about);
+  secretList().then(list => {
+    if (list.find(s => s.id === source.id && s.key === setting.key)?.set) about.textContent = "One is saved. Type here to replace it when you press Save.";
+  }).catch(() => {});
+  return box;
+}
+
+async function secretList() {
+  const reply = await fetch("/secrets.json", { headers: codeHeader() });
+  if (!reply.ok) throw new Error((await reply.text()).trim());
+  return (await reply.json()).settings;
+}
+
+// After the scene, one at a time, each when the device is done with what came before.
+async function sendSecrets() {
+  const done = async good => {
+    for (let i = 0; i < 25; i++) {
+      await new Promise(r => setTimeout(r, 700));
+      const status = await fetch("/status.json").then(r => r.json()).catch(() => ({ busy: true }));
+      if (!status.busy && good(await secretList())) return true;
+    }
+    return false;
+  };
+  for (const [name, { id, key, value }] of typedSecrets) {
+    if (!sources.some(s => s.id === id)) { typedSecrets.delete(name); continue; }
+    const entry = list => list.find(s => s.id === id && s.key === key);
+    if (!await done(entry)) throw new Error(`the device has not taken the scene yet; if it asks to allow an address, do that, then press Save again`);
+    const reply = await fetch("/settings/secret", { method: "POST", headers: codeHeader(), body: new URLSearchParams({ id, key, url: value }) });
+    if (!reply.ok) throw new Error((await reply.text()).trim());
+    if (!await done(list => entry(list)?.set)) throw new Error(`the device did not accept it for ${id}`);
+    typedSecrets.delete(name);
+  }
 }
 
 function note(text) {
@@ -748,7 +803,7 @@ function renderSourceSettings(panel, src) {
     panel.append(note("This source has no settings."));
     return;
   }
-  for (const setting of meta.settings) panel.append(settingRow(setting, src.settings));
+  for (const setting of meta.settings) panel.append(settingRow(setting, src.settings, src));
   panel.append(resetButton(() => { src.settings = {}; renderSettings(); changed(); }));
   if (meta.location) {
     panel.append(note("Settings left blank (latitude, longitude, place) are the device's location, which this source is given. The device also takes its time zone from the forecast."));
@@ -866,9 +921,23 @@ function changed() {
   dirty = true;
   savedLabel.textContent = "Not saved";
   savedLabel.classList.add("dirty");
+  keepDraft();
   draw();
   schedulePreview();
   if (saved && !saved.scenes[slot]) showSlots();  // the new scene's card shows its boxes
+}
+
+// Unsaved changes are kept while the tab is open, so that another page can be looked at and come back from.
+const DRAFT = "draft";
+function keepDraft() {
+  try { sessionStorage.setItem(DRAFT, JSON.stringify({ file: document.getElementById("file").textContent, slot, scene: JSON.parse(sceneJson()) })); } catch {}
+}
+function dropDraft() { try { sessionStorage.removeItem(DRAFT); } catch {} }
+function readDraft() {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(DRAFT));
+    return draft?.file === document.getElementById("file").textContent ? draft : null;
+  } catch { return null; }
 }
 
 function remove(i) {
@@ -1066,6 +1135,8 @@ document.getElementById("save").addEventListener("click", async () => {
   const text = await res.text();
   if (res.ok) {
     dirty = false;
+    dropDraft();
+    document.getElementById("copy-note").textContent = "";
     savedLabel.textContent = "Saved";
     savedLabel.classList.remove("dirty");
     if (saved) {
@@ -1077,6 +1148,16 @@ document.getElementById("save").addEventListener("click", async () => {
     }
     // Replaces any earlier "Not saved"; the device says when the scene shows.
     showStatus(text.trim() || "Saved.", true);
+    if (saved && typedSecrets.size) {
+      showStatus("The scene is saved. Sending what you typed for its sources...", true);
+      try {
+        await sendSecrets();
+        showStatus("Saved, with what you typed for its sources.", true);
+      } catch (error) {
+        showStatus(`The scene is saved, but not what you typed for its sources: ${error.message}`, false);
+      }
+      renderSettings();
+    }
   } else {
     showStatus("Not saved: " + text, false);
   }
@@ -1086,7 +1167,15 @@ document.getElementById("revert").addEventListener("click", () => {
   if (!dirty || confirm("Throw away the changes since the last save?")) loadScene();
 });
 
-window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
+// A link to another of the device's pages needs no question: the draft is here on return. Closing
+// the tab loses it, and a typed secret is never kept.
+let toOwnPage = false;
+document.addEventListener("click", e => {
+  const link = e.target.closest?.("a[href]");
+  toOwnPage = !!link && !link.target && link.origin === location.origin;
+  if (toOwnPage) setTimeout(() => { toOwnPage = false; }, 2000);
+});
+window.addEventListener("beforeunload", e => { if (typedSecrets.size || (dirty && !toOwnPage)) e.preventDefault(); });
 
 // The device keeps several scenes; the emulator's editor has just the one file.
 let slot = null, saved = null;
@@ -1102,6 +1191,9 @@ async function loadScene() {
     drawThumbnails();
   } else showScene(await (await fetch("/scene.json")).json());
   dirty = false;
+  typedSecrets.clear();
+  dropDraft();
+  document.getElementById("copy-note").textContent = "";
   savedLabel.textContent = "Saved";
   savedLabel.classList.remove("dirty");
 }
@@ -1401,9 +1493,21 @@ async function start() {
     list.appendChild(li);
   }
   const scene = Number(wanted?.get("scene") ?? -1);
-  if (scene in [0, 1, 2, 3]) slot = scene;
+  let draft = readDraft();
+  const another = wanted?.get("screen") || (scene in [0, 1, 2, 3] && scene !== draft?.slot);
+  if (draft && another && confirm("The editor has changes you have not saved. Throw them away?")) draft = null;
+  if (scene in [0, 1, 2, 3] && !draft) slot = scene;
   await loadScene();
   await loadScreens();
+  if (draft) {
+    if (saved) slot = draft.slot;
+    showScene(draft.scene);
+    changed();
+    if (saved) showSlots();
+    // Beside the grid, where the preview's own message does not replace it.
+    document.getElementById("copy-note").textContent = "Your unsaved changes are back. Save keeps them, Revert drops them.";
+    return;
+  }
   const screen = screens.find(s => s.id === wanted?.get("screen"));
   if (screen && saved) copyScreen(screen);
 }

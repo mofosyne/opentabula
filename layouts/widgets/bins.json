@@ -1,7 +1,7 @@
 {
   "min_size": [1, 1],
   "inputs": [
-    { "name": "bins", "label": "Bin days (or use the settings)", "accepts": "bin-days/1" }
+    { "name": "bins", "label": "From a source (or set the day below)", "accepts": "bin-days/1", "optional": true }
   ],
   "settings": [
     { "key": "day", "label": "Collection day", "type": "choice", "default": "Not set",

@@ -105,7 +105,9 @@ and reads it with `slot("stock")`: the data set of the source linked, without th
 values whose names start with `_`, or nil if there is no data yet. An input may
 also be linked to built-in data (`weather`, `cal`, `room`); a widget without
 declared inputs keeps reading the built-in slots by name, as before. A link must
-match kinds: the widget's `accepts` against the source's `provides`.
+match kinds: the widget's `accepts` against the source's `provides`. `"optional": true` says that
+the widget can also do without, by its own settings: once one is set, a preview shows those and
+not made-up data.
 
 A widget can draw the world: `local world = require("world")`, then `world.draw(x, y, w, h)`
 for the coastlines and `world.project(latitude, longitude, x, y, w, h)` for where a place falls
