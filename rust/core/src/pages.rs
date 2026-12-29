@@ -1,7 +1,7 @@
 //! Screens drawn by the firmware itself: they must work even when the layout
 //! script is broken.
 
-use crate::canvas::{Align, Black, Canvas, White, HEIGHT, WIDTH};
+use crate::canvas::{text_width, Align, Black, Canvas, White, HEIGHT, WIDTH};
 use crate::font::{self, Font};
 use crate::menu::{Item, Menu, Page};
 
@@ -112,10 +112,16 @@ fn draw_secrets(canvas: &mut Canvas, info: &SettingsInfo) -> i32 {
         return WIDTH - MARGIN;
     }
     if height > 0 {
-        centred(canvas, font::sans18(), 96 + height + 10, "Scan to open");
+        // Where the code leads, to type instead. Under the largest one it ends just above 344.
+        centred(canvas, font::sans24(), 96 + height + 2, &info.ip);
+        let name = format!("{}.local", info.hostname);
+        // Half an address is of no use: a long one is on the details page.
+        if !info.hostname.is_empty() && text_width(font::sans18(), &name) <= 2 * (SECRET_CENTER - SECRET_LEFT) {
+            centred(canvas, font::sans18(), 96 + height + 28, &name);
+        }
     }
     if !info.code.is_empty() {
-        centred(canvas, font::sans18(), 344, "Code for changes");
+        centred(canvas, font::sans18(), 350, "Code for changes");
         centred(canvas, font::bold24(), 374, &info.code); // the widest code fits whole
     }
     SECRET_LEFT - 8 // keeps the QR code's quiet zone clear
@@ -205,19 +211,17 @@ fn draw_menu(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
     } else {
         draw_secrets(canvas, info);
     }
-    let address = if info.ip.is_empty() { "Address" } else { &info.ip };
     let fetched = match info.last_update.as_str() {
         now if now.starts_with("fetching") => now.to_string(),
         last => format!("Last: {last}"),
     };
-    let details = format!("{address}, signal, battery");
     for (i, item) in menu.page.items().iter().enumerate() {
         let (name, detail) = match item {
             Item::Phone if info.ssid.is_empty() => ("Set up from a phone", "Wi-Fi is not set up"),
             Item::Phone => ("Set up from a phone", "Wi-Fi, location, screens"),
             Item::Fetch => ("Fetch now", fetched.as_str()),
             Item::Update => ("Update firmware", info.firmware.as_str()),
-            Item::Details => ("Device details", details.as_str()),
+            Item::Details => ("Device details", "Signal, battery, location, firmware"),
             Item::Reset => ("Reset...", "Erase everything and start again"),
             Item::Close => ("Close", ""),
             Item::Back | Item::Defaults | Item::Look => continue,

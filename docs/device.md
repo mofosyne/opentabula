@@ -18,8 +18,9 @@ USB is described on the website's helper page.
 ## Buttons and the settings menu
 
 A short press of the middle button opens the settings menu, with a QR code for the web page
-beside it. In the menu the top button moves up, the bottom button moves down and the middle
-button chooses:
+beside it. Under the code is the same address to type: the IP address, and this device's own name
+(such as `opentabula-1a2b.local`, or the name you chose). In the menu the top button moves up, the
+bottom button moves down and the middle button chooses:
 
 | Row | What it does |
 |---|---|
