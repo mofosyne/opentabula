@@ -61,6 +61,9 @@ pub struct Config {
     pub welcomed: bool,
 }
 
+/// Everything here is under this name.
+pub const NAMESPACE: &CStr = c"ot";
+
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
 pub fn init() -> Result<(), sys::EspError> {
     sys::esp!(unsafe { sys::nvs_flash_init() })
@@ -77,7 +80,7 @@ impl Drop for Handle {
 fn open(write: bool) -> Option<Handle> {
     let mode = if write { sys::nvs_open_mode_t_NVS_READWRITE } else { sys::nvs_open_mode_t_NVS_READONLY };
     let mut handle = 0;
-    let ok = unsafe { sys::nvs_open(c"ot".as_ptr(), mode, &mut handle) };
+    let ok = unsafe { sys::nvs_open(NAMESPACE.as_ptr(), mode, &mut handle) };
     (ok == sys::ESP_OK).then_some(Handle(handle))
 }
 

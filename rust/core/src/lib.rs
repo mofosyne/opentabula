@@ -29,6 +29,7 @@ pub mod powerpin;
 pub mod press;
 pub mod qr;
 pub mod redraw;
+pub mod relayout;
 pub mod romfs;
 pub mod room;
 pub mod scenesched;

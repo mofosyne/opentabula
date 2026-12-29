@@ -37,6 +37,7 @@ mod net;
 mod panel;
 mod pkgstore;
 mod powerpin;
+mod relayout;
 mod sensors;
 mod sleep;
 mod store;
@@ -4642,6 +4643,7 @@ fn main() {
         _ => "unknown",
     };
     info!("start: reset by {reason}");
+    relayout::finish();
     let keep_open = keep::init();
     if !keep_open {
         info!("keep: cannot open the kept data");

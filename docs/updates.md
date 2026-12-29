@@ -77,7 +77,8 @@ the page's buttons in a browser; the "up to date" answer (PC tests only); a down
 partition table has to go out by USB. One did, on 2026-12-29:
 app slots of 5 MB (were 4), settings of 64 KB (were 20), packages of 4 MB (were 6.9), and 896 KB set aside for an
 OEM setup. New firmware finds each part by name, so it runs on either table; a device updated over Wi-Fi keeps the
-older one until it is erased and installed over USB. CI therefore still fails above 4 MB.
+older one until it is installed over USB. Installed without erasing, the first start clears the leftovers
+(`relayout.rs`), unless it finds this firmware's settings. CI therefore still fails above 4 MB.
 
 ### Room for signing
 

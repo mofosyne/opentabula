@@ -17,7 +17,7 @@ const KEEP: &CStr = c"keep";
 const NAMESPACE: &CStr = c"wipe";
 const KEY: &CStr = c"go";
 
-const SECTOR: usize = 4096;
+pub const SECTOR: usize = 4096;
 /// Erased at a time: a block of the flash chip, the fastest way.
 const BLOCK: usize = 64 * 1024;
 
@@ -73,7 +73,11 @@ pub fn ask() -> Result<(), String> {
 }
 
 /// Erases a whole partition, but for the blocks that are blank already.
-fn erase(kind: sys::esp_partition_type_t, subtype: sys::esp_partition_subtype_t, name: &CStr) -> Result<(), String> {
+pub fn erase(
+    kind: sys::esp_partition_type_t,
+    subtype: sys::esp_partition_subtype_t,
+    name: &CStr,
+) -> Result<(), String> {
     let part = unsafe { sys::esp_partition_find_first(kind, subtype, name.as_ptr()) };
     let Some(size) = (unsafe { part.as_ref() }).map(|p| p.size as usize) else {
         return Ok(()); // an older partition table: nothing there to erase

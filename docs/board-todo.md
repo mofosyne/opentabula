@@ -109,7 +109,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     itself, also when the fetch fails); a button press, then home after 10 minutes, awake and through deep sleep on
     battery; a power cut while away from home; the new partition table: install from the website with
     "erase" on, or `flash.sh erase`; set up, save five screens, add a package, restart; install again without
-    erasing and find it all there; the same firmware over Wi-Fi on a board with the older table; a reset. Also
+    erasing and find it all there; the same firmware over Wi-Fi on a board with the older table; a reset. Also **the clean-up of an install without erasing** (`relayout.rs`): from the older
+    table, without "erase": the log says "flash: no settings here", then "flash: checked", and set-up works; at the next
+    start it says neither. Over a set-up device with the new table: settings, screens and packages stay. Also
     on the Screens tab: adding a screen leaves the display where it is, with one more box in the status bar; Make
     home, with the default screen at home and with another; Remove.
 
