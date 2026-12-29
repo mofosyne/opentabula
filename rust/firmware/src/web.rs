@@ -31,7 +31,8 @@ type Error = Box<dyn std::error::Error>;
 
 // The pages, gzipped by build.rs; the editors have the device page's header in them.
 const PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/index.html.gz"));
-pub const SCREENS: &str = include_str!("../../../layouts/screens.json");
+// A static, as main.rs reads it too: a const was in the image twice.
+pub static SCREENS: &str = include_str!("../../../layouts/screens.json");
 // For picking a location without any outside service (tools/places.py --device).
 const PLACES: &[u8] = include_bytes!("../../../firmware/web/places.json.gz");
 const WORLD: &[u8] = include_bytes!("../../../firmware/web/world.svg.gz");

@@ -23,8 +23,8 @@ memory, which do not. The bars are to scale.</p>
 <span><i class="swatch free"></i>Empty</span></p>
 <div class="mem" role="img" aria-label="Map of the 16 MB of flash, to scale. The table below has the same figures.">
   <div style="flex-grow:64" title="Start-up area, 64 KB: enlarged below"><i class="s1"></i></div>
-  <div style="flex-grow:2954" title="First program slot: firmware, 2.9 MB"><i class="s1"></i><span>Firmware<br><small>2.9 MB</small></span></div>
-  <div style="flex-grow:2166" title="First program slot: 2.1 MB of room to grow"><i class="free"></i></div>
+  <div style="flex-grow:2722" title="First program slot: firmware, 2.7 MB"><i class="s1"></i><span>Firmware<br><small>2.7 MB</small></span></div>
+  <div style="flex-grow:2398" title="First program slot: 2.3 MB of room to grow"><i class="free"></i></div>
   <div style="flex-grow:5120" title="Second program slot, 5 MB: updates over Wi-Fi"><i class="s2"></i><span>Update slot<br><small>5 MB</small></span></div>
   <div style="flex-grow:64" title="Settings and screens, 64 KB"><i class="s2"></i></div>
   <div style="flex-grow:1024" class="tight" title="Kept data, 1 MB"><i class="s2"></i><span>Kept<br><small>1 MB</small></span></div>
@@ -46,7 +46,7 @@ memory, which do not. The bars are to scale.</p>
   <tr><td class="nowrap"><i class="swatch s1"></i>Partition table</td><td><code>0x8000</code></td><td class="nowrap">4 KB</td><td>This layout.</td></tr>
   <tr><td class="nowrap"><i class="swatch free"></i>Unused</td><td><code>0x9000</code></td><td class="nowrap">20 KB</td><td>Settings were here until 29 December 2026. The installer blanks it.</td></tr>
   <tr><td class="nowrap"><i class="swatch s1"></i>Boot selector</td><td><code>0xE000</code></td><td class="nowrap">8 KB</td><td>Which program slot to start. The installer writes it blank, so the first one starts.</td></tr>
-  <tr><td class="nowrap"><i class="swatch s1"></i>Program slot 1</td><td><code>0x10000</code></td><td class="nowrap">5 MB</td><td>The firmware, 2.9 MB, with every built-in widget, font and web page.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s1"></i>Program slot 1</td><td><code>0x10000</code></td><td class="nowrap">5 MB</td><td>The firmware, 2.7 MB, with every built-in widget, font and web page.</td></tr>
   <tr><td class="nowrap"><i class="swatch s2"></i>Program slot 2</td><td><code>0x510000</code></td><td class="nowrap">5 MB</td><td>An update over Wi-Fi goes to the slot not in use, so the working one is still there if it fails.</td></tr>
   <tr><td class="nowrap"><i class="swatch s2"></i>Settings</td><td><code>0xA10000</code></td><td class="nowrap">64 KB</td><td>Wi-Fi name and password, location, calendar address, your five screens, schedule.</td></tr>
   <tr><td class="nowrap"><i class="swatch s2"></i>Kept data</td><td><code>0xA20000</code></td><td class="nowrap">1 MB</td><td>The last forecast and feeds, the sensor log, tokens given to sources, the list of packages, and the calendar if you choose.</td></tr>
