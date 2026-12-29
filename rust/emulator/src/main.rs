@@ -29,6 +29,7 @@
 //!   --stale          mark the weather as out of date
 //!   --settings       draw the firmware's settings page instead of the layout
 //!   --menu PAGE:ROW  one of its pages (main, details, reset, welcome), with that row marked
+//!   --oem            with --menu, as on a device with an OEM setup
 //!   --lib DIR        where require("name") finds name.lua (default: layouts/lib)
 //!   --set KEY=VALUE  a setting for the widget or source being run (repeatable); its
 //!                    manifest, NAME.json beside NAME.lua, says which exist
@@ -215,9 +216,10 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                     "welcome" => Page::Welcome,
                     _ => return Err("--menu wants main, details, reset or welcome, then :ROW".into()),
                 };
-                let at = at.parse().ok().filter(|&at: &usize| at < page.items().len()).ok_or("--menu: no such row")?;
-                (options.settings, options.menu) = (true, Menu { page, at });
+                let at = at.parse().ok().filter(|&at: &usize| at < page.items(true).len()).ok_or("--menu: no such row")?;
+                (options.settings, options.menu) = (true, Menu { page, at, oem: options.menu.oem });
             }
+            "--oem" => options.menu.oem = true,
             "--lib" => options.lib = value()?.into(),
             "--data" => options.data = Some(value()?.into()),
             "--data-dir" => options.data_dir = Some(value()?.into()),
@@ -365,6 +367,8 @@ fn draw_live(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>,
                 .unwrap_or_default(),
             code: "ABCD-EFGH".into(),
             no_reset: String::new(),
+            oem_by: if options.menu.oem { "Sam" } else { "" }.into(),
+            oem_message: "The bins and the weather are on it already. Hold the middle button if you get lost. Call me!".into(),
         };
         draw_settings(&mut opentabula_core::canvas::Canvas::planes(&mut frame), &info, &options.menu);
         return Ok((frame, Outcome { ok: true, ..Default::default() }));

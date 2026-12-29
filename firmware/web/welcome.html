@@ -51,6 +51,7 @@
 <header><strong>OpenTabula</strong><button class="plain" id="skip-all">Skip setup</button></header>
 <noscript><p>This page needs JavaScript.</p></noscript>
 <main>
+<p id="prepared"></p>
 <p id="count"></p>
 <section data-step="wifi" hidden>
   <h1>Your Wi-Fi</h1>
@@ -77,7 +78,7 @@
   <fieldset id="screens" aria-label="Screens"></fieldset>
 </section>
 <section data-step="needs" hidden>
-  <h1>This screen also needs</h1>
+  <h1 id="needs-title">This screen also needs</h1>
   <div id="needs"></div>
   <p class="muted">These are kept on the device and not shown again.</p>
 </section>
@@ -103,7 +104,7 @@
   // The first setup. Every answer goes to this device only, each as its step is left; Wi-Fi goes
   // last, as joining it ends the access point this page came over.
   const $ = id => document.getElementById(id);
-  const STEPS = ["wifi", "location", "screen", "needs", "finish"];
+  let STEPS = ["wifi", "location", "screen", "needs", "finish"];
   // The same words as the device page's list.
   const NEEDS = { location: "your location", calendar: "a calendar", feed: "a feed address", "home assistant": "Home Assistant",
     ntfy: "an ntfy topic", "server mode": "mains power" };
@@ -152,7 +153,7 @@
   };
   const before = name => {
     const last = STEPS[STEPS.indexOf(name) - 1];
-    return last === "needs" && !asked().length ? "screen" : last;
+    return last === "needs" && !asked().length ? STEPS[STEPS.indexOf(last) - 1] : last;
   };
 
   async function showNetworks() {
@@ -247,7 +248,7 @@
     const left = status.todo.filter(t => t.what !== "wifi");
     const NAMES = { location: "your location", calendar: "a calendar" };
     const rows = [["Wi-Fi", wifi?.ssid ?? (status.ssid || "not now")], ["Location", has("location") ? "not now" : status.place],
-      ["Still to do", left.map(t => NAMES[t.what] ?? t.label).join(", ") || "nothing"]];
+      ...(status.oem_start ? [["Screens", `by ${status.oem.by}`]] : []), ["Still to do", left.map(t => NAMES[t.what] ?? t.label).join(", ") || "nothing"]];
     $("summary").replaceChildren(...rows.flatMap(([name, value]) => [
       Object.assign(document.createElement("dt"), { textContent: name }), Object.assign(document.createElement("dd"), { textContent: value })]));
     $("finish-note").textContent = wifi ? "The device now joins your Wi-Fi. This connection closes."
@@ -364,6 +365,12 @@
     }
     // Only where changes need no code: the device's own access point, or USB.
     if (!status.setup || !status.todo) return location.replace("./#tab=settings");
+    // Someone prepared it: the screens are chosen, and perhaps the location.
+    if (status.oem_start && status.oem?.by) {
+      STEPS = STEPS.filter(s => s !== "screen" && (s !== "location" || has("location")));
+      $("prepared").textContent = `Prepared for you by ${status.oem.by}. ${status.oem.message ?? ""}`;
+      $("needs-title").textContent = "The screens also need";
+    }
     show("wifi");
   })();
 </script>

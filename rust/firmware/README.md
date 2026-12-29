@@ -194,7 +194,7 @@ The web pages are gzipped by `build.rs` and sent so: the browser unpacks them (`
 |---|---|---|
 | `otadata`, `app0`, `app1` | 5 MB each app | Two app slots, for over-the-air updates |
 | `nvs` | 64 KB | Settings and the saved scenes |
-| `oem` | 896 KB | Set aside for a setup that a reset leaves in place; not used yet |
+| `oem` | 896 KB | An OEM setup, which a reset leaves in place and can start from (`oem.rs`) |
 | `keep` | 1 MB | Kept data sets (NVS): survives power cuts mid-write, spreads wear, one key per data set, written only when it changes |
 | `packages` | 4 MB | Packages, in 16 fixed places (`pkgstore.rs`; no file system): checked against their hash when loaded |
 

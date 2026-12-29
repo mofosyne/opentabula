@@ -62,7 +62,7 @@ fn slot_free() -> bool {
 /// Call at the start, before the stores are opened. Reads a few bytes once it has been done.
 pub fn finish() {
     // An older table, kept by updates over Wi-Fi: nothing moved.
-    let Some(oem) = find(DATA, OEM, c"oem") else { return };
+    let Some(oem) = crate::oem::part() else { return };
     let at = unsafe { (*oem).size as usize } - SECTOR;
     let mut mark = [0u8; MARK.len()];
     if unsafe { sys::esp_partition_read(oem, at, mark.as_mut_ptr() as *mut _, mark.len()) } != sys::ESP_OK

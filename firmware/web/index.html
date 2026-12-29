@@ -246,6 +246,25 @@
       <p class="result" role="status"></p>
     </fieldset>
   </form>
+  <form data-path="/settings/oem" id="oem-form" hidden>
+    <fieldset><legend>OEM setup</legend>
+      <p>Preparing this display for someone else? This keeps your screens, their order and schedule, and how the
+        device sleeps and fetches, in a place a reset leaves alone. The reset page on the device can then start from it,
+        and asks its new owner only for what is missing.</p>
+      <p>Never in it: Wi-Fi, the calendar address, tokens and passwords.</p>
+      <p id="oem-now"></p>
+      <label>Prepared by <input name="by" maxlength="40" autocomplete="off" required></label>
+      <label>Message, shown on the welcome <input name="message" maxlength="160" autocomplete="off"></label>
+      <label><input type="checkbox" name="location" value="1"> Include the location</label>
+      <label><input type="checkbox" name="details" value="1"> Include what was typed into the screens: bin days, fire
+        district, feed addresses, titles</label>
+      <button>Save as OEM setup</button>
+      <button type="button" id="oem-remove" hidden>Remove it</button>
+      <p class="result" role="status"></p>
+      <p>Then, to hand it over: on the device, Settings, Reset, choose the setup, and hold the middle button. That
+        erases your own Wi-Fi, calendar and passwords.</p>
+    </fieldset>
+  </form>
   <fieldset><legend>Package</legend>
     <p>Install a package file (<code>.zip</code>). The device shows what it may do, and runs it only when you hold
       the top button.</p>
@@ -498,6 +517,15 @@
       }
     });
   }
+  document.getElementById("oem-remove").addEventListener("click", async () => {
+    if (!confirm("Remove the OEM setup? Your own screens and settings stay.")) return;
+    const result = document.querySelector("#oem-form .result");
+    try {
+      const reply = await fetch("/settings/oem", { method: "POST", body: new URLSearchParams({ action: "remove" }),
+        headers: codeHeader(), signal: AbortSignal.timeout(15000) });
+      result.textContent = await reply.text();
+    } catch { result.textContent = "No answer from the device. Try again."; }
+  });
   // The code from the screen, or the admin password, as typed: the device ignores
   // the code's dashes and case itself.
   function code() { return document.getElementById("code").value.trim(); }
@@ -527,6 +555,7 @@
       "Device name": s => s.name ? s.name + ".local" : s.hostname + ".local",
       "Status bar": s => ({ press: "after a press", always: "always", off: "off" })[s.status_bar],
       "Buttons": s => ({ never: "stay on the screen chosen", 10: "home after 10 minutes", 60: "home after an hour" })[s.home_after],
+      "OEM setup": s => s.oem?.by ? "by " + s.oem.by : "none",
       "Wi-Fi": s => s.access_point ? "own access point" : s.ssid,
       "Firmware": s => s.firmware_version,
     };
@@ -996,6 +1025,11 @@
       const home = document.getElementById("home-after-form");
       if (home.hidden && "home_after" in status) document.getElementById("home-after").value = status.home_after;
       home.hidden = !("home_after" in status);
+      // Only firmware with room for one reports it.
+      const oem = document.getElementById("oem-form");
+      oem.hidden = !status.oem;
+      document.getElementById("oem-remove").hidden = !status.oem?.by;
+      document.getElementById("oem-now").textContent = [status.oem?.by ? `Kept now: the one by ${status.oem.by}.` : "", status.oem_note].filter(Boolean).join(" ");
       showSchedule(status.schedule ?? "");
       showTodo(status.todo ?? []);
       syncGroups(status);

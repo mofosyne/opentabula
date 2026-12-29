@@ -4,6 +4,7 @@
 use crate::canvas::{text_width, Align, Black, Canvas, White, HEIGHT, WIDTH};
 use crate::font::{self, Font};
 use crate::menu::{Item, Menu, Page};
+use crate::text::wrap;
 
 #[derive(Clone, Debug, Default)]
 pub struct QrCode {
@@ -34,6 +35,10 @@ pub struct SettingsInfo {
     pub code: String,
     /// Why a reset cannot be done now; empty when it can.
     pub no_reset: String,
+    /// Who made the OEM setup; empty when there is none.
+    pub oem_by: String,
+    /// Its message, for the welcome of a device that starts from it.
+    pub oem_message: String,
 }
 
 #[derive(Default)]
@@ -167,7 +172,7 @@ pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
             "Top: up     Bottom: down     Middle: choose"
         }
         Page::Welcome => {
-            draw_welcome(canvas, menu);
+            draw_welcome(canvas, info, menu);
             "Top: up     Bottom: down     Middle: choose"
         }
         Page::Details => {
@@ -177,7 +182,9 @@ pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
         Page::Reset => {
             draw_reset(canvas, info, menu);
             match menu.marked() {
-                Item::Defaults if info.no_reset.is_empty() => "Top: up     Bottom: down     Hold middle 2 s: reset",
+                Item::Oem | Item::Defaults if info.no_reset.is_empty() => {
+                    "Top: up     Bottom: down     Hold middle 2 s: reset"
+                }
                 _ => "Top: up     Bottom: down     Middle: choose",
             }
         }
@@ -215,7 +222,7 @@ fn draw_menu(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
         now if now.starts_with("fetching") => now.to_string(),
         last => format!("Last: {last}"),
     };
-    for (i, item) in menu.page.items().iter().enumerate() {
+    for (i, item) in menu.items().iter().enumerate() {
         let (name, detail) = match item {
             Item::Phone if info.ssid.is_empty() => ("Set up from a phone", "Wi-Fi is not set up"),
             Item::Phone => ("Set up from a phone", "Wi-Fi, location, screens"),
@@ -224,52 +231,72 @@ fn draw_menu(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
             Item::Details => ("Device details", "Signal, battery, location, firmware"),
             Item::Reset => ("Reset...", "Erase everything and start again"),
             Item::Close => ("Close", ""),
-            Item::Back | Item::Defaults | Item::Look => continue,
+            Item::Back | Item::Oem | Item::Defaults | Item::Look => continue,
         };
         menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, MENU_RIGHT, i == menu.at, name, detail);
     }
 }
 
-fn draw_welcome(canvas: &mut Canvas, menu: &Menu) {
+fn draw_welcome(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
     let edge = WIDTH - MARGIN;
-    for (i, item) in menu.page.items().iter().enumerate() {
+    let prepared = !info.oem_by.is_empty();
+    for (i, item) in menu.items().iter().enumerate() {
         let (name, detail) = match item {
+            Item::Phone if prepared => ("Set up from a phone", "Your Wi-Fi, and what else it still needs"),
             Item::Phone => ("Set up from a phone", "A few questions, each can be skipped"),
+            _ if prepared => ("Look around first", "Its screens as they are; set up whenever you like"),
             _ => ("Look around first", "Sample screens; set up whenever you like"),
         };
         menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, edge, i == menu.at, name, detail);
     }
-    put(canvas, font::bold24(), MARGIN, 220, "To set up, you need:", edge);
+    let mut y = 220;
+    if prepared {
+        put(canvas, font::bold24(), MARGIN, 208, &format!("Prepared for you by {}", info.oem_by), edge);
+        for (i, line) in wrap(font::sans18(), &info.oem_message, edge - MARGIN, 2).iter().enumerate() {
+            put(canvas, font::sans18(), MARGIN, 240 + 26 * i as i32, line, edge);
+        }
+        y = 304;
+    }
+    put(canvas, font::bold24(), MARGIN, y, "To set up, you need:", edge);
     let lines = [
         "a phone or a computer with Wi-Fi, and your Wi-Fi password.",
         "Or a USB cable, and Quick setup on the website's helper page.",
         "Until then this device connects to nothing.",
     ];
     for (i, line) in lines.into_iter().enumerate() {
-        put(canvas, font::sans18(), MARGIN, 256 + 26 * i as i32, line, edge);
+        put(canvas, font::sans18(), MARGIN, y + 34 + 26 * i as i32, line, edge);
     }
-    put(canvas, font::sans18(), MARGIN, 366, "If it is asleep, any button wakes it.", edge);
+    if !prepared {
+        put(canvas, font::sans18(), MARGIN, 366, "If it is asleep, any button wakes it.", edge);
+    }
 }
 
 fn draw_reset(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
     let edge = WIDTH - MARGIN;
-    for (i, item) in menu.page.items().iter().enumerate() {
+    let to_oem = format!("Reset to the setup by {}", info.oem_by);
+    let below = MENU_ROW * (menu.items().len() as i32 - 2);
+    for (i, item) in menu.items().iter().enumerate() {
         let (name, detail) = match item {
             Item::Back => ("Cancel", "Change nothing"),
+            Item::Oem => (to_oem.as_str(), "Its screens and settings again; you add your Wi-Fi"),
             _ => ("Reset to OpenTabula defaults", "Then set it up again, as when new"),
         };
         menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, edge, i == menu.at, name, detail);
     }
-    put(canvas, font::bold24(), MARGIN, 220, "This erases everything saved on the device:", edge);
+    put(canvas, font::bold24(), MARGIN, 220 + below, "This erases everything saved on the device:", edge);
     let lines = [
         "Wi-Fi, location, screens, calendar, addresses, passwords,",
         "packages, fetched data and sensor readings.",
-        "The firmware stays as it is. A reset cannot be undone.",
+        if menu.oem {
+            "The firmware and the prepared setup stay. A reset cannot be undone."
+        } else {
+            "The firmware stays as it is. A reset cannot be undone."
+        },
     ];
     for (i, line) in lines.into_iter().enumerate() {
-        put(canvas, font::sans18(), MARGIN, 256 + 26 * i as i32, line, edge);
+        put(canvas, font::sans18(), MARGIN, 256 + below + 26 * i as i32, line, edge);
     }
-    put(canvas, font::bold24(), MARGIN, 360, &info.no_reset, edge);
+    put(canvas, font::bold24(), MARGIN, 360 + below / 2, &info.no_reset, edge);
 }
 
 fn draw_details(canvas: &mut Canvas, info: &SettingsInfo) {

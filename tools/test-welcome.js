@@ -152,6 +152,43 @@ const device = http.createServer((request, response) => {
     await page.goto(`http://127.0.0.1:${port}/#tab=screens`);
     await page.locator("#ready-screens article").first().waitFor();
     assert.equal(await page.locator("#ready-screens article").count(), screens.length);
+    // Prepared by someone else: only what is missing is asked.
+    reset();
+    refused = false;
+    Object.assign(status, { oem_start: true, oem: { by: "Sam", message: "Call me if it sulks." }, oem_note: "",
+      todo: [{ what: "wifi" }, { what: "calendar" }] });
+    await page.goto(`http://127.0.0.1:${port}/welcome`);
+    await title("Your Wi-Fi");
+    assert.equal(await page.locator("#prepared").textContent(), "Prepared for you by Sam. Call me if it sulks.");
+    assert.equal(await page.locator("#count").textContent(), "Step 1 of 3");
+    await page.locator("#networks button", { hasText: "Home & Garden" }).click();
+    await page.fill("#password", "right password");
+    await shot("9-prepared");
+    await next();
+    await title("The screens also need");
+    await page.click("#back");
+    await title("Your Wi-Fi");
+    await next();
+    await title("The screens also need");
+    await page.fill("#needs input", "https://calendar.example.com/private.ics");
+    await next();
+    await title("Ready");
+    await next();
+    await title("Done");
+    assert.deepEqual(posts.map(([at]) => at), ["/settings/calendar", "/settings/wifi"]);
+
+    // The form that saves one: what is personal goes in only when ticked.
+    reset();
+    Object.assign(status, { oem: { by: null, message: null }, oem_note: "" });
+    await page.goto(`http://127.0.0.1:${port}/#tab=settings`);
+    await page.locator("summary", { hasText: "OEM setup" }).click();
+    assert(!await page.locator("#oem-remove").isVisible());
+    await page.fill("#oem-form [name=by]", "Sam");
+    await page.locator("#oem-form [name=details]").check();
+    await shot("10-oem-form");
+    await page.click("#oem-form button:not([type=button])");
+    await page.locator("#oem-form .result", { hasText: "Saved" }).waitFor();
+    assert.deepEqual(posts, [["/settings/oem", "by=Sam&message=&details=1"]]);
     assert(!overtaken, "a change was sent while another was being applied");
     assert.deepEqual(errors, []);
     console.log("ok");

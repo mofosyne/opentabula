@@ -552,17 +552,19 @@ fn the_settings_menu_redraws_in_part() {
             no_reset: "W".repeat(80),
             qr: code(33, true),
             code: "WWWW-WWWW".into(),
+            oem_by: "W".repeat(40),
+            oem_message: "W".repeat(160),
             ..SettingsInfo::default()
         };
         for page in [Page::Main, Page::Details, Page::Reset, Page::Welcome] {
             let draw = |at: usize| {
                 let mut planes = vec![0xFF; 2 * canvas::FRAME_BYTES];
-                draw_settings(&mut Canvas::planes(&mut planes), &info, &Menu { page, at });
+                draw_settings(&mut Canvas::planes(&mut planes), &info, &Menu { page, at, oem: true });
                 let (frame, tone) = planes.split_at(canvas::FRAME_BYTES);
                 assert!(!canvas::has_grey(frame, tone), "{page:?}");
                 frame.to_vec()
             };
-            let count = page.items().len();
+            let count = page.items(true).len();
             for at in 0..count {
                 if let Some(window) = clock::changed_window(&draw(at), &draw((at + 1) % count)) {
                     assert!(clock::worth_partial(window), "{page:?} {at}: {window:?}");
@@ -591,7 +593,7 @@ fn hidden_secrets() {
             ..SettingsInfo::default()
         };
         for page in [Page::Main, Page::Details] {
-            let menu = Menu { page, at: 0 };
+            let menu = Menu { page, at: 0, oem: false };
             let mut a = drawn(|c| draw_settings(c, &settings(true, "WWWW-WWWW"), &menu));
             let mut b = drawn(|c| draw_settings(c, &settings(false, "2222-2222"), &menu));
             assert!(a != b);
@@ -600,7 +602,7 @@ fn hidden_secrets() {
             assert!(a == b, "settings page {page:?}, QR size {n}");
         }
         // The web copy of the reset page is not painted over: it must hold no secret.
-        let menu = Menu { page: Page::Reset, at: 1 };
+        let menu = Menu { page: Page::Reset, at: 1, oem: false };
         let a = drawn(|c| draw_settings(c, &settings(true, "WWWW-WWWW"), &menu));
         assert!(a == drawn(|c| draw_settings(c, &settings(false, "2222-2222"), &menu)));
 
@@ -888,4 +890,25 @@ fn setup_over_the_access_point() {
     access.set_password(Some(PasswordRecord::new("correct horse", [7; 16]).unwrap()));
     assert_eq!(access.check("correct horse"), Check::Ok);
     assert!(check_change(&mut access, SETUP, true).is_ok() && !access.used_password());
+}
+
+#[test]
+fn an_oem_setup_is_checked() {
+    use opentabula_core::settings::{accept_change, AccessCode, Change, Form, OemOffer};
+    use opentabula_core::webapi::Endpoint;
+    let take = |form: &Form| accept_change(Endpoint::Oem, &mut AccessCode::default(), "setup", form, true, true);
+    let form = Form { by: " Sam ".into(), message: "Hello".into(), details: "1".into(), ..Form::default() };
+    let offer = OemOffer { by: "Sam".into(), message: "Hello".into(), location: false, details: true };
+    assert_eq!(take(&form).unwrap().0, Change::Oem(Some(offer)));
+    assert_eq!(take(&Form { action: "remove".into(), ..Form::default() }).unwrap().0, Change::Oem(None));
+    for bad in [
+        Form::default(),
+        Form { by: "W".repeat(41), ..Form::default() },
+        Form { by: "Sam".into(), message: "W".repeat(161), ..Form::default() },
+        Form { by: "Sam".into(), message: "a\nb".into(), ..Form::default() },
+    ] {
+        assert_eq!(take(&bad).unwrap_err().status, 400);
+    }
+    // Like any change, it needs the code away from the device's own link.
+    assert!(accept_change(Endpoint::Oem, &mut AccessCode::default(), "setup", &form, false, false).is_err());
 }

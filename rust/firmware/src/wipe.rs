@@ -1,4 +1,5 @@
-//! Reset to defaults: erases everything saved on the device but the firmware. It is asked for
+//! Reset: erases everything saved on the device but the firmware and the OEM setup (oem.rs), which
+//! it can then start from. It is asked for
 //! with a mark in flash and a restart, and done at the start, before anything uses what is saved.
 //! A reset cut short (the battery, the reset button) finds a mark at the next start and is done
 //! again from the beginning, so it never leaves half of someone's data behind.
@@ -17,6 +18,11 @@ const KEEP: &CStr = c"keep";
 const NAMESPACE: &CStr = c"wipe";
 const KEY: &CStr = c"go";
 
+/// The mark's values.
+const NONE: u8 = 0;
+const DEFAULTS: u8 = 1;
+const OEM: u8 = 2;
+
 pub const SECTOR: usize = 4096;
 /// Erased at a time: a block of the flash chip, the fastest way.
 const BLOCK: usize = 64 * 1024;
@@ -28,7 +34,8 @@ fn check(what: &str, result: sys::esp_err_t) -> Result<(), String> {
     }
 }
 
-fn marked(partition: &CStr) -> bool {
+/// What reset is asked for in a store: [`NONE`], [`DEFAULTS`] or [`OEM`].
+fn marked(partition: &CStr) -> u8 {
     let (mut handle, mut value) = (0, 0u8);
     unsafe {
         if sys::nvs_open_from_partition(
@@ -38,15 +45,19 @@ fn marked(partition: &CStr) -> bool {
             &mut handle,
         ) != sys::ESP_OK
         {
-            return false;
+            return NONE;
         }
         let found = sys::nvs_get_u8(handle, KEY.as_ptr(), &mut value) == sys::ESP_OK;
         sys::nvs_close(handle);
-        found && value == 1
+        if found && (value == DEFAULTS || value == OEM) {
+            value
+        } else {
+            NONE
+        }
     }
 }
 
-fn mark(partition: &CStr, on: bool) -> Result<(), String> {
+fn mark(partition: &CStr, value: u8) -> Result<(), String> {
     let mut handle = 0;
     unsafe {
         check(
@@ -58,7 +69,7 @@ fn mark(partition: &CStr, on: bool) -> Result<(), String> {
                 &mut handle,
             ),
         )?;
-        let mut result = sys::nvs_set_u8(handle, KEY.as_ptr(), on.into());
+        let mut result = sys::nvs_set_u8(handle, KEY.as_ptr(), value);
         if result == sys::ESP_OK {
             result = sys::nvs_commit(handle);
         }
@@ -67,9 +78,9 @@ fn mark(partition: &CStr, on: bool) -> Result<(), String> {
     }
 }
 
-/// Asks for a reset: the caller then restarts.
-pub fn ask() -> Result<(), String> {
-    mark(NVS, true)
+/// Asks for a reset, to the OEM setup or to the defaults: the caller then restarts.
+pub fn ask(oem: bool) -> Result<(), String> {
+    mark(NVS, if oem { OEM } else { DEFAULTS })
 }
 
 /// Erases a whole partition, but for the blocks that are blank already.
@@ -100,18 +111,22 @@ pub fn erase(
 /// Does a reset that was asked for, if one was. Call at the start with both stores open
 /// (`keep` is whether that one is), before anything reads or keeps them open.
 pub fn finish(keep: bool) {
-    if !marked(NVS) && !(keep && marked(KEEP)) {
+    let asked = match marked(NVS) {
+        NONE if keep => marked(KEEP),
+        asked => asked,
+    };
+    if asked == NONE {
         return;
     }
     info!("reset: erasing everything saved");
-    match run(keep) {
+    match run(keep, asked) {
         Ok(()) => info!("reset: done, starting as new"),
         // The mark is still there: the next start tries again.
         Err(e) => info!("reset: not finished, the next start tries again: {e}"),
     }
 }
 
-fn run(keep: bool) -> Result<(), String> {
+fn run(keep: bool, asked: u8) -> Result<(), String> {
     const DATA: sys::esp_partition_type_t = sys::esp_partition_type_t_ESP_PARTITION_TYPE_DATA;
     const STORE: sys::esp_partition_subtype_t = sys::esp_partition_subtype_t_ESP_PARTITION_SUBTYPE_DATA_NVS;
     erase(DATA, sys::esp_partition_subtype_t_ESP_PARTITION_SUBTYPE_DATA_FAT, c"packages")?;
@@ -123,14 +138,21 @@ fn run(keep: bool) -> Result<(), String> {
         let erased = erase(DATA, STORE, KEEP);
         check("keep", unsafe { sys::nvs_flash_init_partition(KEEP.as_ptr()) })?;
         erased?;
-        mark(KEEP, true)?;
+        mark(KEEP, asked)?;
     }
     unsafe { sys::nvs_flash_deinit() };
     let erased = erase(DATA, STORE, NVS);
     check("nvs", unsafe { sys::nvs_flash_init() })?;
     erased?;
+    // Before the mark goes, so a power cut here does it all again.
+    if asked == OEM {
+        match crate::oem::start_from() {
+            Ok(()) => info!("reset: starting from the OEM setup"),
+            Err(e) => info!("reset: starting from the defaults: {e}"),
+        }
+    }
     if keep {
-        mark(KEEP, false)?;
+        mark(KEEP, NONE)?;
     }
     Ok(())
 }

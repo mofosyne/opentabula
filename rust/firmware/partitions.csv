@@ -1,8 +1,8 @@
 # OpenTabula flash layout, 16 MB. See README.md ("Flash layout").
 # Laid out again on 2026-12-29 (settings were 20 KB at 0x9000, the app slots 4 MB). A device updated
 # over Wi-Fi keeps the older table, and the firmware runs on both: it finds each part by name.
-# 0x9000 to 0xdfff is unused. "oem" is set aside for a setup that a reset leaves in place;
-# nothing uses it yet but its last 4 KB, where relayout.rs marks that leftovers were cleared.
+# 0x9000 to 0xdfff is unused. "oem" holds an OEM setup, which a reset leaves in place (oem.rs);
+# in its last 4 KB relayout.rs marks that leftovers were cleared.
 # Name,    Type, SubType,  Offset,   Size
 otadata,   data, ota,      0xe000,   0x2000
 app0,      app,  ota_0,    0x10000,  0x500000

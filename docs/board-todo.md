@@ -114,6 +114,10 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     start it says neither. Over a set-up device with the new table: settings, screens and packages stay. Also
     on the Screens tab: adding a screen leaves the display where it is, with one more box in the status bar; Make
     home, with the default screen at home and with another; Remove.
+25. **OEM setup** (2026-12-29, host tests, pictures and a browser against a stand-in only). **To try:** save one with
+    nothing ticked, and look for "oem: Saved" in the log; reset to it: the screens and the welcome with the name are there,
+    Wi-Fi, calendar and location are gone; the phone steps; unplug during the reset and start again; reset to the
+    defaults and see the setup still offered; one with a feed address ticked must ask for the top button once on Wi-Fi.
 
 ## Build next (needs the board)
 

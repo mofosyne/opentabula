@@ -7,6 +7,7 @@ pub mod authoring;
 pub mod fetch;
 pub mod library;
 pub mod manifest;
+pub mod oem;
 pub mod package;
 pub mod pages;
 pub mod scene;

@@ -59,6 +59,8 @@ pub struct Config {
     pub location_set: bool,
     /// The welcome was skipped (`Device::welcome_due`).
     pub welcomed: bool,
+    /// Started from the OEM setup, and not on a network of its own yet.
+    pub oem: bool,
 }
 
 /// Everything here is under this name.
@@ -141,6 +143,7 @@ pub fn load() -> Config {
             None => get(c"ssid").is_some_and(|s| !s.is_empty()),
         },
         welcomed: get(c"wl").as_deref() == Some("1"),
+        oem: get(c"oe").as_deref() == Some("1"),
     }
 }
 
@@ -183,5 +186,6 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"aw", if config.away { "1" } else { "" })?;
     text(c"ls", if config.location_set { "1" } else { "0" })?;
     text(c"wl", if config.welcomed { "1" } else { "" })?;
+    text(c"oe", if config.oem { "1" } else { "" })?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

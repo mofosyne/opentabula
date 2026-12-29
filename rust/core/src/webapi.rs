@@ -33,6 +33,7 @@ pub enum Endpoint {
     StatusBar,
     HomeAfter,
     HomeScene,
+    Oem,
     Export,
     Import,
     Firmware,
@@ -60,7 +61,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 47] = [
+pub const ROUTES: [Route; 48] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -298,6 +299,13 @@ pub const ROUTES: [Route; 47] = [
         path: "/settings/home-scene",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `mode`: `2` to `5`, the saved scene to make the home screen. It changes places with scene 1 and is shown. The numbers in a schedule stay as they are.",
+    },
+    Route {
+        endpoint: Endpoint::Oem,
+        post: true,
+        path: "/settings/oem",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Saves the screens and settings as the OEM setup, which a reset leaves in place and can start from. Fields: `by` (who made it, up to 40 bytes) and `message` (up to 160), both shown on the welcome; `location` `1` to include the position; `details` `1` to include what was typed into the screens (bin days, a fire district, feed addresses). Wi-Fi, the calendar address, secrets and passwords are never in it, and a screen with a package is refused. `action` `remove` removes it. Read back as `oem` and `oem_note` in `status.json`. The reset itself is only on the device.",
     },
     Route {
         endpoint: Endpoint::Preview,

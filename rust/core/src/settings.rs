@@ -197,6 +197,11 @@ pub struct Form {
     pub keep: String,
     /// When the status bar shows: "off", "press" or "always".
     pub mode: String,
+    /// For an OEM setup: who made it, their message, and what personal things go in ("1").
+    pub by: String,
+    pub message: String,
+    pub location: String,
+    pub details: String,
 }
 
 /// When the firmware's status bar shows, as saved: always (the default), on a button press for
@@ -273,6 +278,8 @@ pub enum Change {
     HomeAfter(String),
     /// The saved scene in this slot (1 to 4) changes places with the first and is shown.
     HomeScene(usize),
+    /// Save the screens and settings as the OEM setup, or remove it with `None`.
+    Oem(Option<OemOffer>),
     /// The first setup was skipped.
     Welcomed,
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
@@ -293,6 +300,16 @@ pub enum Change {
     /// New firmware, written to the unused slot and checked. The host makes this itself after
     /// an upload; [`accept_change`] never does. Starting it is asked on the device.
     Firmware(FirmwareOffer),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OemOffer {
+    pub by: String,
+    pub message: String,
+    /// Include the position.
+    pub location: bool,
+    /// Include what was typed into the screens.
+    pub details: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -641,6 +658,23 @@ pub fn accept_change(
             let scene = form.mode.parse::<usize>().ok().filter(|n| (2..=5).contains(n));
             let scene = scene.ok_or(reply(400, "mode is the number of a saved scene, 2 to 5."))?;
             Ok((Change::HomeScene(scene - 1), reply(202, "Saved. It is the home screen now.")))
+        }
+        Endpoint::Oem if form.action == "remove" => Ok((Change::Oem(None), reply(202, "Removing the OEM setup."))),
+        Endpoint::Oem => {
+            let (by, message) = (form.by.trim_matches(' '), form.message.trim_matches(' '));
+            if by.is_empty() || by.len() > 40 || has_control(by) {
+                return Err(reply(400, "Say who made it, in 1 to 40 bytes."));
+            }
+            if message.len() > 160 || has_control(message) {
+                return Err(reply(400, "The message is one line of at most 160 bytes."));
+            }
+            let offer = OemOffer {
+                by: by.to_string(),
+                message: message.to_string(),
+                location: form.location == "1",
+                details: form.details == "1",
+            };
+            Ok((Change::Oem(Some(offer)), reply(202, "Saving the OEM setup.")))
         }
         Endpoint::Welcomed => {
             Ok((Change::Welcomed, reply(202, "Skipped. The device shows sample screens until it is set up.")))

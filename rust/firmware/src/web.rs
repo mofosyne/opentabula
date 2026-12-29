@@ -124,6 +124,10 @@ fn parse_form(body: &str) -> Form {
             "name" => form.name = value,
             "action" => form.action = value,
             "id" => form.id = value,
+            "by" => form.by = value,
+            "message" => form.message = value,
+            "location" => form.location = value,
+            "details" => form.details = value,
             _ => {}
         }
     }
@@ -877,6 +881,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::StatusBar
         | Endpoint::HomeAfter
         | Endpoint::HomeScene
+        | Endpoint::Oem
         | Endpoint::Welcomed
         | Endpoint::Schedule
         | Endpoint::Update

@@ -32,19 +32,23 @@ pub enum Item {
     Close,
     /// Leaves a page for the menu, changing nothing.
     Back,
+    /// Start again from the OEM setup.
+    Oem,
     Defaults,
     /// Leaves the welcome without setting up.
     Look,
 }
 
 impl Page {
-    pub fn items(self) -> &'static [Item] {
+    /// `oem`: there is an OEM setup to go back to.
+    pub fn items(self, oem: bool) -> &'static [Item] {
         match self {
             // Fetch first: the middle button pressed twice fetches and goes home.
             Page::Main => &[Item::Fetch, Item::Phone, Item::Update, Item::Details, Item::Reset, Item::Close],
             Page::Welcome => &[Item::Phone, Item::Look],
             Page::Details => &[Item::Back],
             // Back first: it is the one marked when the page opens.
+            Page::Reset if oem => &[Item::Back, Item::Oem, Item::Defaults],
             Page::Reset => &[Item::Back, Item::Defaults],
         }
     }
@@ -62,6 +66,8 @@ pub enum Action {
     Close,
     /// Erase everything saved. Only ever from a hold on the reset page.
     ResetToDefaults,
+    /// The same, then start from the OEM setup. Only ever from a hold too.
+    ResetToOem,
     /// Show sample screens, and do not show the welcome again.
     LookAround,
 }
@@ -71,6 +77,8 @@ pub struct Menu {
     pub page: Page,
     /// The marked row of the page.
     pub at: usize,
+    /// Whether there is an OEM setup.
+    pub oem: bool,
 }
 
 impl Menu {
@@ -83,14 +91,18 @@ impl Menu {
         menu
     }
 
+    pub fn items(&self) -> &'static [Item] {
+        self.page.items(self.oem)
+    }
+
     pub fn marked(&self) -> Item {
-        let items = self.page.items();
+        let items = self.items();
         items[self.at.min(items.len() - 1)]
     }
 
     fn go(&mut self, page: Page, item: Item) -> Action {
-        let at = page.items().iter().position(|&i| i == item).unwrap_or(0);
-        *self = Menu { page, at };
+        let at = page.items(self.oem).iter().position(|&i| i == item).unwrap_or(0);
+        *self = Menu { page, at, ..*self };
         Action::Redraw
     }
 
@@ -104,7 +116,7 @@ impl Menu {
     }
 
     pub fn press(&mut self, button: usize, event: PressEvent) -> Action {
-        let count = self.page.items().len();
+        let count = self.items().len();
         match (button, event) {
             (TOP | BOTTOM, PressEvent::Short) if count > 1 => {
                 // Past either end it goes round, so "Close" is one press from the start.
@@ -121,9 +133,10 @@ impl Menu {
                 Item::Close => Action::Close,
                 Item::Look => Action::LookAround,
                 Item::Back => self.back(),
-                Item::Defaults => Action::Nothing, // it takes a hold
+                Item::Oem | Item::Defaults => Action::Nothing, // it takes a hold
             },
             (MIDDLE, PressEvent::Hold) => match (self.page, self.marked()) {
+                (_, Item::Oem) => Action::ResetToOem,
                 (_, Item::Defaults) => Action::ResetToDefaults,
                 (Page::Reset, _) => self.back(),
                 // As on the main screen.
@@ -194,7 +207,7 @@ mod tests {
 
     #[test]
     fn the_welcome_sets_up_or_looks_around() {
-        let mut m = Menu { page: Page::Welcome, at: 0 };
+        let mut m = Menu { page: Page::Welcome, ..Menu::default() };
         assert_eq!(m.press(MIDDLE, Short), Action::OpenAccessPoint);
         assert_eq!(m.back(), Action::Nothing);
         m.press(BOTTOM, Short);
@@ -209,28 +222,34 @@ mod tests {
     #[test]
     fn only_a_hold_on_the_reset_row_resets() {
         let presses: Vec<_> = (0..3).flat_map(|b| [(b, Short), (b, Hold)]).collect();
-        let mut found = 0;
-        let mut menus = vec![Menu::default()];
+        let mut found = [0; 2];
+        let mut menus = vec![Menu::default(), Menu { oem: true, ..Menu::default() }];
         for _ in 0..5 {
             let mut next = Vec::new();
             for before in &menus {
                 for &(button, event) in &presses {
                     let mut m = *before;
-                    if m.press(button, event) == Action::ResetToDefaults {
-                        assert_eq!((before.page, before.marked()), (Page::Reset, Item::Defaults));
-                        assert_eq!((button, event), (MIDDLE, Hold));
-                        found += 1;
-                    }
-                    if !next.contains(&m) {
-                        next.push(m);
-                    }
+                    let item = match m.press(button, event) {
+                        Action::ResetToDefaults => Item::Defaults,
+                        Action::ResetToOem => Item::Oem,
+                        _ => {
+                            if !next.contains(&m) {
+                                next.push(m);
+                            }
+                            continue;
+                        }
+                    };
+                    assert_eq!((before.page, before.marked()), (Page::Reset, item));
+                    assert_eq!((button, event), (MIDDLE, Hold));
+                    assert!(before.oem || item == Item::Defaults);
+                    found[usize::from(item == Item::Oem)] += 1;
                 }
             }
             menus = next;
         }
-        assert!(found > 0);
+        assert!(found.iter().all(|&n| n > 0));
         // The page opens on "Cancel", and a hold there only goes back.
-        let mut m = Menu { page: Page::Main, at: 4 };
+        let mut m = Menu { page: Page::Main, at: 4, oem: false };
         m.press(MIDDLE, Short);
         assert_eq!((m.page, m.marked()), (Page::Reset, Item::Back));
         assert_eq!(m.press(MIDDLE, Hold), Action::Redraw);

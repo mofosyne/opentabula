@@ -34,6 +34,7 @@ mod keep;
 mod logbook;
 mod mdns;
 mod net;
+mod oem;
 mod panel;
 mod pkgstore;
 mod powerpin;
@@ -84,7 +85,7 @@ use opentabula_core::dailylog;
 use opentabula_core::sensorlog::{self, Reading, Why};
 use opentabula_core::servermode;
 use opentabula_core::settings::{
-    normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, PackageChange, StatusBar,
+    normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, OemOffer, PackageChange, StatusBar,
 };
 use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy};
 use opentabula_core::slots::Value;
@@ -281,6 +282,12 @@ pub struct Shared {
     /// Whether the chosen name is answered: "not set", "checking", "ok", or
     /// "in use by another device".
     pub name_state: String,
+    /// There is room for an OEM setup; who made the one kept and their message, if there is one;
+    /// what the last save of one came to; and whether this device starts from it (`Config::oem`).
+    pub oem_room: bool,
+    pub oem: Option<(String, String)>,
+    pub oem_note: String,
+    pub oem_start: bool,
     /// Other OpenTabula devices, and when each was last heard.
     pub peers: Vec<(opentabula_core::mdns::Peer, Instant)>,
 }
@@ -294,7 +301,31 @@ impl Shared {
             calendar: self.calendar_set,
         };
         let secrets = self.secrets_info.get("settings").cloned().unwrap_or(Value::Nil);
-        scene::todo(&self.sources, &self.scene, &secrets, given, &builtin::manifest)
+        let mut todo = scene::todo(&self.sources, &self.scene, &secrets, given, &builtin::manifest);
+        // Someone else chose the screens: also what those not shown yet need.
+        if self.oem_start && self.ssid.is_empty() {
+            for scene in self.scene_texts.iter().filter_map(|text| from_json(text)) {
+                let (Ok(sources), Ok(placed)) = (scene::parse_sources(&scene), scene::parse(&scene)) else { continue };
+                for item in scene::todo(&sources, &placed, &Value::Nil, given, &builtin::manifest) {
+                    if !todo.contains(&item) {
+                        todo.push(item);
+                    }
+                }
+            }
+        }
+        todo
+    }
+
+    /// Nil without room for one; `by` is Nil without a setup.
+    fn oem_status(&self) -> Value {
+        if !self.oem_room {
+            return Value::Nil;
+        }
+        let mut status = Value::map();
+        status
+            .set("by", self.oem.as_ref().map(|o| o.0.as_str()))
+            .set("message", self.oem.as_ref().map(|o| o.1.as_str()));
+        status
     }
 
     /// Why everything saved may not be erased now; empty when it may.
@@ -471,6 +502,9 @@ impl Shared {
             .set("status_bar", self.status_bar.name())
             .set("home_after", if self.home_after == 0 { "never".to_string() } else { self.home_after.to_string() })
             .set("todo", self.todo())
+            .set("oem", self.oem_status())
+            .set("oem_note", self.oem_note.as_str())
+            .set("oem_start", self.oem_start)
             .set("busy", self.pending.is_some() || self.applying)
             .set("last_refresh", self.last_refresh.as_str())
             .set("sources", self.source_status.clone())
@@ -771,7 +805,7 @@ pub fn new_hosts(sources: &[SourceSpec], approved: &[String]) -> Vec<(String, St
 }
 
 /// The welcome as it first shows.
-const WELCOME: Menu = Menu { page: Page::Welcome, at: 0 };
+const WELCOME: Menu = Menu { page: Page::Welcome, at: 0, oem: false };
 
 /// What waits for the owner to hold the top button.
 enum Question {
@@ -975,6 +1009,8 @@ struct Device {
     show_settings: bool,
     /// The page and row of the settings menu, while it is open.
     menu: Menu,
+    /// Screens of an OEM setup whose addresses are still to be asked about.
+    oem_ask: Vec<usize>,
     /// Which sample screen shows before the device is set up; counts on past either end.
     sample: isize,
     /// A fetch asked for on the settings menu: it says "fetching now" there
@@ -1357,7 +1393,9 @@ impl Device {
             if self.config.welcomed {
                 self.draw_sample(&mut frame);
             } else {
-                draw_settings(&mut Canvas::planes(&mut frame), &SettingsInfo::default(), &WELCOME);
+                let (oem_by, oem_message) = self.prepared();
+                let info = SettingsInfo { oem_by, oem_message, ..Default::default() };
+                draw_settings(&mut Canvas::planes(&mut frame), &info, &WELCOME);
             }
             self.mark_main(&mut frame);
             self.frame = frame;
@@ -1401,8 +1439,15 @@ impl Device {
     }
 
     /// No network and no scene chosen: the welcome shows, or, once that was skipped, samples.
+    /// With an OEM setup to start from, skipping shows its screens.
     fn never_set_up(&self) -> bool {
-        self.config.ssid.is_empty() && self.config.scene.is_empty()
+        self.config.ssid.is_empty()
+            && if self.config.oem { !self.config.welcomed } else { self.config.scene.is_empty() }
+    }
+
+    /// Who prepared this device and their message, for the welcome; empty when nobody did.
+    fn prepared(&self) -> (String, String) {
+        self.shared().oem.clone().filter(|_| self.config.oem).unwrap_or_default()
     }
 
     fn welcome_due(&self) -> bool {
@@ -1414,7 +1459,7 @@ impl Device {
         if !self.config.welcomed {
             self.config.welcomed = true;
             self.save();
-            println!("welcome: skipped, showing sample screens");
+            println!("welcome: skipped, showing {} screens", if self.config.oem { "its" } else { "sample" });
         }
     }
 
@@ -1490,7 +1535,10 @@ impl Device {
     }
 
     fn draw_settings_page(&mut self) {
+        let prepared = self.prepared();
         let s = self.shared();
+        let (oem_by, oem_message) =
+            if self.menu.page == Page::Welcome { prepared } else { s.oem.clone().unwrap_or_default() };
         let info = SettingsInfo {
             ssid: self.config.ssid.clone(),
             ip: s.ip.clone(),
@@ -1512,6 +1560,8 @@ impl Device {
             // The code is of no use without an address to send it to.
             code: if s.ip.is_empty() { String::new() } else { s.access.display().unwrap_or_default() },
             no_reset: s.no_reset().into(),
+            oem_by,
+            oem_message,
         };
         drop(s);
         draw_settings(&mut Canvas::planes(&mut self.frame), &info, &self.menu);
@@ -1835,7 +1885,7 @@ impl Device {
         }
         self.show_settings = true;
         self.close_at = None;
-        self.menu = Menu::opening(!self.config.ssid.is_empty());
+        self.menu = Menu { oem: self.shared().oem.is_some(), ..Menu::opening(!self.config.ssid.is_empty()) };
         if let Some(net) = &mut self.net {
             net.power_save(false);
             net.warm_up_radio(); // so the code is truly random
@@ -1869,7 +1919,8 @@ impl Device {
                 Action::Fetch => return true,
                 Action::Update => self.update_by_button(),
                 Action::Close => self.close_settings(),
-                Action::ResetToDefaults => self.reset_to_defaults(),
+                Action::ResetToDefaults => self.reset(false),
+                Action::ResetToOem => self.reset(true),
                 Action::LookAround => {
                     self.skip_welcome();
                     self.close_settings();
@@ -1881,14 +1932,18 @@ impl Device {
     }
 
     /// The middle button was held on the reset page. Everything is erased at the next start
-    /// (wipe.rs), which this makes.
-    fn reset_to_defaults(&mut self) {
+    /// (wipe.rs), which this makes. `oem`: then it starts from the OEM setup.
+    fn reset(&mut self, oem: bool) {
         let why = self.shared().no_reset();
         if !why.is_empty() {
             println!("reset: refused. {why}");
             return self.show();
         }
-        if let Err(e) = wipe::ask() {
+        if oem && oem::read().is_none() {
+            println!("reset: refused, the OEM setup does not read");
+            return self.show();
+        }
+        if let Err(e) = wipe::ask(oem) {
             println!("reset: cannot be asked for: {e}");
             return;
         }
@@ -2370,6 +2425,79 @@ impl Device {
         self.save();
         println!("scene: slot {slot} is the home screen now");
         self.show_saved_scene();
+    }
+
+    /// Saves the screens and settings as the OEM setup, or removes it.
+    fn set_oem(&mut self, offer: Option<OemOffer>) {
+        let kept = offer.as_ref().map(|o| (o.by.clone(), o.message.clone()));
+        let done = match offer {
+            Some(offer) => self.oem_setup(offer).and_then(|setup| oem::write(&setup)),
+            None => oem::remove(),
+        };
+        let note = match (&done, &kept) {
+            (Ok(()), Some(_)) => "Saved. To start from it: Settings, Reset on the device.".to_string(),
+            (Ok(()), None) => "Removed.".to_string(),
+            (Err(e), _) => format!("Not saved: {e}."),
+        };
+        println!("oem: {note}");
+        // What is there now, also after a write that failed half way.
+        let now = oem::read().map(|setup| (setup.by, setup.message));
+        // The rows of an open reset page would change under the finger.
+        let reset_open = self.show_settings && self.menu.page == Page::Reset;
+        if reset_open {
+            self.menu.back();
+        }
+        self.menu.oem = now.is_some();
+        {
+            let mut s = self.shared();
+            (s.oem, s.oem_note) = (now, note);
+        }
+        if reset_open && self.ap.is_none() && self.approval.is_none() {
+            self.show();
+        }
+    }
+
+    fn oem_setup(&self, offer: OemOffer) -> Result<opentabula_script::oem::Setup, String> {
+        let mut scenes: [String; SCENE_SLOTS] = Default::default();
+        for (scene, text) in scenes.iter_mut().zip(scene_texts(&self.config)) {
+            *scene = opentabula_script::oem::scrub(&text, offer.location, offer.details, &builtin::manifest)?;
+        }
+        let c = &self.config;
+        Ok(opentabula_script::oem::Setup {
+            by: offer.by,
+            message: offer.message,
+            scenes,
+            schedule: c.schedule.clone(),
+            status_bar: c.status_bar.clone(),
+            home_after: c.home_after.clone(),
+            sleep: c.sleep.clone(),
+            quiet: c.quiet.clone(),
+            sensors: c.sensors.clone(),
+            room: c.room,
+            calendar_every: c.calendar_every.clone(),
+            location: (offer.location && c.location_set).then(|| (c.latitude, c.longitude, c.place.clone())),
+        })
+    }
+
+    /// On a network of its own, a device started from an OEM setup is its owner's: from then on
+    /// it is like any other. Addresses typed into its screens were allowed by whoever prepared
+    /// it, not by this owner, so they are asked about, one screen at a time.
+    fn leave_oem(&mut self) {
+        if self.config.oem && !self.config.ssid.is_empty() {
+            self.config.oem = false;
+            self.save();
+            self.shared().oem_start = false;
+            self.oem_ask = (0..SCENE_SLOTS).collect();
+        }
+        if self.oem_ask.is_empty() || self.approval.is_some() || self.show_settings || self.ap.is_some() {
+            return;
+        }
+        let slot = self.oem_ask.remove(0);
+        let scene = scene_texts(&self.config)[slot].clone();
+        let hosts = new_hosts(&sources_of(&scene), &self.config.hosts);
+        if !hosts.is_empty() {
+            self.ask(Question::Hosts { scene, hosts, slot, show: false });
+        }
     }
 
     /// Keeps a scene in a slot and, with the flag beside it or when it is the slot on the
@@ -4178,6 +4306,7 @@ impl Device {
             Change::StatusBar(mode) => self.set_status_bar(mode),
             Change::HomeAfter(text) => self.set_home_after(text),
             Change::HomeScene(slot) => self.make_home(slot),
+            Change::Oem(offer) => self.set_oem(offer),
             Change::Welcomed => {
                 self.skip_welcome();
                 self.show_main_if_due(true);
@@ -4837,6 +4966,10 @@ fn main() {
         computer: false,
         sensor_every: sensorlog::every(&config.sensors, false),
         calendar_every: fetchplan::calendar_every(&config.calendar_every),
+        oem_room: oem::part().is_some(),
+        oem: oem::read().map(|setup| (setup.by, setup.message)),
+        oem_note: String::new(),
+        oem_start: config.oem,
         name_state: if config.name.is_empty() { "not set" } else { "checking" }.into(),
     }));
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
@@ -4887,6 +5020,7 @@ fn main() {
         panel_ok: false,
         show_settings: false,
         menu: Menu::default(),
+        oem_ask: Vec::new(),
         sample: 0,
         fetching: false,
         close_at: None,
@@ -4980,6 +5114,7 @@ fn main() {
             device.run_command(&line);
         }
         device.apply_pending();
+        device.leave_oem();
         let asked = device.shared().fetch_asked.take();
         if let Some(id) = asked {
             device.fetch_now(&id);

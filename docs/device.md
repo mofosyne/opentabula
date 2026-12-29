@@ -52,6 +52,27 @@ once, then hold the middle one for 2 seconds. The device restarts, erases, and s
 Left alone for a minute, the page goes back to the menu. There is deliberately no web page for a
 reset. While new firmware is on trial or an update is under way, a reset is refused.
 
+### OEM setup
+
+For preparing a display for someone else. On the device's page, Settings, "OEM setup" keeps a copy of your
+screens (and their order), the schedule, the status bar and button settings, and when the device sleeps, fetches and
+logs. It lies in a part of the flash that a reset leaves alone.
+
+- **Never in it:** Wi-Fi, the calendar address, tokens and other secrets, the admin password, the device's name,
+  allowed addresses.
+- **Only when ticked:** the location; and what was typed into the screens (bin days, a fire district, feed addresses,
+  titles). A source's name in the scene is kept, so do not put anything private in one.
+- **Not yet:** packages. A screen that uses one is refused.
+
+To hand the device over, open Settings, Reset on it: with an OEM setup there is a second row, "Reset to the setup by
+...". Mark it and hold the middle button for 2 seconds. Everything of yours is erased and the welcome shows who
+prepared the device and their message. The phone steps then ask only for Wi-Fi and what the screens still need. Once on
+its own Wi-Fi, the device asks its new owner to allow any addresses typed into the screens.
+
+"Reset to OpenTabula defaults" ignores the OEM setup but leaves it there. Installing over USB with "erase" removes it,
+as does "Remove it" on the web page. Anyone with the board can read it from the flash. A device still on the flash layout
+from before 29 December 2026 has no room for one.
+
 If no update succeeds for 2 hours, a bar across the top of the weather screen
 says it is out of date and when it was last updated.
 

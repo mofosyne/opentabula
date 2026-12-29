@@ -28,7 +28,7 @@ memory, which do not. The bars are to scale.</p>
   <div style="flex-grow:5120" title="Second program slot, 5 MB: updates over Wi-Fi"><i class="s2"></i><span>Update slot<br><small>5 MB</small></span></div>
   <div style="flex-grow:64" title="Settings and screens, 64 KB"><i class="s2"></i></div>
   <div style="flex-grow:1024" class="tight" title="Kept data, 1 MB"><i class="s2"></i><span>Kept<br><small>1 MB</small></span></div>
-  <div style="flex-grow:896" class="tight" title="Set aside for an OEM setup, 896 KB: not used yet"><i class="free"></i><span>OEM<br><small>0.9 MB</small></span></div>
+  <div style="flex-grow:896" class="tight" title="For an OEM setup, 896 KB"><i class="free"></i><span>OEM<br><small>0.9 MB</small></span></div>
   <div style="flex-grow:4096" title="Packages, 4 MB: 16 places"><i class="s2"></i><span>Packages<br><small>4 MB, 16 places</small></span></div>
 </div>
 <p class="muted">Orange is space set aside: on a new device it is empty. The first 64 KB, enlarged 256 times:</p>
@@ -50,7 +50,7 @@ memory, which do not. The bars are to scale.</p>
   <tr><td class="nowrap"><i class="swatch s2"></i>Program slot 2</td><td><code>0x510000</code></td><td class="nowrap">5 MB</td><td>An update over Wi-Fi goes to the slot not in use, so the working one is still there if it fails.</td></tr>
   <tr><td class="nowrap"><i class="swatch s2"></i>Settings</td><td><code>0xA10000</code></td><td class="nowrap">64 KB</td><td>Wi-Fi name and password, location, calendar address, your five screens, schedule.</td></tr>
   <tr><td class="nowrap"><i class="swatch s2"></i>Kept data</td><td><code>0xA20000</code></td><td class="nowrap">1 MB</td><td>The last forecast and feeds, the sensor log, tokens given to sources, the list of packages, and the calendar if you choose.</td></tr>
-  <tr><td class="nowrap"><i class="swatch free"></i>OEM</td><td><code>0xB20000</code></td><td class="nowrap">896 KB</td><td>Set aside for a setup made by whoever gives you the device, which a reset leaves in place. Not used yet.</td></tr>
+  <tr><td class="nowrap"><i class="swatch free"></i>OEM</td><td><code>0xB20000</code></td><td class="nowrap">896 KB</td><td>For a setup made by whoever gives you the device, which a reset leaves in place. Empty unless someone saved one.</td></tr>
   <tr><td class="nowrap"><i class="swatch s2"></i>Packages</td><td><code>0xC00000</code></td><td class="nowrap">4 MB</td><td>Up to 16 packages you approved, 250 KB each at most.</td></tr>
 </table>
 <p class="muted">This is the layout since 29 December 2026. A device updated only over Wi-Fi keeps the one before: program slots of
