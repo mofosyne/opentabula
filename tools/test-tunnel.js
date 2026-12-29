@@ -11,7 +11,8 @@ const read = (file) => fs.readFileSync(path.join(root, file));
 const posts = [];
 const status = { setup: true, usb: true, ssid: "", page: "main", access_point: false, ip: "", hostname: "opentabula-1a2b", name: null,
   name_state: "", place: "Home", password_set: false, status_bar: "always", calendar_set: false, calendar_keep: false, schedule: "",
-  firmware_version: "test", firmware_note: "", uptime_s: 1, battery_percent: null, rssi: 0, screen_version: 1 };
+  firmware_version: "test", firmware_note: "", uptime_s: 1, battery_percent: null, rssi: 0, screen_version: 1, busy: false,
+  todo: [{ what: "wifi" }, { what: "location" }] };
 const index = read("firmware/web/index.html").toString();
 const header = index.split("<!--header-->")[1].split("<!--/header-->")[0];
 const screens = JSON.parse(read("layouts/screens.json"));
@@ -24,6 +25,7 @@ const device = http.createServer((request, response) => {
     if (at === "/preview") return give("application/json", JSON.stringify({ image: "data:image/png;base64," + read("docs/screens/month.png").toString("base64") }));
     if (request.method === "POST") { posts.push({ at, code: request.headers["x-code"], body }); return give("text/plain", "Saved.\n"); }
     if (at === "/") return give("text/html; charset=utf-8", index);
+    if (at === "/welcome") return give("text/html; charset=utf-8", read("firmware/web/welcome.html"));
     if (at === "/editor") return give("text/html; charset=utf-8", read("rust/emulator/src/editor.html").toString().replace("<!--header-->", () => header));
     if (at === "/status.json") return give("application/json", JSON.stringify(status));
     if (at === "/screens.json") return give("application/json", JSON.stringify(screens));
@@ -81,6 +83,10 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     const started = Date.now();
     await page.click("#connect");  // the pages then open by themselves
     const pages = page.frameLocator("#pages");
+    // The first setup, and out of it to the device page.
+    await pages.locator("h1:visible", { hasText: "Your Wi-Fi" }).waitFor({ timeout: 30000 });
+    await pages.locator("#skip-all").click();
+    await pages.locator("#todo-list a", { hasText: "Wi-Fi" }).click({ timeout: 30000 });
     await pages.locator("#wifi-form [name=ssid]").waitFor({ timeout: 30000 });
     console.log(`the device page came in ${Date.now() - started} ms`);
     assert(!(await pages.locator("#code").isVisible()), "no code is asked for");
@@ -89,7 +95,7 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     await pages.locator("#wifi-form [name=password]").fill("12345678");
     await pages.locator("#wifi-form button").click();
     await pages.locator("#wifi-form .result", { hasText: "Saved." }).waitFor();
-    assert.deepEqual([posts[0].at, posts[0].code, new URLSearchParams(posts[0].body.toString()).get("ssid")], ["/settings/wifi", "setup", "Café & Co"]);
+    assert.deepEqual([posts.at(-1).at, posts.at(-1).code, new URLSearchParams(posts.at(-1).body.toString()).get("ssid")], ["/settings/wifi", "setup", "Café & Co"]);
     // A larger body, whole.
     const big = Buffer.from(Array.from({ length: 20000 }, (_, i) => (i * 7) & 255));
     await pages.locator("#package-file").evaluate((e) => { e.closest("details").open = true; });

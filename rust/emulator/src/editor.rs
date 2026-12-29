@@ -267,6 +267,36 @@ mod tests {
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/scenes/example.json"))
     }
 
+    /// What the device lists as still to do agrees with what each ready-made screen says it needs.
+    #[test]
+    fn the_todo_of_each_ready_made_screen_is_what_it_says_it_needs() {
+        let layouts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../layouts");
+        let manifests = |script: &str| std::fs::read_to_string(layouts.join("scenes").join(script).with_extension("json")).ok();
+        let list = from_json(include_str!("../../../layouts/screens.json")).unwrap();
+        for screen in list.items() {
+            let id = screen.get("id").and_then(Value::as_str).unwrap();
+            let scene = screen.get("scene").unwrap();
+            let (sources, placed) = (scene::parse_sources(scene).unwrap(), scene::parse(scene).unwrap());
+            let todo = |given| {
+                let list = scene::todo(&sources, &placed, &Value::Nil, given, &manifests);
+                list.iter().map(|t| t.get("what").and_then(Value::as_str).unwrap().to_string()).collect::<Vec<_>>()
+            };
+            let needs: Vec<_> = screen.get("needs").unwrap().items().iter().filter_map(Value::as_str).collect();
+            let mut expected = vec!["wifi"];
+            expected.extend(needs.iter().filter(|n| ["location", "calendar"].contains(n)));
+            expected.extend(needs.iter().filter(|n| ["feed", "home assistant", "ntfy"].contains(n)).map(|_| "setting"));
+            assert_eq!(todo(scene::Given::default()), expected, "{id}");
+            let left = todo(scene::Given { wifi: true, location: true, calendar: true });
+            assert!(left.iter().all(|what| what == "setting"), "{id}: {left:?}");
+        }
+        let secrets = from_json(r#"[{"id":"a","key":"token","label":"Token","token":true,"set":false},
+            {"id":"b","key":"url","label":"Address","token":false,"set":true}]"#).unwrap();
+        let given = scene::Given { wifi: true, location: true, calendar: true };
+        let left = scene::todo(&[], &[], &secrets, given, &manifests);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].get("id").and_then(Value::as_str), Some("a"));
+    }
+
     #[test]
     fn checks_scenes() {
         let known = vec!["clock".to_string(), "days".to_string()];

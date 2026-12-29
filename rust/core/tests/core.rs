@@ -520,6 +520,12 @@ fn code(size: usize, dark: bool) -> QrCode {
 /// Moving the mark must stay a quick, partial refresh: no grey anywhere on the settings pages,
 /// and at most half the screen changed.
 #[test]
+fn the_sample_note_fits() {
+    let width = canvas::text_width(opentabula_core::font::sans18(), &sample_note(14, 14));
+    assert!(width <= 780, "{width}");
+}
+
+#[test]
 fn the_settings_menu_redraws_in_part() {
     use opentabula_core::clock;
     for connected in [true, false] {
@@ -533,7 +539,7 @@ fn the_settings_menu_redraws_in_part() {
             code: "WWWW-WWWW".into(),
             ..SettingsInfo::default()
         };
-        for page in [Page::Main, Page::Details, Page::Reset] {
+        for page in [Page::Main, Page::Details, Page::Reset, Page::Welcome] {
             let draw = |at: usize| {
                 let mut planes = vec![0xFF; 2 * canvas::FRAME_BYTES];
                 draw_settings(&mut Canvas::planes(&mut planes), &info, &Menu { page, at });

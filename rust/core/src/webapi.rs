@@ -45,6 +45,9 @@ pub enum Endpoint {
     Schedule,
     Places,
     WorldMap,
+    Welcome,
+    Networks,
+    Welcomed,
 }
 
 pub struct Route {
@@ -55,7 +58,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 42] = [
+pub const ROUTES: [Route; 45] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -75,7 +78,7 @@ pub const ROUTES: [Route; 42] = [
         post: false,
         path: "/status.json",
         content_type: "application/json",
-        doc: "Network, battery, last update and script result. `last_update` says how the last run of the sources went (`ok`, or which failed); each source's own is in `sources`. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). `panel_celsius` is the panel controller's temperature (whole degrees, ± 2 °C), `chip_celsius` the chip's own (not the room's), `room_celsius` and `room_humidity` the room sensor's if there is one; `sensor_every_s` and `calendar_every_s` are the chosen intervals, and `sensor_wakes` counts wakes for a reading alone. A sleeping device does not answer.",
+        doc: "Network, battery, last update and script result. `last_update` says how the last run of the sources went (`ok`, or which failed); each source's own is in `sources`. `calendar_set` says whether a calendar address is saved. `screen_version` changes when the screen does. `sleep` is when the device sleeps (`auto`, `always`, `never`), `awake_because` what keeps it awake, `woke` what started it; the wake counts are since the last reset. `quiet` is the hours without Wi-Fi, and `charge` how the battery stands (`fine`, `low`, `empty`). `panel_celsius` is the panel controller's temperature (whole degrees, ± 2 °C), `chip_celsius` the chip's own (not the room's), `room_celsius` and `room_humidity` the room sensor's if there is one; `sensor_every_s` and `calendar_every_s` are the chosen intervals, and `sensor_wakes` counts wakes for a reading alone. `todo` lists what the scene on the screen still needs: `{what}` is `wifi`, `location` (never set), `calendar`, `setting` (a source's blank address, set in the editor; with `id` and `label`) or `secret` (with `id`, `key`, `label` and `token`). `busy` says that a change is still being applied. A sleeping device does not answer.",
     },
     Route {
         endpoint: Endpoint::SlotData,
@@ -251,6 +254,27 @@ pub const ROUTES: [Route; 42] = [
         path: "/settings/name",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `name`: the device's chosen name, so it also answers to `<name>.local` (1 to 63 letters, digits and hyphens; not `opentabula`). Empty removes it. Its own `opentabula-XXXX.local` always answers too. `status.json` says whether the name is in use: `name_state`.",
+    },
+    Route {
+        endpoint: Endpoint::Welcome,
+        post: false,
+        path: "/welcome",
+        content_type: "text/html; charset=utf-8",
+        doc: "The first setup, one question at a time. `/` leads there over the device's own access point while no Wi-Fi is set.",
+    },
+    Route {
+        endpoint: Endpoint::Networks,
+        post: false,
+        path: "/networks.json",
+        content_type: "application/json",
+        doc: "The Wi-Fi networks seen just before the access point was opened, strongest first: `[{name, signal, open}]`. Only over the device's own access point and over USB, as they tell where the device is.",
+    },
+    Route {
+        endpoint: Endpoint::Welcomed,
+        post: true,
+        path: "/settings/welcome",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Skips the first setup: the device shows sample screens in place of its welcome until something is set. No fields.",
     },
     Route {
         endpoint: Endpoint::StatusBar,

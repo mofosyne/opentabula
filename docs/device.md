@@ -1,6 +1,21 @@
 # Using the device
 
-## Buttons
+## First start
+
+A new device, or one after a reset, shows a welcome with two choices:
+
+- **Set up from a phone** starts the [access point](#access-point). The phone then asks one question at a
+  time: Wi-Fi (picked from the networks in reach), location, a screen, and what that screen still needs,
+  such as a calendar address. Each can be left with "Not now", and **Skip setup** leaves for the normal pages.
+  Wi-Fi is sent last, because joining it closes the access point.
+- **Look around first** shows the ready-made screens with made-up data, marked "Sample data" at the bottom.
+  The top and bottom buttons go through them. Set up whenever you like: hold the middle button for 2 seconds.
+
+On battery the device sleeps under the welcome, which stays on the screen; any button wakes it. What a chosen
+screen still needs is listed under "Still to do" on the Home tab of the device's page. Setting up over
+USB is described on the website's helper page.
+
+## Buttons and the settings menu
 
 A short press of the middle button opens the settings menu, with a QR code for the web page
 beside it. In the menu the top button moves up, the bottom button moves down and the middle
@@ -23,8 +38,8 @@ Holding the middle button for 2 seconds starts the access point from any screen 
 "Reset to OpenTabula defaults" erases everything saved on the device: Wi-Fi, location, screens,
 calendar, addresses, passwords, packages, fetched data, sensor readings and any crash report. The
 firmware stays. It cannot be undone. The page opens on "Cancel"; to reset, press the bottom button
-once, then hold the middle one for 2 seconds. The device restarts, erases, and shows the access
-point as when new. If the power goes meanwhile, the next start does it again from the beginning.
+once, then hold the middle one for 2 seconds. The device restarts, erases, and shows the
+[welcome](#first-start) as when new. If the power goes meanwhile, the next start does it again from the beginning.
 Left alone for a minute, the page goes back to the menu. There is deliberately no web page for a
 reset. While new firmware is on trial or an update is under way, a reset is refused.
 

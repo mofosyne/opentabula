@@ -18,6 +18,8 @@ pub enum Page {
     Main,
     Details,
     Reset,
+    /// A new device's first screen.
+    Welcome,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,12 +33,15 @@ pub enum Item {
     /// Leaves a page for the menu, changing nothing.
     Back,
     Defaults,
+    /// Leaves the welcome without setting up.
+    Look,
 }
 
 impl Page {
     pub fn items(self) -> &'static [Item] {
         match self {
             Page::Main => &[Item::Phone, Item::Fetch, Item::Update, Item::Details, Item::Reset, Item::Close],
+            Page::Welcome => &[Item::Phone, Item::Look],
             Page::Details => &[Item::Back],
             // Back first: it is the one marked when the page opens.
             Page::Reset => &[Item::Back, Item::Defaults],
@@ -56,6 +61,8 @@ pub enum Action {
     Close,
     /// Erase everything saved. Only ever from a hold on the reset page.
     ResetToDefaults,
+    /// Show sample screens, and do not show the welcome again.
+    LookAround,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,7 +87,7 @@ impl Menu {
     /// Back to the menu, with the row that led here marked.
     pub fn back(&mut self) -> Action {
         match self.page {
-            Page::Main => Action::Nothing,
+            Page::Main | Page::Welcome => Action::Nothing,
             Page::Details => self.go(Page::Main, Item::Details),
             Page::Reset => self.go(Page::Main, Item::Reset),
         }
@@ -102,6 +109,7 @@ impl Menu {
                 Item::Details => self.go(Page::Details, Item::Back),
                 Item::Reset => self.go(Page::Reset, Item::Back),
                 Item::Close => Action::Close,
+                Item::Look => Action::LookAround,
                 Item::Back => self.back(),
                 Item::Defaults => Action::Nothing, // it takes a hold
             },
@@ -171,6 +179,18 @@ mod tests {
         m.press(BOTTOM, Short);
         assert_eq!(m.marked(), Item::Phone);
         assert_eq!(m.press(MIDDLE, Hold), Action::OpenAccessPoint);
+    }
+
+    #[test]
+    fn the_welcome_sets_up_or_looks_around() {
+        let mut m = Menu { page: Page::Welcome, at: 0 };
+        assert_eq!(m.press(MIDDLE, Short), Action::OpenAccessPoint);
+        assert_eq!(m.back(), Action::Nothing);
+        m.press(BOTTOM, Short);
+        assert_eq!(m.press(MIDDLE, Short), Action::LookAround);
+        assert_eq!(m.press(MIDDLE, Hold), Action::OpenAccessPoint);
+        m.press(BOTTOM, Short);
+        assert_eq!(m.marked(), Item::Phone);
     }
 
     /// Of every way through the menu in five presses, only a hold of the middle button on the

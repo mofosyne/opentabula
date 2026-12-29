@@ -269,6 +269,8 @@ pub enum Change {
     Name(Option<String>),
     /// When the status bar shows.
     StatusBar(StatusBar),
+    /// The first setup was skipped.
+    Welcomed,
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
     /// layout. Checked by the caller, which knows the widgets.
     Scene(String),
@@ -622,6 +624,9 @@ pub fn accept_change(
                 StatusBar::Off => "Saved. The status bar shows only for a low or empty battery.",
             };
             Ok((Change::StatusBar(mode), reply(202, message)))
+        }
+        Endpoint::Welcomed => {
+            Ok((Change::Welcomed, reply(202, "Skipped. The device shows sample screens until it is set up.")))
         }
         Endpoint::Package => {
             let id_ok = |id: &str| {

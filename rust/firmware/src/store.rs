@@ -50,6 +50,10 @@ pub struct Config {
     /// When the status bar shows, as `opentabula_core::settings::StatusBar` names it; empty
     /// for the default (always).
     pub status_bar: String,
+    /// The owner has chosen a location; otherwise it is only the default.
+    pub location_set: bool,
+    /// The welcome was skipped (`Device::welcome_due`).
+    pub welcomed: bool,
 }
 
 /// Opens the store without the esp-idf-svc wrapper, which may erase it.
@@ -121,6 +125,12 @@ pub fn load() -> Config {
         calendar_every: get(c"ce").unwrap_or_default(),
         calendar_keep: get(c"ck").as_deref() == Some("1"),
         status_bar: get(c"sb").unwrap_or_default(),
+        // Not known of a device set up before this was kept: taken as chosen, not to nag.
+        location_set: match get(c"ls") {
+            Some(set) => set == "1",
+            None => get(c"ssid").is_some_and(|s| !s.is_empty()),
+        },
+        welcomed: get(c"wl").as_deref() == Some("1"),
     }
 }
 
@@ -159,5 +169,7 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"ce", &config.calendar_every)?;
     text(c"ck", if config.calendar_keep { "1" } else { "" })?;
     text(c"sb", &config.status_bar)?;
+    text(c"ls", if config.location_set { "1" } else { "0" })?;
+    text(c"wl", if config.welcomed { "1" } else { "" })?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })
 }

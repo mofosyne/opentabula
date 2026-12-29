@@ -95,6 +95,11 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     **To try:** each row; quick presses during a move; ghosting where the mark was; the time a move takes;
     the reset, that nothing is left (`status`, `sensors log`, the package list), how long it takes, and pulling
     the power during it.
+22. **Welcome and first setup** (2026-12-29, pictures, host tests and a phone-sized browser against a stand-in
+    only). **To try** after a reset: the welcome and its two rows; that it sleeps on battery and a button
+    wakes it into the menu; the sample screens and how long each takes; how long opening the access point
+    takes now that it looks for networks first; whether a phone's sign-in window runs the steps to the end;
+    a wrong Wi-Fi password, then the right one; the same steps over USB; **Skip setup**.
 
 ## Build next (needs the board)
 

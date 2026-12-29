@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenTabula setup</title>
+<style>
+  /* The device page's look (index.html). */
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f4f1; --panel: #ffffff; --fg: #1d1d1b; --muted: #66665f; --line: #d0d0ca;
+    --accent: #2a64a8; --on-accent: #ffffff; --bad: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a19; --panel: #242423; --fg: #ecece8; --muted: #a2a29b; --line: #42423e;
+      --accent: #7db0ea; --on-accent: #10202f; --bad: #f97066;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  main { max-width: 34em; margin: 0 auto; padding: 16px 16px 32px; }
+  h1 { font-size: 24px; margin: 4px 0 8px; }
+  p { margin: 0 0 12px; }
+  .muted, #count { color: var(--muted); font-size: 14px; }
+  .bad { color: var(--bad); }
+  label { display: block; margin: 12px 0; }
+  input, select { display: block; width: 100%; min-height: 44px; font: inherit; padding: 8px 10px; margin-top: 4px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
+  input[type=checkbox], input[type=radio] { display: inline-block; width: 20px; height: 20px; min-height: 0; margin: 0 8px 0 0; vertical-align: -4px; }
+  button, .button { display: inline-block; min-height: 44px; font: inherit; padding: 9px 18px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--fg); cursor: pointer; text-decoration: none; }
+  button:disabled { opacity: 0.5; }
+  button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button.plain { border: 0; background: none; color: var(--accent); padding: 9px 4px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+  ul { list-style: none; margin: 0 0 12px; padding: 0; }
+  #networks button { display: flex; justify-content: space-between; gap: 12px; width: 100%; margin-bottom: 6px; text-align: left; overflow-wrap: anywhere; }
+  #networks button[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  #screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; border: 0; margin: 0; padding: 0; }
+  #screens label { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  #screens label:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .picture { display: block; aspect-ratio: 800 / 480; margin-bottom: 6px; background: #fff; border-radius: 4px; overflow: hidden; }
+  .picture img { display: block; width: 100%; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 12px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+</style>
+<header><strong>OpenTabula</strong><button class="plain" id="skip-all">Skip setup</button></header>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<main>
+<p id="count"></p>
+<section data-step="wifi" hidden>
+  <h1>Your Wi-Fi</h1>
+  <p class="muted">The device joins it at the end, after the other questions: that closes the one your phone is on now.</p>
+  <ul id="networks"></ul>
+  <label>Network name <input id="ssid" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <label id="password-row">Password <input id="password" type="password" maxlength="64" autocomplete="off"></label>
+  <label><input type="checkbox" id="show-password"> Show the password</label>
+</section>
+<section data-step="location" hidden>
+  <h1>Where is it?</h1>
+  <p class="muted">For the forecast. Only the position, never the name, goes to the weather service (Open-Meteo) when the device fetches it.</p>
+  <label>Country <select id="country"><option value="">Choose</option></select></label>
+  <label>City, or the nearest one <select id="city" disabled></select></label>
+  <details><summary>Type a position instead</summary>
+    <label>Latitude, longitude <input id="position" autocomplete="off" placeholder="-37.81, 144.96"></label>
+    <label>Name on the screen <input id="place" maxlength="40" autocomplete="off"></label>
+  </details>
+  <p class="muted">Places: GeoNames (CC BY 4.0).</p>
+</section>
+<section data-step="screen" hidden>
+  <h1>Pick a screen</h1>
+  <p class="muted">The pictures show made-up data. You can change this later, or make your own.</p>
+  <fieldset id="screens" aria-label="Screens"></fieldset>
+</section>
+<section data-step="needs" hidden>
+  <h1>This screen also needs</h1>
+  <div id="needs"></div>
+  <p class="muted">These are kept on the device and not shown again.</p>
+</section>
+<section data-step="finish" hidden>
+  <h1>Ready</h1>
+  <dl id="summary"></dl>
+  <p class="muted" id="finish-note"></p>
+</section>
+<section data-step="done" hidden>
+  <h1 id="done-title"></h1>
+  <p id="done-text"></p>
+  <p class="buttons"><a class="button" href="./#tab=home" id="to-pages">Open the device's page</a></p>
+</section>
+<p class="bad" id="problem" role="alert"></p>
+<p class="muted" id="busy" role="status"></p>
+<div class="buttons" id="buttons">
+  <button id="back">Back</button>
+  <button id="later">Not now</button>
+  <button class="primary" id="next">Next</button>
+</div>
+</main>
+<script>
+  // The first setup. Every answer goes to this device only, each as its step is left; Wi-Fi goes
+  // last, as joining it ends the access point this page came over.
+  const $ = id => document.getElementById(id);
+  const STEPS = ["wifi", "location", "screen", "needs", "finish"];
+  // The same words as the device page's list.
+  const NEEDS = { location: "your location", calendar: "a calendar", feed: "a feed address", "home assistant": "Home Assistant",
+    ntfy: "an ntfy topic", "server mode": "mains power" };
+  let step = "wifi", status = null, places = null, screens = null, wifi = null, chosenPlace = null, sentScreen = null;
+  let working = false;
+
+  const headers = { "X-Code": "setup" };
+  async function get(path) {
+    const reply = await fetch(path, { headers, signal: AbortSignal.timeout(15000) });
+    if (!reply.ok) throw new Error((await reply.text()).trim());
+    return reply.json();
+  }
+  // A change, waited for until the device has applied it, so that the next does not overtake it.
+  async function send(path, body) {
+    const reply = await fetch(path, { method: "POST", headers, body, signal: AbortSignal.timeout(15000) });
+    if (!reply.ok) throw new Error((await reply.text()).trim());
+  }
+  const pause = ms => new Promise(done => setTimeout(done, ms));
+  async function settled(applied) {
+    for (let i = 0; i < 20; i++) {
+      await pause(700);
+      try { status = await get("/status.json"); } catch { continue; }
+      if (!status.busy && applied(status)) return;
+    }
+    throw new Error("The device did not take it. Try again.");
+  }
+  const has = what => (status.todo ?? []).some(t => t.what === what);
+  const asked = () => status.todo.filter(t => t.what === "calendar" || t.what === "secret" || t.what === "setting");
+
+  function show(name) {
+    step = name;
+    for (const section of document.querySelectorAll("[data-step]")) section.hidden = section.dataset.step !== name;
+    const steps = STEPS.filter(s => s !== "needs" || name === "needs" || asked().length);
+    $("count").textContent = name === "done" ? "" : `Step ${steps.indexOf(name) + 1} of ${steps.length}`;
+    $("buttons").hidden = $("skip-all").hidden = name === "done";
+    $("back").hidden = name === "wifi";
+    $("later").hidden = name === "finish";
+    $("next").textContent = name === "finish" ? "Finish" : "Next";
+    $("problem").textContent = $("busy").textContent = "";
+    ({ wifi: showNetworks, location: showPlaces, screen: showScreens, needs: showNeeds, finish: showSummary })[name]?.();
+    scrollTo(0, 0);
+  }
+  const after = name => {
+    const next = STEPS[STEPS.indexOf(name) + 1];
+    return next === "needs" && !asked().length ? "finish" : next;
+  };
+  const before = name => {
+    const last = STEPS[STEPS.indexOf(name) - 1];
+    return last === "needs" && !asked().length ? "screen" : last;
+  };
+
+  async function showNetworks() {
+    if ($("networks").childElementCount) return;
+    let list = [];
+    try { list = await get("/networks.json"); } catch { /* typed instead */ }
+    $("networks").replaceChildren(...list.slice(0, 12).map(({ name, signal, open }) => {
+      const button = Object.assign(document.createElement("button"), { type: "button" });
+      const strength = signal > -60 ? "strong" : signal > -75 ? "fair" : "weak";
+      button.append(name, Object.assign(document.createElement("span"), { className: "muted", textContent: strength + (open ? ", open" : "") }));
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => {
+        $("ssid").value = name;
+        $("password-row").hidden = open;
+        if (open) $("password").value = ""; else $("password").focus();
+        for (const other of $("networks").querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
+      });
+      const item = document.createElement("li");
+      item.append(button);
+      return item;
+    }));
+  }
+  $("ssid").addEventListener("input", () => {
+    $("password-row").hidden = false;
+    for (const other of $("networks").querySelectorAll("button")) other.setAttribute("aria-pressed", "false");
+  });
+  addEventListener("input", () => { $("problem").textContent = ""; });
+  $("show-password").addEventListener("change", e => { $("password").type = e.target.checked ? "text" : "password"; });
+
+  async function showPlaces() {
+    if (places) return;
+    try {
+      places = await get("/places.json");
+      for (const [i, [name]] of places.entries()) $("country").add(new Option(name, i));
+    } catch { $("problem").textContent = "The city list did not load. Type a position instead."; }
+  }
+  $("country").addEventListener("change", () => {
+    const list = places?.[$("country").value]?.[1] ?? [];
+    $("city").replaceChildren(new Option("Choose", ""), ...list.map(([name], i) => new Option(name, i)));
+    $("city").disabled = !list.length;
+  });
+  $("city").addEventListener("change", () => {
+    const found = $("city").value === "" ? null : places[$("country").value][1][$("city").value];
+    $("position").value = found ? `${found[1]}, ${found[2]}` : "";
+    $("place").value = found ? found[0].slice(0, 40) : "";
+  });
+
+  const chosenScreen = () => screens?.find(s => s.id === document.querySelector("#screens input:checked")?.value);
+  async function showScreens() {
+    if (screens) return;
+    try { screens = await get("/screens.json"); } catch { $("problem").textContent = "The screens did not load. Go back and try again."; return; }
+    const card = (id, name, needs) => {
+      const label = document.createElement("label"), input = document.createElement("input");
+      Object.assign(input, { type: "radio", name: "screen", value: id, checked: !id });
+      const picture = Object.assign(document.createElement("span"), { className: "picture" });
+      if (id) picture.dataset.id = id;
+      const also = needs.filter(n => n !== "location").map(n => NEEDS[n] ?? n);
+      label.append(...(id ? [picture] : []), input, name);
+      if (also.length) label.append(Object.assign(document.createElement("div"), { className: "muted", textContent: "Needs " + also.join(", ") }));
+      return label;
+    };
+    $("screens").replaceChildren(card("", "Keep what it has", []), ...screens.map(s => card(s.id, s.name, s.needs)));
+    // One at a time, and only while they are looked at: the device is small.
+    for (const screen of screens) {
+      while (step !== "screen" || working) await pause(500);
+      try {
+        const reply = await fetch("/preview", { method: "POST", headers, body: JSON.stringify({ ...screen.scene, sample: true }),
+          signal: AbortSignal.timeout(30000) });
+        if (reply.ok) document.querySelector(`[data-id="${screen.id}"]`).append(Object.assign(new Image(), { src: (await reply.json()).image, alt: "" }));
+      } catch { /* the name says it too */ }
+    }
+  }
+
+  function showNeeds() {
+    $("needs").replaceChildren(...asked().map(need => {
+      const { what, id, key, token } = need;
+      if (what === "setting") {
+        const line = document.createElement("p");
+        line.textContent = `${need.label} (${id}): set it in the editor on the device's page, once this is done.`;
+        return line;
+      }
+      const label = document.createElement("label");
+      const input = Object.assign(document.createElement("input"), { type: "password", autocomplete: "off", maxLength: 1000,
+        placeholder: token ? "" : "https://" });
+      Object.assign(input.dataset, { what, id: id ?? "", key: key ?? "" });
+      label.append(what === "calendar" ? "The private iCalendar address of your calendar" : `${need.label} (${id})`, input);
+      return label;
+    }));
+  }
+
+  function showSummary() {
+    const left = status.todo.filter(t => t.what !== "wifi");
+    const NAMES = { location: "your location", calendar: "a calendar" };
+    const rows = [["Wi-Fi", wifi?.ssid ?? (status.ssid || "not now")], ["Location", has("location") ? "not now" : status.place],
+      ["Still to do", left.map(t => NAMES[t.what] ?? t.label).join(", ") || "nothing"]];
+    $("summary").replaceChildren(...rows.flatMap(([name, value]) => [
+      Object.assign(document.createElement("dt"), { textContent: name }), Object.assign(document.createElement("dd"), { textContent: value })]));
+    $("finish-note").textContent = wifi ? "The device now joins your Wi-Fi. This connection closes."
+      : status.ssid ? "" : "Without Wi-Fi the device cannot fetch anything. Set it later: hold the middle button for 2 seconds.";
+  }
+
+  // What leaving a step with "Next" does.
+  const leave = {
+    async wifi() {
+      const ssid = $("ssid").value, password = $("password").value;
+      if (!ssid) throw new Error("Pick or type a network, or choose \"Not now\".");
+      if (!$("password-row").hidden && password && password.length < 8) throw new Error("A Wi-Fi password has at least 8 characters.");
+      wifi = { ssid, password };
+    },
+    async location() {
+      const pair = $("position").value.match(/^\s*([+-]?[\d.]+)\s*,\s*([+-]?[\d.]+)\s*$/);
+      if (!pair) throw new Error("Choose a city, or choose \"Not now\".");
+      const now = [pair[1], pair[2], $("place").value.trim()].join();
+      if (now === chosenPlace) return;  // back and forth
+      await send("/settings/location", new URLSearchParams({ latitude: pair[1], longitude: pair[2], place: $("place").value.trim() }));
+      await settled(s => !(s.todo ?? []).some(t => t.what === "location"));
+      chosenPlace = now;
+    },
+    async screen() {
+      const screen = chosenScreen();
+      if (!screen || screen.id === sentScreen) return;
+      const ids = scene => (scene?.widgets ?? []).map(w => w.script).join();
+      await send("/settings/scene", JSON.stringify({ slot: 0, ...screen.scene }));
+      await settled(() => true);
+      const saved = await get("/scenes.json");
+      if (ids(saved.scenes[0]) !== ids(screen.scene)) throw new Error("The device did not take the screen. Try again.");
+      sentScreen = screen.id;
+    },
+    async needs() {
+      for (const input of document.querySelectorAll("#needs input")) {
+        const value = input.value.trim(), { what, id, key } = input.dataset;
+        if (!value) continue;
+        const gone = s => !s.todo.some(t => t.what === what && (what === "calendar" || (t.id === id && t.key === key)));
+        if (what === "calendar") await send("/settings/calendar", new URLSearchParams({ url: value }));
+        else await send("/settings/secret", new URLSearchParams({ id, key, url: value }));
+        await settled(gone);
+        input.value = "";
+      }
+    },
+    finish,
+  };
+  const done = (title, text, pages) => {
+    show("done");
+    $("done-title").textContent = title;
+    $("done-text").textContent = text;
+    $("to-pages").hidden = !pages;
+  };
+  async function finish() {
+    if (!wifi) {
+      if (!status.ssid) await send("/settings/welcome", "");
+      return done("Done", "Press the middle button on the device to close this connection.", true);
+    }
+    await send("/settings/wifi", new URLSearchParams(wifi));
+    const { ssid } = wifi;
+    done(`Joining ${ssid}`, "Look at the device: it shows your screen once it is on your Wi-Fi. "
+      + `From then on its page is at http://${status.name || status.hostname}.local/ for anyone on that Wi-Fi. ` + "If the password was wrong, it says so: "
+      + "then join its own Wi-Fi again, and this page asks once more.", false);
+    // Back within reach: either over USB, where nothing closes, or because it could not join.
+    for (;;) {
+      await pause(3000);
+      let now;
+      try { now = await (await fetch("/status.json", { signal: AbortSignal.timeout(4000) })).json(); } catch { continue; }
+      if (now.busy) continue;
+      if (now.ssid === ssid && now.ip && !now.access_point) return done("Done", `The device is on ${ssid}, at http://${now.ip}/`, now.setup === true);
+      if (now.wifi_change === `could not join ${ssid}`) {
+        status = now;
+        show("wifi");
+        $("problem").textContent = `The device could not join ${ssid}. Check the name and password.`;
+        return;
+      }
+    }
+  }
+
+  async function run(task) {
+    if (working) return;
+    working = true;
+    for (const button of $("buttons").children) button.disabled = true;
+    $("problem").textContent = "";
+    $("busy").textContent = "Saving...";
+    try { await task(); } catch (error) {
+      $("problem").textContent = error.name === "TimeoutError" || error instanceof TypeError
+        ? "No answer from the device. Is this phone still on its Wi-Fi?" : error.message;
+    } finally {
+      working = false;
+      $("busy").textContent = "";
+      for (const button of $("buttons").children) button.disabled = false;
+    }
+  }
+  $("next").addEventListener("click", () => run(async () => {
+    const from = step;
+    await leave[from]();
+    if (from !== "finish") show(after(from));
+  }));
+  $("later").addEventListener("click", () => {
+    if (step === "wifi") wifi = null;
+    show(after(step));
+  });
+  $("back").addEventListener("click", () => show(before(step)));
+  $("skip-all").addEventListener("click", () => run(async () => {
+    // Nothing chosen yet: the device then shows samples in place of its welcome.
+    if (!status?.ssid) await send("/settings/welcome", "");
+    location.href = "./#tab=home";
+  }));
+  addEventListener("keydown", event => { if (event.key === "Enter" && event.target.matches("input:not([type=radio], [type=checkbox])")) $("next").click(); });
+
+  (async () => {
+    for (;;) {
+      try { status = await get("/status.json"); break; } catch { $("problem").textContent = "Waiting for the device..."; await pause(2000); }
+    }
+    // Only where changes need no code: the device's own access point, or USB.
+    if (!status.setup || !status.todo) return location.replace("./#tab=settings");
+    show("wifi");
+  })();
+</script>

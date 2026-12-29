@@ -68,8 +68,8 @@ use opentabula_core::ical::{CalendarReader, CalendarWindow};
 use opentabula_core::json::{from_json, to_json};
 use opentabula_core::menu::{self, Action, Menu, Page};
 use opentabula_core::pages::{
-    draw_access_point, draw_not_set_up, draw_settings, draw_status_line, mark_low_battery, AccessPointInfo,
-    SettingsInfo, NO_NETWORK_NOTE,
+    draw_access_point, draw_settings, draw_status_line, mark_low_battery, sample_note, AccessPointInfo, SettingsInfo,
+    NO_NETWORK_NOTE,
 };
 use opentabula_core::lifetime::{self, Estimate};
 use opentabula_core::power::{self, Charge, ChargeWatch, Quiet};
@@ -167,6 +167,12 @@ pub struct Shared {
     pub calendar_keep: bool,
     /// When the status bar shows.
     pub status_bar: StatusBar,
+    /// The owner has chosen a location.
+    pub location_set: bool,
+    /// A change taken from `pending` is being applied.
+    pub applying: bool,
+    /// Seen just before the access point was opened: name, signal, whether it has a password.
+    pub networks: Vec<(String, i8, bool)>,
     /// The panel's last refresh: "full" or "partial", and how long BUSY was held.
     pub last_refresh: String,
     pub last_calendar: String,
@@ -274,6 +280,17 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// What the scene still needs from the owner (`scene::todo`).
+    fn todo(&self) -> Vec<Value> {
+        let given = scene::Given {
+            wifi: !self.ssid.is_empty(),
+            location: self.location_set,
+            calendar: self.calendar_set,
+        };
+        let secrets = self.secrets_info.get("settings").cloned().unwrap_or(Value::Nil);
+        scene::todo(&self.sources, &self.scene, &secrets, given, &builtin::manifest)
+    }
+
     /// Why everything saved may not be erased now; empty when it may.
     fn no_reset(&self) -> &'static str {
         if self.firmware_on_trial {
@@ -438,6 +455,8 @@ impl Shared {
             .set("calendar_set", self.calendar_set)
             .set("calendar_keep", self.calendar_keep)
             .set("status_bar", self.status_bar.name())
+            .set("todo", self.todo())
+            .set("busy", self.pending.is_some() || self.applying)
             .set("last_refresh", self.last_refresh.as_str())
             .set("sources", self.source_status.clone())
             .set("package", self.package_note.as_str())
@@ -726,6 +745,9 @@ pub fn new_hosts(sources: &[SourceSpec], approved: &[String]) -> Vec<(String, St
     scene::new_hosts(sources, approved, &builtin::manifest)
 }
 
+/// The welcome as it first shows.
+const WELCOME: Menu = Menu { page: Page::Welcome, at: 0 };
+
 /// What waits for the owner to hold the top button.
 enum Question {
     /// Let a scene's sources contact new addresses.
@@ -926,6 +948,8 @@ struct Device {
     show_settings: bool,
     /// The page and row of the settings menu, while it is open.
     menu: Menu,
+    /// Which sample screen shows before the device is set up; counts on past either end.
+    sample: isize,
     /// A fetch asked for on the settings menu: it says "fetching now" there
     /// until the sources have run.
     fetching: bool,
@@ -1294,11 +1318,15 @@ impl Device {
         let calendar_stale = self.calendar_stale();
         self.drawn_stale = calendar_stale;
         self.drawn_without_network = self.config.ssid.is_empty();
-        if self.drawn_without_network && self.config.scene.is_empty() {
+        if self.never_set_up() {
             self.drawn_with = None;
             self.note_uses(Uses::default());
             let mut frame = std::mem::take(&mut self.frame);
-            draw_not_set_up(&mut Canvas::planes(&mut frame));
+            if self.config.welcomed {
+                self.draw_sample(&mut frame);
+            } else {
+                draw_settings(&mut Canvas::planes(&mut frame), &SettingsInfo::default(), &WELCOME);
+            }
             self.mark_main(&mut frame);
             self.frame = frame;
             let mut s = self.shared();
@@ -1338,6 +1366,37 @@ impl Device {
         s.page = "weather";
         drop(s);
         self.frame_secrets = Secrets::None;
+    }
+
+    /// No network and no scene chosen: the welcome shows, or, once that was skipped, samples.
+    fn never_set_up(&self) -> bool {
+        self.config.ssid.is_empty() && self.config.scene.is_empty()
+    }
+
+    fn welcome_due(&self) -> bool {
+        self.never_set_up() && !self.config.welcomed
+    }
+
+    /// The welcome is not to come back, until a reset.
+    fn skip_welcome(&mut self) {
+        if !self.config.welcomed {
+            self.config.welcomed = true;
+            self.save();
+            println!("welcome: skipped, showing sample screens");
+        }
+    }
+
+    /// One of the ready-made screens, all made up, and marked so.
+    fn draw_sample(&self, frame: &mut [u8]) {
+        let list = from_json(web::SCREENS).unwrap_or(Value::Nil);
+        let screens = list.items();
+        let at = self.sample.rem_euclid(screens.len().max(1) as isize) as usize;
+        let scene = screens.get(at).and_then(|s| s.get("scene")).map(check_scene);
+        let Some(Ok((sources, mut placed))) = scene else { return };
+        let made_up = opentabula_script::authoring::made_up(&sources, &mut placed, &builtin::manifest);
+        let (summary, _) = render_main(frame, &made_up.slots, &made_up.data, made_up.context, &placed);
+        info!("sample screen {}: {summary}", at + 1);
+        draw_status_line(&mut Canvas::planes(frame), &sample_note(at + 1, screens.len()));
     }
 
     /// What the firmware adds over a scene: the low-battery mark, and the status line when
@@ -1778,6 +1837,10 @@ impl Device {
                 Action::Update => self.update_by_button(),
                 Action::Close => self.close_settings(),
                 Action::ResetToDefaults => self.reset_to_defaults(),
+                Action::LookAround => {
+                    self.skip_welcome();
+                    self.close_settings();
+                }
             }
             break;
         }
@@ -1853,7 +1916,10 @@ impl Device {
             return;
         }
         let Some(net) = &mut self.net else { return };
+        // The networks to choose from on the phone: the radio cannot look while it is one itself.
+        let networks = net.scan().map_err(|e| info!("networks: {e}")).unwrap_or_default();
         net.warm_up_radio(); // the radio must be on for the random values
+        self.shared().networks = networks;
         self.ap = Some(AccessPoint {
             ssid: format!("OpenTabula-{}", random_text(4, &mut net::random)),
             password: random_text(AP_PASSWORD_LENGTH, &mut net::random),
@@ -1897,6 +1963,8 @@ impl Device {
         if let Some((latitude, longitude)) = position {
             self.config.latitude = latitude;
             self.config.longitude = longitude;
+            self.config.location_set = true;
+            self.shared().location_set = true;
         }
         if !place.is_empty() {
             self.config.place = place.into();
@@ -3929,6 +3997,8 @@ impl Device {
     /// into the web page cannot cut the device off.
     fn try_wifi(&mut self, ssid: String, password: String) {
         let from_ap = self.ap.take();
+        let first = self.config.ssid.is_empty();
+        self.shared().wifi_change = None; // what is known of an earlier try
         if from_ap.is_some() {
             if let Some(net) = &mut self.net {
                 net.radio_off();
@@ -3960,6 +4030,10 @@ impl Device {
             }
         }
         self.note_network();
+        if joined && first && self.show_settings {
+            // Set up: the screen itself says so best, at once, and fills in as the data comes.
+            self.close_settings();
+        }
         self.fetch_all(); // fetches, or rejoins the previous network; waits if the access point is on
         if self.show_settings {
             self.show();
@@ -3970,7 +4044,9 @@ impl Device {
         let (change, approved) = {
             let mut s = self.shared();
             let approved = std::mem::take(&mut s.pending_approved);
-            (s.pending.take(), approved)
+            let change = s.pending.take();
+            s.applying = change.is_some();
+            (change, approved)
         };
         let Some(change) = change else { return };
         self.used_at = Instant::now();
@@ -3983,6 +4059,10 @@ impl Device {
             Change::Calendar(url) => self.set_calendar(url),
             Change::CalendarKeep(on) => self.set_calendar_keep(on),
             Change::StatusBar(mode) => self.set_status_bar(mode),
+            Change::Welcomed => {
+                self.skip_welcome();
+                self.show_main_if_due(true);
+            }
             Change::Secret { source, key, address } => self.set_secret(&source, &key, address),
             Change::Relink { source, key } => self.ask_relink(&source, &key),
             Change::Password(password) => self.set_admin_password(password),
@@ -4000,6 +4080,7 @@ impl Device {
             println!("approved with the admin password");
             self.approve();
         }
+        self.shared().applying = false;
     }
 
     // ------------------------------------------------------------ console
@@ -4563,6 +4644,9 @@ fn main() {
         calendar_set: !config.calendar.is_empty(),
         calendar_keep: config.calendar_keep,
         status_bar: StatusBar::parse(&config.status_bar).unwrap_or_default(),
+        location_set: config.location_set,
+        applying: false,
+        networks: Vec::new(),
         last_refresh: String::new(),
         last_calendar: if config.calendar.is_empty() { "not set" } else { "not yet" }.into(),
         wifi_change: None,
@@ -4682,6 +4766,7 @@ fn main() {
         panel_ok: false,
         show_settings: false,
         menu: Menu::default(),
+        sample: 0,
         fetching: false,
         ap: None,
         next_calendar: Instant::now(),
@@ -4741,10 +4826,14 @@ fn main() {
     if let Some((i, press)) = wake_press {
         device.injected[i] = Some(press);
     }
-    // First boot, or Wi-Fi forgotten: nothing could be fetched, so start on the setup screen
-    // (the same access point as holding the middle button) instead of an empty layout.
-    // It closes by itself when unused, but not on power: `rules::holds_access_point`.
-    if cause == sleep::Cause::Start && device.config.ssid.is_empty() && device.net.is_some() {
+    // Wi-Fi forgotten, with a scene that may need it: start on the setup screen (the same access
+    // point as holding the middle button). It closes by itself when unused, but not on power:
+    // `rules::holds_access_point`. A new device shows the welcome instead (`draw_main`).
+    if cause == sleep::Cause::Start
+        && device.config.ssid.is_empty()
+        && !device.never_set_up()
+        && device.net.is_some()
+    {
         device.open_access_point();
     }
     if cause == sleep::Cause::Timer {
@@ -4816,6 +4905,27 @@ fn main() {
         if device.approval.as_ref().is_some_and(|a| a.since.elapsed() >= APPROVAL_LAPSES) {
             device.cancel_approval("nobody held the top button within 10 minutes");
         }
+        // The welcome is on the screen, drawn as the main page so that the device can sleep
+        // under it: a press works it as the menu it is.
+        if events.iter().any(Option::is_some)
+            && device.welcome_due()
+            && !device.show_settings
+            && device.ap.is_none()
+            && device.approval.is_none()
+        {
+            device.show_settings = true;
+            device.menu = WELCOME;
+        }
+        // Set up or skipped from the web meanwhile: the welcome is over.
+        if device.show_settings
+            && device.menu.page == Page::Welcome
+            && !device.welcome_due()
+            && device.ap.is_none()
+            && device.approval.is_none()
+        {
+            device.menu = Menu::default();
+            device.close_settings();
+        }
         // While a new address waits to be allowed, the buttons answer only that.
         match (events[0], events[1], events[2]) {
             (Some(PressEvent::Hold), _, _) if device.approval.is_some() => device.approve(),
@@ -4847,6 +4957,11 @@ fn main() {
             // Either also shows the status bar for a while.
             (top @ Some(PressEvent::Short), _, _) | (top, _, Some(PressEvent::Short)) if !device.show_settings => {
                 let step = if top == Some(PressEvent::Short) { -1 } else { 1 };
+                if device.never_set_up() {
+                    device.sample += step;
+                    device.show();
+                    continue;
+                }
                 let was_shown = device.bar_shown();
                 device.bar_for_press();
                 if !device.switch_scene(step) {

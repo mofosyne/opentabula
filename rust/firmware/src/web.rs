@@ -30,10 +30,12 @@ use opentabula_core::sensorlog;
 type Error = Box<dyn std::error::Error>;
 
 const PAGE: &str = include_str!("../../../firmware/web/index.html");
-const SCREENS: &str = include_str!("../../../layouts/screens.json");
+pub const SCREENS: &str = include_str!("../../../layouts/screens.json");
 // For picking a location without any outside service (tools/places.py --device).
 const PLACES: &[u8] = include_bytes!("../../../firmware/web/places.json.gz");
 const WORLD: &[u8] = include_bytes!("../../../firmware/web/world.svg.gz");
+/// The first setup, one question at a time.
+const WELCOME: &str = include_str!("../../../firmware/web/welcome.html");
 /// The same scene editor the emulator serves.
 const EDITOR: &str = include_str!("../../emulator/src/editor.html");
 /// The same package editor the emulator serves.
@@ -226,8 +228,9 @@ fn change(shared: &Mutex<Shared>, endpoint: Endpoint, code: &str, form: &Form, a
                         "Trying the network. This access point closes while it tries, and comes back if that fails."
                     }
                     Endpoint::Location => "Saved. The forecast updates after the access point is closed.",
-                    Endpoint::ServerMode | Endpoint::Secret | Endpoint::Password => reply.message,
-                    _ if form.remove.is_empty() => "Saved. The calendar loads after the access point is closed.",
+                    Endpoint::Calendar if form.remove.is_empty() && form.keep.is_empty() => {
+                        "Saved. The calendar loads after the access point is closed."
+                    }
                     _ => reply.message,
                 };
             }
@@ -544,6 +547,24 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 }
             }
         }
+        Endpoint::Welcome => reply(request, 200, route.content_type, WELCOME.as_bytes()),
+        Endpoint::Networks => {
+            if !setting_up(shared, &request) {
+                return refuse(request, Reply { status: 403, message: "Only over the device's own access point, or USB." });
+            }
+            let list: Vec<Value> = shared
+                .lock()
+                .unwrap()
+                .networks
+                .iter()
+                .map(|(name, signal, secured)| {
+                    let mut item = Value::map();
+                    item.set("name", name.as_str()).set("signal", i64::from(*signal)).set("open", !secured);
+                    item
+                })
+                .collect();
+            reply(request, 200, route.content_type, to_json(&Value::from(list)).as_bytes())
+        }
         // With the device page's header, put in once.
         Endpoint::Editor => {
             static PAGE_WITH_HEADER: OnceLock<String> = OnceLock::new();
@@ -844,6 +865,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::Password
         | Endpoint::Name
         | Endpoint::StatusBar
+        | Endpoint::Welcomed
         | Endpoint::Schedule
         | Endpoint::Update
         | Endpoint::Package

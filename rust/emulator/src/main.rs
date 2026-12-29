@@ -28,7 +28,7 @@
 //!   --battery P      battery percent, or "none" (default 87)
 //!   --stale          mark the weather as out of date
 //!   --settings       draw the firmware's settings page instead of the layout
-//!   --menu PAGE:ROW  one of its pages (main, details, reset), with that row marked
+//!   --menu PAGE:ROW  one of its pages (main, details, reset, welcome), with that row marked
 //!   --lib DIR        where require("name") finds name.lua (default: layouts/lib)
 //!   --set KEY=VALUE  a setting for the widget or source being run (repeatable); its
 //!                    manifest, NAME.json beside NAME.lua, says which exist
@@ -212,7 +212,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                     "main" => Page::Main,
                     "details" => Page::Details,
                     "reset" => Page::Reset,
-                    _ => return Err("--menu wants main, details or reset, then :ROW".into()),
+                    "welcome" => Page::Welcome,
+                    _ => return Err("--menu wants main, details, reset or welcome, then :ROW".into()),
                 };
                 let at = at.parse().ok().filter(|&at: &usize| at < page.items().len()).ok_or("--menu: no such row")?;
                 (options.settings, options.menu) = (true, Menu { page, at });

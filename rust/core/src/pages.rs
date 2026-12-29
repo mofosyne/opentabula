@@ -151,12 +151,17 @@ pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
         Page::Main => "Settings",
         Page::Details => "Device details",
         Page::Reset => "Reset",
+        Page::Welcome => "Welcome to OpenTabula",
     };
     put(canvas, font::bold32(), MARGIN, 20, title, WIDTH - MARGIN);
     canvas.fill_rect(MARGIN, 66, WIDTH - 2 * MARGIN, 2, Black);
     let footer = match menu.page {
         Page::Main => {
             draw_menu(canvas, info, menu);
+            "Top: up     Bottom: down     Middle: choose"
+        }
+        Page::Welcome => {
+            draw_welcome(canvas, menu);
             "Top: up     Bottom: down     Middle: choose"
         }
         Page::Details => {
@@ -215,10 +220,31 @@ fn draw_menu(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
             Item::Details => ("Device details", details.as_str()),
             Item::Reset => ("Reset...", "Erase everything and start again"),
             Item::Close => ("Close", ""),
-            Item::Back | Item::Defaults => continue,
+            Item::Back | Item::Defaults | Item::Look => continue,
         };
         menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, MENU_RIGHT, i == menu.at, name, detail);
     }
+}
+
+fn draw_welcome(canvas: &mut Canvas, menu: &Menu) {
+    let edge = WIDTH - MARGIN;
+    for (i, item) in menu.page.items().iter().enumerate() {
+        let (name, detail) = match item {
+            Item::Phone => ("Set up from a phone", "A few questions, each can be skipped"),
+            _ => ("Look around first", "Sample screens; set up whenever you like"),
+        };
+        menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, edge, i == menu.at, name, detail);
+    }
+    put(canvas, font::bold24(), MARGIN, 220, "To set up, you need:", edge);
+    let lines = [
+        "a phone or a computer with Wi-Fi, and your Wi-Fi password.",
+        "Or a USB cable, and Quick setup on the website's helper page.",
+        "Until then this device connects to nothing.",
+    ];
+    for (i, line) in lines.into_iter().enumerate() {
+        put(canvas, font::sans18(), MARGIN, 256 + 26 * i as i32, line, edge);
+    }
+    put(canvas, font::sans18(), MARGIN, 366, "If it is asleep, any button wakes it.", edge);
 }
 
 fn draw_reset(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
@@ -300,23 +326,12 @@ pub fn draw_access_point(canvas: &mut Canvas, info: &AccessPointInfo) {
     put(canvas, font::sans18(), MARGIN, HEIGHT - 40, &footer, WIDTH - MARGIN);
 }
 
-/// In place of the default scene while no network has been set and no scene chosen.
-pub fn draw_not_set_up(canvas: &mut Canvas) {
-    canvas.clear(White);
-    let width = WIDTH - 2 * MARGIN;
-    centred_at(canvas, font::bold32(), WIDTH / 2, 150, "Not set up yet", width);
-    centred_at(canvas, font::sans24(), WIDTH / 2, 218, "Hold the middle button for 2 seconds to start setup.", width);
-    centred_at(
-        canvas,
-        font::sans18(),
-        WIDTH / 2,
-        268,
-        "You need a phone or a computer, and your Wi-Fi password.",
-        width,
-    );
+/// The status line under a sample screen: which one, and that nothing on it is real.
+pub fn sample_note(shown: usize, count: usize) -> String {
+    format!("Sample data, screen {shown} of {count}.  Top, bottom: more.  Hold middle 2 s: set up")
 }
 
-/// The same, as a note under a scene that was chosen.
+/// On the status line while no network is set, under a scene that was chosen.
 pub const NO_NETWORK_NOTE: &str = "No Wi-Fi set: hold the middle button for 2 seconds";
 
 /// Paints over the QR code and the password.

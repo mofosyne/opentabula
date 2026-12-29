@@ -123,6 +123,10 @@
 <h2>On the screen now</h2>
 <img id="screen" alt="The image currently on the e-paper panel">
 <p id="note" role="status">Loading...</p>
+<div id="todo" hidden>
+  <h2>Still to do</h2>
+  <ul id="todo-list"></ul>
+</div>
 <div id="others" hidden>
   <h2>Other OpenTabula devices</h2>
   <ul id="devices"></ul>
@@ -159,6 +163,7 @@
   <p id="setup-intro" hidden>Wi-Fi is all the device needs. Anything else can be set here too, now or later: a
     <a href="#tab=screens">screen</a>, the location, a calendar. Do that before Wi-Fi: joining your network closes this
     one. Then the device fetches what the scene shows.</p>
+  <p id="steps-link" hidden><a href="welcome">Or go through it one question at a time</a></p>
   <form data-path="/settings/location" id="location-form">
     <fieldset><legend>Location</legend>
       <p>Blank fields stay as they are. The forecast follows latitude and longitude; the name is only a label.</p>
@@ -839,7 +844,24 @@
   }
   // The first look over the device's own access point, or over USB: no code. Wi-Fi comes first
   // and open, on the settings tab, unless the device is on USB and has a network.
+  // What the scene on the screen still needs, as the device lists it.
+  function showTodo(todo) {
+    const TEXT = { wifi: "Wi-Fi", location: "Your location, for the forecast", calendar: "A calendar address" };
+    document.getElementById("todo").hidden = !todo.length;
+    document.getElementById("todo-list").replaceChildren(...todo.map(({ what, id, label }) => {
+      const link = make("a", TEXT[what] ?? `${label} (${id})`);
+      link.href = what === "setting" ? "editor" : "#tab=settings";
+      const item = make("li");
+      item.append(link);
+      return item;
+    }));
+  }
   function startSetup(status) {
+    // Newer firmware asks one question at a time, unless a link led to a tab.
+    if ("todo" in status && !status.ssid) {
+      if (!location.hash) return location.replace("welcome");
+      document.getElementById("steps-link").hidden = false;
+    }
     document.getElementById("intro").textContent = "Open a group to change it.";
     document.getElementById("wifi-warning").hidden = true;
     if (status.usb && status.ssid) return;
@@ -885,6 +907,7 @@
       if (bar.hidden && "status_bar" in status) document.getElementById("status-bar").value = status.status_bar;
       bar.hidden = !("status_bar" in status);
       showSchedule(status.schedule ?? "");
+      showTodo(status.todo ?? []);
       syncGroups(status);
       document.querySelector("[name=place]").placeholder = status.place;
       document.getElementById("status").replaceChildren(...ROWS.map(([label, value]) => {

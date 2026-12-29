@@ -7,7 +7,7 @@ use opentabula_core::font::find_font;
 use opentabula_core::json::to_json;
 use opentabula_core::slots::Value;
 
-use crate::manifest::Manifest;
+use crate::manifest::{Kind, Manifest};
 use crate::{run_widget, Context, Limits, Outcome};
 
 /// The grid: 20 columns of 40 pixels, 20 rows of 24 pixels on the 800 x 480 screen. A scene
@@ -413,6 +413,62 @@ pub fn reads_private(sources: &[SourceSpec], placed: &[Placed], manifests: Manif
             .is_some_and(|m| m.private)
     };
     placed.iter().flat_map(|p| p.inputs.iter()).any(|(_, target)| target == "cal" || private_source(target))
+}
+
+/// What the device has been given, for [`todo`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Given {
+    pub wifi: bool,
+    pub location: bool,
+    pub calendar: bool,
+}
+
+/// What a scene still needs from its owner, in the order to ask: `{what}`, one of `wifi`,
+/// `location`, `calendar`, `setting` (a source's blank address) and `secret`. `secrets` is the
+/// device's list of the sources' secret settings, `{id, key, label, token, set}` each.
+pub fn todo(sources: &[SourceSpec], placed: &[Placed], secrets: &Value, given: Given, manifests: Manifests) -> Vec<Value> {
+    let item = |what: &str| {
+        let mut item = Value::map();
+        item.set("what", what);
+        item
+    };
+    let mut out = Vec::new();
+    if !given.wifi {
+        out.push(item("wifi"));
+    }
+    let sources: Vec<_> =
+        sources.iter().filter_map(|s| Some((s, manifest_of(manifests, &s.script, &s.id).ok()?))).collect();
+    let blank = |s: &SourceSpec, key: &str| s.settings.get(key).and_then(Value::as_str).unwrap_or("").is_empty();
+    if !given.location && sources.iter().any(|(s, m)| m.location && blank(s, "latitude")) {
+        out.push(item("location"));
+    }
+    let reads_calendar = |p: &Placed| {
+        p.inputs.iter().any(|(_, target)| target == "cal")
+            || manifest_of(manifests, &p.script, &p.script).is_ok_and(|m| {
+                m.inputs.iter().any(|i| i.accepts == "calendar/1" && !p.inputs.iter().any(|(name, _)| *name == i.name))
+            })
+    };
+    if !given.calendar && placed.iter().any(reads_calendar) {
+        out.push(item("calendar"));
+    }
+    for (s, manifest) in &sources {
+        for setting in &manifest.settings {
+            let empty_default = matches!(&setting.kind, Kind::Site { default } if default.is_empty());
+            if empty_default && blank(s, &setting.key) {
+                let mut missing = item("setting");
+                missing.set("id", s.id.as_str()).set("key", setting.key.as_str()).set("label", setting.label.as_str());
+                out.push(missing);
+            }
+        }
+    }
+    for secret in secrets.items().iter().filter(|s| s.get("set") == Some(&Value::Bool(false))) {
+        let mut missing = item("secret");
+        for key in ["id", "key", "label", "token"] {
+            missing.set(key, secret.get(key).cloned().unwrap_or(Value::Nil));
+        }
+        out.push(missing);
+    }
+    out
 }
 
 /// The source ids whose kept data must be dropped when a scene's sources go from
