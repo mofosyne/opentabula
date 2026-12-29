@@ -1885,7 +1885,8 @@ impl Device {
         }
         self.show_settings = true;
         self.close_at = None;
-        self.menu = Menu { oem: self.shared().oem.is_some(), ..Menu::opening(!self.config.ssid.is_empty()) };
+        let oem = self.shared().oem.is_some();
+        self.menu = Menu { oem, ..Menu::opening(!self.config.ssid.is_empty()) };
         if let Some(net) = &mut self.net {
             net.power_save(false);
             net.warm_up_radio(); // so the code is truly random
