@@ -27,8 +27,16 @@ async function answer(request, path) {
     return new Response(text, { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   }
   let { status, type, body: bytes } = got.answer;
+  if (gzipped(bytes)) bytes = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   if (request.mode === "navigate" && type.startsWith("text/html")) bytes = withLinks(new TextDecoder().decode(bytes));
   return new Response(bytes, { status, headers: { "Content-Type": type, "Cache-Control": "no-store" } });
+}
+
+// The device keeps its pages gzipped, and the tunnel says only the type of what it brings. None of
+// the types the device sends otherwise starts with these two bytes.
+function gzipped(bytes) {
+  const start = new Uint8Array(bytes.buffer ?? bytes, bytes.byteOffset ?? 0, Math.min(2, bytes.byteLength));
+  return start[0] === 0x1F && start[1] === 0x8B;
 }
 
 // The pages' links start at "/", which here is the website's: they are turned as they are clicked.

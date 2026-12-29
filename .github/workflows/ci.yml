@@ -54,10 +54,16 @@ jobs:
           python3 "$gen" --flash-size 16MB partitions.csv target/partitions.bin
           python3 "$gen" target/partitions.bin
 
-      # The final link once more, with the linker's map.
+      # The linker's map: ESP-IDF's own link arguments name the file, so it is looked for.
       - name: What the firmware is made of
         run: |
           . rust/esp/env.sh
           cd rust/firmware
-          cargo rustc --release -- -C "link-arg=-Wl,-Map=$PWD/target/firmware.map"
-          ../../tools/firmware-size.py target/firmware.map
+          newest() { find "$PWD/target" -name '*.map' -size +1M -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-; }
+          map=$(newest)
+          if [ -z "$map" ]; then
+            cargo rustc --release -- -C "link-arg=-Wl,-Map=$PWD/target/firmware.map" --print link-args | grep -oE '[^ ]*-Map[^ ]*' || true
+            map=$(newest)
+          fi
+          echo "map: $map"
+          ../../tools/firmware-size.py "$map"

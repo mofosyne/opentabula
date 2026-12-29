@@ -2,7 +2,7 @@
 //! server and the API document cannot drift apart.
 
 use opentabula_script::scene::SCENE_SLOTS;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use esp_idf_svc::http::server::{Configuration, EspHttpConnection, EspHttpServer, Request};
@@ -20,7 +20,7 @@ use opentabula_core::settings::{
     accept_change, allow_reading, approved_reply, check_change, is_setup, Change, Form, PackageChange, Reply,
 };
 use opentabula_core::slots::Value;
-use opentabula_core::webapi::{self, api_document, Endpoint, Route, ROUTES};
+use opentabula_core::webapi::{api_document, Endpoint, Route, ROUTES};
 use opentabula_script::authoring;
 
 use crate::{apps, render_main, update, Secrets, Shared};
@@ -29,17 +29,18 @@ use opentabula_core::sensorlog;
 
 type Error = Box<dyn std::error::Error>;
 
-const PAGE: &str = include_str!("../../../firmware/web/index.html");
+// The pages, gzipped by build.rs; the editors have the device page's header in them.
+const PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/index.html.gz"));
 pub const SCREENS: &str = include_str!("../../../layouts/screens.json");
 // For picking a location without any outside service (tools/places.py --device).
 const PLACES: &[u8] = include_bytes!("../../../firmware/web/places.json.gz");
 const WORLD: &[u8] = include_bytes!("../../../firmware/web/world.svg.gz");
 /// The first setup, one question at a time.
-const WELCOME: &str = include_str!("../../../firmware/web/welcome.html");
+const WELCOME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/welcome.html.gz"));
 /// The same scene editor the emulator serves.
-const EDITOR: &str = include_str!("../../emulator/src/editor.html");
+const EDITOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/editor.html.gz"));
 /// The same package editor the emulator serves.
-const CODE_PAGE: &str = include_str!("../../emulator/src/code.html");
+const CODE_PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/code.html.gz"));
 /// A custom header: another site's page cannot send it without a CORS preflight,
 /// which this server does not answer.
 const CODE_HEADER: &str = "X-Code";
@@ -56,12 +57,21 @@ fn reply(request: Request<&mut EspHttpConnection>, status: u16, content_type: &s
     Ok(())
 }
 
-/// A file kept gzipped in the firmware: the browser unpacks it.
-fn reply_gzipped(request: Request<&mut EspHttpConnection>, content_type: &str, body: &[u8]) -> Result<(), Error> {
+/// A page kept gzipped in the firmware: the browser unpacks it. Never one from before an update.
+fn reply_page(request: Request<&mut EspHttpConnection>, content_type: &str, body: &[u8]) -> Result<(), Error> {
+    reply_gzipped(request, content_type, body, "no-store")
+}
+
+fn reply_gzipped(
+    request: Request<&mut EspHttpConnection>,
+    content_type: &str,
+    body: &[u8],
+    cache: &str,
+) -> Result<(), Error> {
     let headers = [
         ("Content-Type", content_type),
         ("Content-Encoding", "gzip"),
-        ("Cache-Control", "max-age=86400"),
+        ("Cache-Control", cache),
         ("X-Content-Type-Options", "nosniff"),
     ];
     request.into_response(200, None, &headers)?.write_all(body)?;
@@ -470,7 +480,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             if on_ap && !setting_up(shared, &request) {
                 return connectivity_check(shared, request);
             }
-            reply(request, 200, route.content_type, PAGE.as_bytes())
+            reply_page(request, route.content_type, PAGE)
         }
         Endpoint::Screen => match screen(shared, &code, setting_up(shared, &request)) {
             Ok(png) => reply(request, 200, route.content_type, &png),
@@ -547,7 +557,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 }
             }
         }
-        Endpoint::Welcome => reply(request, 200, route.content_type, WELCOME.as_bytes()),
+        Endpoint::Welcome => reply_page(request, route.content_type, WELCOME),
         Endpoint::Networks => {
             if !setting_up(shared, &request) {
                 return refuse(request, Reply { status: 403, message: "Only over the device's own access point, or USB." });
@@ -565,17 +575,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 .collect();
             reply(request, 200, route.content_type, to_json(&Value::from(list)).as_bytes())
         }
-        // With the device page's header, put in once.
-        Endpoint::Editor => {
-            static PAGE_WITH_HEADER: OnceLock<String> = OnceLock::new();
-            let html = PAGE_WITH_HEADER.get_or_init(|| webapi::with_header(EDITOR, PAGE, "/editor"));
-            reply(request, 200, route.content_type, html.as_bytes())
-        }
-        Endpoint::Code => {
-            static PAGE_WITH_HEADER: OnceLock<String> = OnceLock::new();
-            let html = PAGE_WITH_HEADER.get_or_init(|| webapi::with_header(CODE_PAGE, PAGE, "/code"));
-            reply(request, 200, route.content_type, html.as_bytes())
-        }
+        Endpoint::Editor => reply_page(request, route.content_type, EDITOR),
+        Endpoint::Code => reply_page(request, route.content_type, CODE_PAGE),
         Endpoint::CodeOpen | Endpoint::CodePreview | Endpoint::CodePackage | Endpoint::CodeInstall => {
             authoring_request(shared, route, request, &code)
         }
@@ -673,8 +674,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             };
             reply(request, 200, route.content_type, json.as_bytes())
         }
-        Endpoint::Places => reply_gzipped(request, route.content_type, PLACES),
-        Endpoint::WorldMap => reply_gzipped(request, route.content_type, WORLD),
+        Endpoint::Places => reply_gzipped(request, route.content_type, PLACES, "max-age=86400"),
+        Endpoint::WorldMap => reply_gzipped(request, route.content_type, WORLD, "max-age=86400"),
         Endpoint::Scenes => {
             let (slot, texts) = {
                 let s = shared.lock().unwrap();

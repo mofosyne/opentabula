@@ -2,7 +2,7 @@
 // device end of the tunnel (rust/core/examples/tunnel.rs), which asks a made-up device web
 // server. Bytes are lost and log lines mixed in on the way, as on a cable.
 // Needs Playwright: cargo build --example tunnel in rust/core, then node tools/test-tunnel.js
-const assert = require("assert"), fs = require("fs"), http = require("http"), path = require("path");
+const assert = require("assert"), fs = require("fs"), http = require("http"), path = require("path"), zlib = require("zlib");
 const { spawn } = require("child_process");
 const { chromium } = require("playwright");
 const root = path.join(__dirname, "..");
@@ -24,9 +24,12 @@ const device = http.createServer((request, response) => {
     if (request.headers["x-usb"] !== "example") { response.statusCode = 401; return response.end("not over USB"); }
     if (at === "/preview") return give("application/json", JSON.stringify({ image: "data:image/png;base64," + read("docs/screens/month.png").toString("base64") }));
     if (request.method === "POST") { posts.push({ at, code: request.headers["x-code"], body }); return give("text/plain", "Saved.\n"); }
-    if (at === "/") return give("text/html; charset=utf-8", index);
-    if (at === "/welcome") return give("text/html; charset=utf-8", read("firmware/web/welcome.html"));
-    if (at === "/editor") return give("text/html; charset=utf-8", read("rust/emulator/src/editor.html").toString().replace("<!--header-->", () => header));
+    // The device keeps these gzipped.
+    const page = (html) => { response.setHeader("Content-Encoding", "gzip"); give("text/html; charset=utf-8", zlib.gzipSync(html)); };
+    if (at === "/places.json") { response.setHeader("Content-Encoding", "gzip"); return give("application/json", read("firmware/web/places.json.gz")); }
+    if (at === "/") return page(index);
+    if (at === "/welcome") return page(read("firmware/web/welcome.html"));
+    if (at === "/editor") return page(read("rust/emulator/src/editor.html").toString().replace("<!--header-->", () => header));
     if (at === "/status.json") return give("application/json", JSON.stringify(status));
     if (at === "/screens.json") return give("application/json", JSON.stringify(screens));
     if (at === "/scenes.json") return give("application/json", JSON.stringify({ slot: 0, scenes: [screens[0].scene, null, null, null] }));
@@ -85,6 +88,9 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     const pages = page.frameLocator("#pages");
     // The first setup, and out of it to the device page.
     await pages.locator("h1:visible", { hasText: "Your Wi-Fi" }).waitFor({ timeout: 30000 });
+    // What the device keeps gzipped arrives unpacked: the list of cities too.
+    const countries = await pages.locator("body").evaluate(async () => (await (await fetch("/places.json")).json()).length);
+    assert(countries > 100, "the list of cities is readable");
     await pages.locator("#skip-all").click();
     await pages.locator("#todo-list a", { hasText: "Wi-Fi" }).click({ timeout: 30000 });
     await pages.locator("#wifi-form [name=ssid]").waitFor({ timeout: 30000 });

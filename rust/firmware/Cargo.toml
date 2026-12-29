@@ -14,6 +14,7 @@ esp-idf-svc = "0.54.2"
 log = "0.4"
 
 [build-dependencies]
+opentabula-core = { path = "../core" }
 embuild = { version = "0.33", features = ["espidf"] }
 
 [profile.release]

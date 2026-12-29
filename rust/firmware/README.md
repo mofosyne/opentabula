@@ -180,9 +180,11 @@ That writes its own partition table; settings and kept data are lost.
 What the image is made of, by part, library and piece (CI prints the same after each build):
 
 ```bash
-cargo rustc --release -- -C "link-arg=-Wl,-Map=$PWD/target/firmware.map"   # after ./build.sh, with ../esp/env.sh sourced
-../../tools/firmware-size.py target/firmware.map
+find target -name '*.map' -size +1M      # after ./build.sh
+../../tools/firmware-size.py MAP
 ```
+
+The web pages are gzipped by `build.rs` and sent so: the browser unpacks them (`curl` needs `--compressed`).
 
 ## Flash layout
 
