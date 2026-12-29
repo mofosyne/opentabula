@@ -357,7 +357,7 @@
     tab = TABS.includes(asked) ? asked : "home";
     showTab();
     if (tab === "data") loadData();
-    if (tab === "screens") loadScreens();
+    if (tab === "screens") queueMicrotask(loadScreens);  // the first time, once the script below has run
     if (tab === "log") loadLog();
   }
   addEventListener("hashchange", route);

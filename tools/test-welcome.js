@@ -147,6 +147,11 @@ const device = http.createServer((request, response) => {
     assert.deepEqual(await page.locator("#todo-list li").allTextContents(),
       ["Wi-Fi", "Your location, for the forecast", "Home Assistant address (ha)", "Long-lived token (ha)"]);
     await shot("8-home");
+    // The Screens tab opened by its address, not from another tab.
+    await page.goto("about:blank");
+    await page.goto(`http://127.0.0.1:${port}/#tab=screens`);
+    await page.locator("#ready-screens article").first().waitFor();
+    assert.equal(await page.locator("#ready-screens article").count(), screens.length);
     assert(!overtaken, "a change was sent while another was being applied");
     assert.deepEqual(errors, []);
     console.log("ok");

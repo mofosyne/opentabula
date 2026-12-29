@@ -57,7 +57,7 @@
   {
     "id": "weather",
     "name": "Weather",
-    "about": "Today and the next four days, filling the screen.",
+    "about": "Today and the coming days, filling the screen.",
     "needs": ["location"],
     "scene": {
       "grid": [40, 24],
