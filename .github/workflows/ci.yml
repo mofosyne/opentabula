@@ -45,3 +45,11 @@ jobs:
           size=$(stat -c %s target/opentabula.bin)
           echo "image: $size bytes"
           [ "$size" -lt $((0x400000)) ]
+
+      - name: Check the partition table
+        run: |
+          . rust/esp/env.sh
+          cd rust/firmware
+          gen="$IDF_PATH/components/partition_table/gen_esp32part.py"
+          python3 "$gen" --flash-size 16MB partitions.csv target/partitions.bin
+          python3 "$gen" target/partitions.bin

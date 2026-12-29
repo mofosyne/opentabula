@@ -21,8 +21,8 @@ rust/firmware/flash.sh
 
 That builds and writes the application; settings and kept data stay. Use it, not plain
 `cargo build`, which can link old C code with new Rust code. Once, when coming from the C++
-firmware, write the bootloader and partition table too (settings stay, kept data starts
-empty):
+firmware or from a build before 2026-12-29, write the bootloader and partition table too
+(settings start empty):
 
 ```bash
 rust/firmware/flash.sh full

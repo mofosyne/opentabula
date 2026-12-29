@@ -163,7 +163,7 @@ Needs the setup in [rust/esp](../esp/README.md) (Rust for
 Xtensa, PlatformIO's ESP-IDF).
 
 ```bash
-./flash.sh full   # once, coming from the C++ firmware: bootloader, partition table, app
+./flash.sh full   # once, coming from the C++ firmware or a table before 2026-12-29: bootloader, partition table, app
 ./flash.sh        # after that: the app only; settings and kept data stay
 ```
 
@@ -172,7 +172,7 @@ notice changes in our C files (the Lua host) and links old C code, which crashed
 the board on 2026-12-02.
 
 Back to the C++ firmware: `pio run -d ../../firmware -e opentabula -t upload`.
-That writes its own partition table; the settings stay, kept data is lost.
+That writes its own partition table; settings and kept data are lost.
 
 ## Flash layout
 
@@ -180,9 +180,8 @@ That writes its own partition table; the settings stay, kept data is lost.
 
 | Partition | Size | Holds |
 |---|---|---|
-| `nvs` | 20 KB | Settings, at the C++ firmware's place and format |
 | `otadata`, `app0`, `app1` | 4 MB each app | Two app slots, for over-the-air updates |
-| `coredump` | 64 KB | Reserved for crash dumps; not used |
+| `nvs` | 64 KB | Settings and the saved scenes. Until 2026-12-29 it was 20 KB at `0x9000`; a device updated only over Wi-Fi still has that |
 | `keep` | 1 MB | Kept data sets (NVS): survives power cuts mid-write, spreads wear, one key per data set, written only when it changes |
 | `packages` | about 6.9 MB | Packages, in 16 fixed places (`pkgstore.rs`; no file system): checked against their hash when loaded |
 

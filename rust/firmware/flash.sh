@@ -4,7 +4,8 @@
 #                     (once, "full" is needed for a bootloader that can roll back)
 #   ./flash.sh full   bootloader, partition table (partitions.csv) and the
 #                     application; needed once, when coming from the C++
-#                     firmware. Settings stay (same place); kept data starts empty.
+#                     firmware or from a table before 2026-12-29 (settings
+#                     moved then, so they start empty that once).
 # Needs ../esp/env.sh (Rust for Xtensa, PlatformIO's ESP-IDF).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -44,8 +45,9 @@ out=target/xtensa-esp32s3-espidf/release
 esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB -o target/opentabula.bin "$out/opentabula"
 if [ "${1:-}" = full ]; then
   python3 "$idf/components/partition_table/gen_esp32part.py" --flash-size 16MB partitions.csv target/partitions.bin
-  # otadata is erased so the bootloader starts app0.
-  esptool.py --chip esp32s3 --port "$port" erase_region 0xe000 0x2000
+  # otadata is erased so the bootloader starts app0, and before it the place settings had
+  # until 2026-12-29: a Wi-Fi password must not stay behind there.
+  esptool.py --chip esp32s3 --port "$port" erase_region 0x9000 0x7000
   esptool.py --chip esp32s3 --port "$port" write_flash --flash_mode dio --flash_freq 80m --flash_size 16MB \
     0x0 "$out/bootloader.bin" 0x8000 target/partitions.bin 0x10000 target/opentabula.bin
 else

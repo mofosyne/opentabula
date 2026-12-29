@@ -23,10 +23,10 @@ memory, which do not. The bars are to scale.</p>
 <span><i class="swatch free"></i>Empty</span></p>
 <div class="mem" role="img" aria-label="Map of the 16 MB of flash, to scale. The table below has the same figures.">
   <div style="flex-grow:64" title="Start-up area, 64 KB: enlarged below"><i class="s1"></i></div>
-  <div style="flex-grow:2759.75" title="First program slot: firmware, 2.7 MB"><i class="s1"></i><span>Firmware<br><small>2.7 MB</small></span></div>
-  <div style="flex-grow:1336.25" title="First program slot: 1.3 MB of room to grow"><i class="free"></i></div>
+  <div style="flex-grow:2954" title="First program slot: firmware, 2.9 MB"><i class="s1"></i><span>Firmware<br><small>2.9 MB</small></span></div>
+  <div style="flex-grow:1142" title="First program slot: 1.1 MB of room to grow"><i class="free"></i></div>
   <div style="flex-grow:4096" title="Second program slot, 4 MB: updates over Wi-Fi"><i class="s2"></i><span>Update slot<br><small>4 MB</small></span></div>
-  <div style="flex-grow:64" title="Reserved for crash dumps, 64 KB: not used"><i class="free"></i></div>
+  <div style="flex-grow:64" title="Settings and screens, 64 KB"><i class="s2"></i></div>
   <div style="flex-grow:1024" class="tight" title="Kept data, 1 MB"><i class="s2"></i><span>Kept<br><small>1 MB</small></span></div>
   <div style="flex-grow:7040" title="Packages, 6.9 MB: 16 places"><i class="s2"></i><span>Packages<br><small>6.9 MB, 16 places</small></span></div>
 </div>
@@ -35,7 +35,7 @@ memory, which do not. The bars are to scale.</p>
   <div style="flex-grow:20.4375" title="Bootloader, 20 KB"><i class="s1"></i><span>Bootloader<br><small>20 KB</small></span></div>
   <div style="flex-grow:11.5625" title="Room for the bootloader, 12 KB"><i class="free"></i></div>
   <div style="flex-grow:4" title="Partition table, 4 KB"><i class="s1"></i></div>
-  <div style="flex-grow:20" title="Settings, 20 KB"><i class="s2"></i><span>Settings<br><small>20 KB</small></span></div>
+  <div style="flex-grow:20" title="Unused, 20 KB: settings were here until 29 December 2026"><i class="free"></i><span>Unused<br><small>20 KB</small></span></div>
   <div style="flex-grow:8" title="Boot selector, 8 KB"><i class="s1"></i><span>Selector<br><small>8 KB</small></span></div>
 </div>
 
@@ -43,18 +43,18 @@ memory, which do not. The bars are to scale.</p>
   <tr><th>Part</th><th>Starts at</th><th>Size</th><th>Holds</th></tr>
   <tr><td class="nowrap"><i class="swatch s1"></i>Bootloader</td><td><code>0x0</code></td><td class="nowrap">32 KB</td><td>Starts the firmware, and goes back to the previous one if an update fails. Uses 20 KB.</td></tr>
   <tr><td class="nowrap"><i class="swatch s1"></i>Partition table</td><td><code>0x8000</code></td><td class="nowrap">4 KB</td><td>This layout.</td></tr>
-  <tr><td class="nowrap"><i class="swatch s2"></i>Settings</td><td><code>0x9000</code></td><td class="nowrap">20 KB</td><td>Wi-Fi name and password, location, calendar address, scenes, schedule.</td></tr>
+  <tr><td class="nowrap"><i class="swatch free"></i>Unused</td><td><code>0x9000</code></td><td class="nowrap">20 KB</td><td>Settings were here until 29 December 2026. The installer blanks it.</td></tr>
   <tr><td class="nowrap"><i class="swatch s1"></i>Boot selector</td><td><code>0xE000</code></td><td class="nowrap">8 KB</td><td>Which program slot to start. The installer writes it blank, so the first one starts.</td></tr>
-  <tr><td class="nowrap"><i class="swatch s1"></i>Program slot 1</td><td><code>0x10000</code></td><td class="nowrap">4 MB</td><td>The firmware, 2.7 MB, with every built-in widget, font and web page.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s1"></i>Program slot 1</td><td><code>0x10000</code></td><td class="nowrap">4 MB</td><td>The firmware, 2.9 MB, with every built-in widget, font and web page.</td></tr>
   <tr><td class="nowrap"><i class="swatch s2"></i>Program slot 2</td><td><code>0x410000</code></td><td class="nowrap">4 MB</td><td>An update over Wi-Fi goes to the slot not in use, so the working one is still there if it fails.</td></tr>
-  <tr><td class="nowrap"><i class="swatch free"></i>Crash dumps</td><td><code>0x810000</code></td><td class="nowrap">64 KB</td><td>Reserved; nothing is written there today.</td></tr>
+  <tr><td class="nowrap"><i class="swatch s2"></i>Settings</td><td><code>0x810000</code></td><td class="nowrap">64 KB</td><td>Wi-Fi name and password, location, calendar address, your five screens, schedule. A device updated only over Wi-Fi still has them in 20 KB at <code>0x9000</code>.</td></tr>
   <tr><td class="nowrap"><i class="swatch s2"></i>Kept data</td><td><code>0x820000</code></td><td class="nowrap">1 MB</td><td>The last forecast and feeds, the sensor log, tokens given to sources, the list of packages, and the calendar if you choose.</td></tr>
   <tr><td class="nowrap"><i class="swatch s2"></i>Packages</td><td><code>0x920000</code></td><td class="nowrap">6.9 MB</td><td>Up to 16 packages you approved, 400 KB each at most.</td></tr>
 </table>
 
 <h3>Updating, erasing and privacy</h3>
 <ul>
-  <li><strong>Updating with "erase" off</strong> rewrites only the blue parts. Settings, kept data and packages stay.</li>
+  <li><strong>Updating with "erase" off</strong> rewrites only the blue parts. Settings, kept data and packages stay (but see <a href="install.html">Install</a> if you come from a version before 29 December 2026).</li>
   <li><strong>Erasing</strong> clears all 16 MB first, so settings and passwords are gone too. Do this before giving the device away.</li>
   <li><strong>The flash is not encrypted.</strong> Someone holding the device can read the Wi-Fi password, the calendar address and tokens from it over USB.</li>
   <li>Calendar events are written to flash only if you turn that on. Otherwise they are in working memory, and in the sleep memory below.</li>
@@ -96,8 +96,8 @@ cut clears it.</p>
 <h2>Where the figures come from</h2>
 <p>Flash places and sizes are from the
 <a href="https://github.com/mofosyne/opentabula/blob/main/rust/firmware/partitions.csv">partition table</a>. The
-firmware, code and data sizes are from the build of 2026-12-24 and change a little with each version. Free memory was
-read once from a device on Wi-Fi the same day: 132 KB internal and 7.7 MB of PSRAM, between tasks. A secure connection or a
+firmware size is from the build of 2026-12-29, code and data sizes from 2026-12-24; they change a little with each version. Free memory was
+read once from a device on Wi-Fi on 2026-12-24: 132 KB internal and 7.7 MB of PSRAM, between tasks. A secure connection or a
 script takes more for a moment; the lowest point has not been measured.</p>
 <p class="muted">All this is for the Seeed TRMNL 7.5" kit, the only
 <a href="https://github.com/mofosyne/opentabula/tree/main/docs/boards/seeed-ee04">board</a> supported so far.</p>

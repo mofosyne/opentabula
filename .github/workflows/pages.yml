@@ -49,8 +49,9 @@ jobs:
           python3 "$IDF_PATH/components/partition_table/gen_esp32part.py" --flash-size 16MB \
             partitions.csv target/image/partitions.bin
           cp $out/bootloader.bin target/image/bootloader.bin
-          # A blank boot selector (otadata), so the bootloader starts the first app.
-          head -c 8192 /dev/zero | tr '\0' '\377' > target/image/otadata.bin
+          # A blank boot selector (otadata), so the bootloader starts the first app, and before it
+          # the place settings had until 2026-12-29: a Wi-Fi password must not stay behind there.
+          head -c 28672 /dev/zero | tr '\0' '\377' > target/image/blank.bin
           ls -l target/image
           # The app must fit its 4 MB slot (partitions.csv).
           size=$(stat -c %s target/image/firmware.bin)
@@ -88,7 +89,7 @@ jobs:
           cp -r package/dist/web/* _site/esp-web-tools/
           cp package/LICENSE _site/esp-web-tools/ 2>/dev/null || true
           image=rust/firmware/target/image
-          cp $image/bootloader.bin $image/partitions.bin $image/otadata.bin $image/firmware.bin _site/firmware/
+          cp $image/bootloader.bin $image/partitions.bin $image/blank.bin $image/firmware.bin _site/firmware/
           version="$(date -u +%Y-%m-%d)-$(git rev-parse --short HEAD)"
           # improv_wait_time 0: do not look for Improv (Wi-Fi setup over serial), which the firmware lacks.
           cat > _site/firmware/manifest.json <<JSON
@@ -103,7 +104,7 @@ jobs:
                 "parts": [
                   { "path": "bootloader.bin", "offset": 0 },
                   { "path": "partitions.bin", "offset": 32768 },
-                  { "path": "otadata.bin", "offset": 57344 },
+                  { "path": "blank.bin", "offset": 36864 },
                   { "path": "firmware.bin", "offset": 65536 }
                 ]
               }

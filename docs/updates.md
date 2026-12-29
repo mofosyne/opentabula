@@ -74,7 +74,9 @@ build `a87be2a`, kept after its trial; a second request refused while one waits.
 the page's buttons in a browser; the "up to date" answer (PC tests only); a download cut off.
 
 **Proposed:** a CI size budget of 3 MB. An update replaces only the app, so any change to the
-partition table has to go out by USB. No change is planned.
+partition table has to go out by USB. One did, on 2026-12-29: settings moved from 20 KB at `0x9000` to 64 KB at
+`0x810000`, as five large scenes did not fit. New firmware finds them by name, so it runs on either table; a device
+updated over Wi-Fi keeps the 20 KB until it is installed over USB, which starts its settings empty that once.
 
 ### Room for signing
 

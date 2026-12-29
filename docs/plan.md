@@ -290,7 +290,7 @@ Battery life ([power.md](boards/seeed-ee04/power.md#measuring)), over-the-air up
 request size limits. The 16 MB partition table is set (2026-12-01,
 `rust/firmware/partitions.csv`): two 4 MB app slots for over-the-air updates,
 1 MB of NVS for kept data, about 6.9 MB of FAT for packages, the C++
-firmware's settings area unchanged.
+firmware's settings area unchanged (moved and enlarged to 64 KB on 2026-12-29).
 
 ## Risks
 

@@ -47,6 +47,9 @@
   press the middle button to wake it first. Plugged into a computer, it stays awake.</li>
   <li>If no port appears, or installing fails, put the board in download mode: hold <kbd>BOOT</kbd> on the XIAO module, tap <kbd>RESET</kbd>, release <kbd>BOOT</kbd>. Then connect again. Press <kbd>RESET</kbd> after flashing.</li>
   <li>The installer offers to <strong>erase the device</strong>. Erasing removes saved Wi-Fi and settings; leave it off to keep them when updating.</li>
+  <li><strong>Coming from a version before 29 December 2026?</strong> Settings moved to a larger place, so this once they start
+  empty whatever you choose: Wi-Fi, location, calendar and screens. Erase the device, then set it up again. Updating over
+  Wi-Fi keeps them, in the older, smaller place.</li>
 </ul>
 
 <h2 id="setup">Set up</h2>
@@ -60,11 +63,11 @@ address shown after a short press of the middle button.</p>
 <p>To return to TRMNL's firmware, use <a href="https://usetrmnl.com/flash">TRMNL's web flasher</a> (DIY Kit firmware).</p>
 
 <h2>What gets written</h2>
-<p>The bootloader, the partition table, a blank boot selector and the firmware: about 2.7 MB of the 16 MB. Saved
+<p>The bootloader, the partition table, a blank boot selector and the firmware: about 2.9 MB of the 16 MB. Saved
 settings, kept data and packages are only touched if you choose to erase.
 <a href="memory.html">See the map of flash and memory</a>.</p>
 <p class="muted">The firmware is the Rust one, built from the <code>main</code> branch by GitHub Actions. A device
-that runs the older C++ firmware keeps its settings (leave "erase" off). The installer is
+that ran the older C++ firmware is set up again. The installer is
 <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> (Apache-2.0), served from this site.</p>
 </main>
 <footer>OpenTabula · <a href="https://github.com/mofosyne/opentabula">source on GitHub</a></footer>
