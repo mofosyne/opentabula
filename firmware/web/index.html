@@ -207,11 +207,24 @@
   <form data-path="/settings/status-bar" id="status-bar-form" hidden>
     <fieldset><legend>Status bar</legend>
       <p>A line across the bottom of the screen, over the scene: OpenTabula, when the data was updated, the
-        battery, and the credit the data asks for. A low or empty battery is said there whatever this is.</p>
+        battery, a box for each of your screens, and the credit the data asks for. A low or empty battery is said there whatever this is.</p>
       <label>Show it <select name="mode" id="status-bar">
         <option value="always">always</option>
         <option value="press">for a minute after a button press</option>
         <option value="off">only for a low battery</option>
+      </select></label>
+      <button>Save</button>
+      <p class="result" role="status"></p>
+    </fieldset>
+  </form>
+  <form data-path="/settings/home-after" id="home-after-form" hidden>
+    <fieldset><legend>Buttons</legend>
+      <p>The top and bottom buttons go through your screens: 4, 5, <strong>1 (home)</strong>, 2, 3. The home
+        screen, or the one the schedule has put up, then comes back by itself.</p>
+      <label>Go home after <select name="mode" id="home-after">
+        <option value="10">10 minutes</option>
+        <option value="60">an hour</option>
+        <option value="never">never: stay on the screen chosen</option>
       </select></label>
       <button>Save</button>
       <p class="result" role="status"></p>
@@ -416,7 +429,7 @@
     when.setAttribute("aria-label", "Time");
     const which = document.createElement("select");
     which.setAttribute("aria-label", "Scene");
-    for (let n = 1; n <= 4; n++) which.add(new Option(`Scene ${n}`, n, false, String(n) === scene));
+    for (let n = 1; n <= 5; n++) which.add(new Option(`Scene ${n}`, n, false, String(n) === scene));
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "Remove";
@@ -506,6 +519,7 @@
       "Calendar": s => s.calendar_set ? "set" : "none",
       "Device name": s => s.name ? s.name + ".local" : s.hostname + ".local",
       "Status bar": s => ({ press: "after a press", always: "always", off: "off" })[s.status_bar],
+      "Buttons": s => ({ never: "stay on the screen chosen", 10: "home after 10 minutes", 60: "home after an hour" })[s.home_after],
       "Wi-Fi": s => s.access_point ? "own access point" : s.ssid,
       "Firmware": s => s.firmware_version,
     };
@@ -589,12 +603,13 @@
     }
   }
   // The simple way to choose what shows: ready-made screens as they are, and the owner's own
-  // scenes. The device keeps four scenes; a ready-made one takes the place of the ready-made one
+  // scenes. The device keeps five scenes; a ready-made one takes the place of the ready-made one
   // on the screen, or a free place, never that of a scene the owner made without asking.
   const NEEDS = { location: "your location", calendar: "a calendar", feed: "a feed address",
-    "home assistant": "a Home Assistant address and token", ntfy: "an ntfy topic", "server mode": "server mode, on mains power" };
+    "home assistant": "a Home Assistant address and token", ntfy: "an ntfy topic", "server mode": "server mode, on mains power",
+    "bin days": "your bin days", "fire district": "your fire district (Victoria, Australia)" };
   // These are settings of the scene itself, so such a screen starts in the editor.
-  const SET_IN_EDITOR = ["feed", "home assistant", "ntfy"];
+  const SET_IN_EDITOR = ["feed", "home assistant", "ntfy", "bin days"];
   const pictures = new Map();
   let ready = null, places = null, drawingPictures = false;
   // The same text for the same scene, whatever the order of its keys; empty parts do not count.
@@ -906,6 +921,9 @@
       const bar = document.getElementById("status-bar-form");
       if (bar.hidden && "status_bar" in status) document.getElementById("status-bar").value = status.status_bar;
       bar.hidden = !("status_bar" in status);
+      const home = document.getElementById("home-after-form");
+      if (home.hidden && "home_after" in status) document.getElementById("home-after").value = status.home_after;
+      home.hidden = !("home_after" in status);
       showSchedule(status.schedule ?? "");
       showTodo(status.todo ?? []);
       syncGroups(status);

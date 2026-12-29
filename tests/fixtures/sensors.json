@@ -12,6 +12,8 @@
  "wifi_on": false,
  "wifi_off_s": 3600,
  "wifi_rssi": -62,
+ "screen": 1,
+ "screens": [4, 5, 1, 2, 3],
  "last_fetch": "ok",
  "fetched_at": "09:00",
  "history": {

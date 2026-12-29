@@ -50,6 +50,11 @@ pub struct Config {
     /// When the status bar shows, as `opentabula_core::settings::StatusBar` names it; empty
     /// for the default (always).
     pub status_bar: String,
+    /// When the home screen comes back after a button press, as
+    /// `opentabula_core::scenesched::home_after` reads it; empty for the default.
+    pub home_after: String,
+    /// The buttons left the home screen: a restart goes back to it.
+    pub away: bool,
     /// The owner has chosen a location; otherwise it is only the default.
     pub location_set: bool,
     /// The welcome was skipped (`Device::welcome_due`).
@@ -96,7 +101,7 @@ fn double(handle: &Handle, key: &CStr) -> Option<f64> {
     (ok == sys::ESP_OK && len == 8).then(|| f64::from_le_bytes(buffer)).filter(|v| v.is_finite())
 }
 
-const SCENE_KEYS: [&CStr; SCENE_SLOTS] = [c"sc0", c"sc1", c"sc2", c"sc3"];
+const SCENE_KEYS: [&CStr; SCENE_SLOTS] = [c"sc0", c"sc1", c"sc2", c"sc3", c"sc4"];
 
 pub fn load() -> Config {
     let handle = open(false);
@@ -125,6 +130,8 @@ pub fn load() -> Config {
         calendar_every: get(c"ce").unwrap_or_default(),
         calendar_keep: get(c"ck").as_deref() == Some("1"),
         status_bar: get(c"sb").unwrap_or_default(),
+        home_after: get(c"ha").unwrap_or_default(),
+        away: get(c"aw").as_deref() == Some("1"),
         // Not known of a device set up before this was kept: taken as chosen, not to nag.
         location_set: match get(c"ls") {
             Some(set) => set == "1",
@@ -169,6 +176,8 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"ce", &config.calendar_every)?;
     text(c"ck", if config.calendar_keep { "1" } else { "" })?;
     text(c"sb", &config.status_bar)?;
+    text(c"ha", &config.home_after)?;
+    text(c"aw", if config.away { "1" } else { "" })?;
     text(c"ls", if config.location_set { "1" } else { "0" })?;
     text(c"wl", if config.welcomed { "1" } else { "" })?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })

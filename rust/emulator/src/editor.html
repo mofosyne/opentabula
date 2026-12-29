@@ -1494,9 +1494,9 @@ async function start() {
   }
   const scene = Number(wanted?.get("scene") ?? -1);
   let draft = readDraft();
-  const another = wanted?.get("screen") || (scene in [0, 1, 2, 3] && scene !== draft?.slot);
+  const another = wanted?.get("screen") || (scene in [0, 1, 2, 3, 4] && scene !== draft?.slot);
   if (draft && another && confirm("The editor has changes you have not saved. Throw them away?")) draft = null;
-  if (scene in [0, 1, 2, 3] && !draft) slot = scene;
+  if (scene in [0, 1, 2, 3, 4] && !draft) slot = scene;
   await loadScene();
   await loadScreens();
   if (draft) {

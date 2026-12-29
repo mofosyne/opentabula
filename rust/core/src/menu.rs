@@ -40,7 +40,8 @@ pub enum Item {
 impl Page {
     pub fn items(self) -> &'static [Item] {
         match self {
-            Page::Main => &[Item::Phone, Item::Fetch, Item::Update, Item::Details, Item::Reset, Item::Close],
+            // Fetch first: the middle button pressed twice fetches and goes home.
+            Page::Main => &[Item::Fetch, Item::Phone, Item::Update, Item::Details, Item::Reset, Item::Close],
             Page::Welcome => &[Item::Phone, Item::Look],
             Page::Details => &[Item::Back],
             // Back first: it is the one marked when the page opens.
@@ -73,6 +74,15 @@ pub struct Menu {
 }
 
 impl Menu {
+    /// As it opens: on "Fetch now", or on the phone setup while there is no network to fetch from.
+    pub fn opening(has_network: bool) -> Menu {
+        let mut menu = Menu::default();
+        if !has_network {
+            menu.go(Page::Main, Item::Phone);
+        }
+        menu
+    }
+
     pub fn marked(&self) -> Item {
         let items = self.page.items();
         items[self.at.min(items.len() - 1)]
@@ -161,10 +171,11 @@ mod tests {
     #[test]
     fn moves_and_chooses() {
         let mut m = Menu::default();
-        assert_eq!(m.marked(), Item::Phone);
-        assert_eq!(m.press(MIDDLE, Short), Action::OpenAccessPoint);
-        assert_eq!(m.press(BOTTOM, Short), Action::Redraw);
+        assert_eq!(m.marked(), Item::Fetch);
         assert_eq!(m.press(MIDDLE, Short), Action::Fetch);
+        assert_eq!(m.press(BOTTOM, Short), Action::Redraw);
+        assert_eq!(m.press(MIDDLE, Short), Action::OpenAccessPoint);
+        assert_eq!(Menu::opening(false).marked(), Item::Phone);
         m.press(BOTTOM, Short);
         assert_eq!(m.press(MIDDLE, Short), Action::Update);
         m.press(BOTTOM, Short);
@@ -177,7 +188,7 @@ mod tests {
         m.press(TOP, Short); // round to the end
         assert_eq!(m.press(MIDDLE, Short), Action::Close);
         m.press(BOTTOM, Short);
-        assert_eq!(m.marked(), Item::Phone);
+        assert_eq!(m.marked(), Item::Fetch);
         assert_eq!(m.press(MIDDLE, Hold), Action::OpenAccessPoint);
     }
 

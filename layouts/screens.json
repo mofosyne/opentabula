@@ -16,6 +16,45 @@
     }
   },
   {
+    "id": "notices",
+    "name": "Weather and notices",
+    "about": "The date large with the day's most important alert, the weather now, and a week of columns from today with poor air and bin days under each day. Type your bin days in at the Bin days source. A reminder, not a warning service.",
+    "needs": ["location", "bin days"],
+    "scene": {
+      "grid": [40, 24],
+      "sources": [
+        { "id": "forecast", "script": "../sources/open-meteo.lua", "every_minutes": 180 },
+        { "id": "air", "script": "../sources/air-quality.lua" },
+        { "id": "bins", "script": "../sources/bin-weeks.lua" }
+      ],
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [14, 7], "inputs": { "bins": "bins", "air": "air" }, "settings": { "indoor": false } },
+        { "script": "../widgets/now.lua", "at": [14, 0], "size": [6, 7], "inputs": { "weather": "forecast", "air": "air" }, "settings": { "today": false, "indoor": false } },
+        { "script": "../widgets/days.lua", "at": [0, 7], "size": [20, 13], "inputs": { "weather": "forecast", "bins": "bins", "air": "air" }, "settings": { "days": 7, "icons": false, "today": true }, "border": "top" }
+      ]
+    }
+  },
+  {
+    "id": "notices-victoria",
+    "name": "Weather and notices (Victoria)",
+    "about": "The date large with the day's most important alert, the weather now, and a week of columns from today with fire danger and total fire bans (CFA, Victoria, Australia), poor air and bin days under each day. Type your bin days in at the Bin days source. A reminder, not a warning service.",
+    "needs": ["location", "bin days", "fire district"],
+    "scene": {
+      "grid": [40, 24],
+      "sources": [
+        { "id": "forecast", "script": "../sources/open-meteo.lua", "every_minutes": 180 },
+        { "id": "air", "script": "../sources/air-quality.lua" },
+        { "id": "bins", "script": "../sources/bin-weeks.lua" },
+        { "id": "fire", "script": "../sources/cfa-fire.lua" }
+      ],
+      "widgets": [
+        { "script": "../widgets/clock.lua", "at": [0, 0], "size": [14, 7], "inputs": { "bins": "bins", "fire": "fire", "air": "air" }, "settings": { "indoor": false } },
+        { "script": "../widgets/now.lua", "at": [14, 0], "size": [6, 7], "inputs": { "weather": "forecast", "air": "air" }, "settings": { "today": false, "indoor": false } },
+        { "script": "../widgets/days.lua", "at": [0, 7], "size": [20, 13], "inputs": { "weather": "forecast", "bins": "bins", "fire": "fire", "air": "air" }, "settings": { "days": 7, "icons": false, "today": true }, "border": "top" }
+      ]
+    }
+  },
+  {
     "id": "weather",
     "name": "Weather",
     "about": "Today and the next four days, filling the screen.",

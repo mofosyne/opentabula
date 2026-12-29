@@ -303,6 +303,8 @@ pub struct Carried {
     /// Seconds until the calendar is due, and its failed fetches in a row.
     pub calendar_in: i64,
     pub calendar_failures: u32,
+    /// Seconds until the home screen comes back, after a button left it.
+    pub home_in: Option<i64>,
     /// The built-in data the screen reads.
     pub uses: Uses,
     /// Seconds since the last sensor reading, if there was one.
@@ -377,6 +379,7 @@ impl Carried {
             .set("drawn_stale", self.drawn_stale)
             .set("calendar_in", self.calendar_in)
             .set("calendar_failures", i64::from(self.calendar_failures))
+            .set("home_in", self.home_in)
             .set("uses_calendar", self.uses.calendar)
             .set("uses_sensors", self.uses.sensors)
             .set("uses_clock", self.uses.clock)
@@ -453,6 +456,7 @@ impl Carried {
             drawn_stale: matches!(v.get("drawn_stale"), Some(Value::Bool(true))),
             calendar_in: int(v, "calendar_in").unwrap_or(0),
             calendar_failures: count(v, "calendar_failures"),
+            home_in: int(v, "home_in"),
             uses: Uses {
                 calendar: !matches!(v.get("uses_calendar"), Some(Value::Bool(false))),
                 sensors: !matches!(v.get("uses_sensors"), Some(Value::Bool(false))),
@@ -673,6 +677,7 @@ mod tests {
             drawn_stale: true,
             calendar_in: 40_000,
             calendar_failures: 1,
+            home_in: Some(540),
             uses: Uses { calendar: true, sensors: true, clock: true },
             reading_age: Some(12),
             readings: vec![Reading {

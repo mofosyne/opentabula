@@ -31,7 +31,7 @@ const device = http.createServer((request, response) => {
       setTimeout(() => { status.busy = false; apply(at, body); }, 900);
       return give("text/plain", "Saved.\n");
     }
-    const answers = { "/status.json": status, "/widgets.json": widgets, "/screens.json": [], "/scenes.json": { slot: 0, scenes: [scene, null, null, null] },
+    const answers = { "/status.json": status, "/widgets.json": widgets, "/screens.json": [], "/scenes.json": { slot: 0, scenes: [scene, null, null, null, null] },
       "/secrets.json": { settings: secrets, saved: [] } };
     if (answers[at]) return give("application/json", JSON.stringify(answers[at]));
     if (at === "/editor") return give("text/html; charset=utf-8", read("rust/emulator/src/editor.html").toString().replace("<!--header-->", '<a href="/#tab=settings">Settings</a>'));

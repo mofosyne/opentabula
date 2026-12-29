@@ -31,6 +31,7 @@ pub enum Endpoint {
     Password,
     Name,
     StatusBar,
+    HomeAfter,
     Export,
     Import,
     Firmware,
@@ -58,7 +59,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 45] = [
+pub const ROUTES: [Route; 46] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -190,14 +191,14 @@ pub const ROUTES: [Route; 45] = [
         post: false,
         path: "/scenes.json",
         content_type: "application/json",
-        doc: "The saved scenes: `{slot, scenes: [SCENE or null, 4 of them]}`; `slot` is the one shown. A scene posted to `/settings/scene` with `\"slot\": N` (0 to 3) is kept there and shown; without it, it replaces the shown one. No widgets removes slot 1 to 3, and puts slot 0 back to the default scene (Indoors and out). The top and bottom buttons switch between saved scenes.",
+        doc: "The saved scenes: `{slot, scenes: [SCENE or null, 5 of them]}`; `slot` is the one shown. A scene posted to `/settings/scene` with `\"slot\": N` (0 to 4) is kept there and shown; without it, it replaces the shown one. No widgets removes slot 1 to 3, and puts slot 0 back to the default scene (Indoors and out). The top and bottom buttons switch between saved scenes.",
     },
     Route {
         endpoint: Endpoint::Schedule,
         post: true,
         path: "/settings/schedule",
         content_type: "text/plain; charset=utf-8",
-        doc: "Field `schedule`: rules joined by `;`, each `DAYS HH:MM SCENE` (days 1 Monday to 7 Sunday, scene 1 to 4), 8 at most; empty removes them. The scene stays until the next rule, and a button press holds until then. Read back as `schedule` in `status.json`.",
+        doc: "Field `schedule`: rules joined by `;`, each `DAYS HH:MM SCENE` (days 1 Monday to 7 Sunday, scene 1 to 5), 8 at most; empty removes them. The scene stays until the next rule, and a button press holds until then. Read back as `schedule` in `status.json`.",
     },
     Route {
         endpoint: Endpoint::Screens,
@@ -282,6 +283,13 @@ pub const ROUTES: [Route; 45] = [
         path: "/settings/status-bar",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `mode`: when the status bar shows across the bottom row of the screen, over the scene: `press` (for a while after a button press on the main screen), `always` (the default), or `off`. A low or empty battery says so there whatever the mode. Read back as `status_bar` in `status.json`.",
+    },
+    Route {
+        endpoint: Endpoint::HomeAfter,
+        post: true,
+        path: "/settings/home-after",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Field `mode`: how long after a press of the top or bottom button the home screen (scene 1, or the one the schedule has put up) comes back by itself: `10` (minutes, the default), `60`, or `never`. Read back as `home_after` in `status.json`.",
     },
     Route {
         endpoint: Endpoint::Preview,

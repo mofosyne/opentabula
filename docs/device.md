@@ -24,12 +24,20 @@ bottom button moves down and the middle button chooses:
 
 | Row | What it does |
 |---|---|
+| Fetch now | Goes to the home screen and fetches its data (at most once a minute). When that is done, the menu closes by itself after a few seconds |
 | Set up from a phone | Starts the [access point](#access-point) |
-| Fetch now | Fetches everything (at most once a minute) |
 | Update firmware | Asks the project's website for newer firmware, downloads it, and installs it once you hold the top button |
 | Device details | IP address, name, Wi-Fi, signal, location, last update, battery, firmware version |
 | Reset... | Opens the [reset page](#reset) |
 | Close | Back to your screen |
+
+"Fetch now" is the first row, so pressing the middle button twice goes home and fetches. Without a saved
+network the menu opens on "Set up from a phone".
+
+The top and bottom buttons go through your saved screens, five at most, with home in the middle:
+4, 5, **1 (home)**, 2, 3. The boxes in the status bar show where you are. After 10 minutes the home screen
+comes back by itself; choose an hour or never under Settings, Buttons. Home is screen 1, or the one the
+schedule has put up. A screen chosen on the web page stays until a button is used.
 
 Each move takes about a second. Several quick presses are taken together.
 Holding the middle button for 2 seconds starts the access point from any screen but the reset page.
@@ -144,7 +152,6 @@ only if the board is already in that mode: hold **BOOT**, tap **RESET**, release
 - Deep sleep is new; battery life in normal use is not measured ([sleep.md](sleep.md)).
 - The access point does not start by itself when the saved network is missing:
   hold the middle button for 2 seconds (or choose "Set up from a phone" in the settings menu).
-  Top and bottom buttons switch between saved scenes (with only one, they refresh).
 - A phone's location cannot be read by the page: browsers allow that only over
   HTTPS.
 - The settings page, and its code, stay valid until you leave it.

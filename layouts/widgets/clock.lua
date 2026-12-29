@@ -7,9 +7,13 @@
 -- setting hours24 is on.
 -- Setting indoor (on by default) adds the temperature indoors to the date line where it fits: the
 -- room sensor's, else the panel controller's (slot("sensors").temp).
+-- With bin days, fire danger or air quality linked (inputs bins, fire, air), the one alert that
+-- matters most shows white on black under the date, with "+1" for another, where the date is shown
+-- without the time in a box 360 x 168 or more (library notices). Setting: air_index.
 -- Works in any box from 1 x 1 cells (200 x 120) up.
 
 local text_ = require("text/1")
+local notices = require("notices")
 
 -- `line` with the indoor temperature after it, if that is wanted, known, and fits in `width`.
 local function with_indoor(ctx, line, font, width)
@@ -17,6 +21,20 @@ local function with_indoor(ctx, line, font, width)
   if not (inside and inside.temp) then return line end
   local longer = line .. string.format(", %.0f° inside", inside.temp)
   return text_width(longer, font) <= width and longer or line
+end
+
+-- The alert under the date, in a bar from `left`, `width` wide; nothing when there is none.
+local function alert(ctx, left, y, width)
+  local given = { bins = slot("bins"), fire = slot("fire"), air = slot("air"), index = ctx.settings.air_index }
+  if not (given.bins or given.fire or given.air) then return end
+  local words, others = notices.read(ctx, given).alert()
+  if not words then return end
+  local more = others > 0 and "+" .. others
+  local room = width - 20 - (more and text_width(more, "sans18") + 12 or 0)
+  local font = text_.fit(words, room, { "sans24", "sans18" }) or "sans18"
+  rect(left, y, width, 36, { fill = true })
+  text(left + 10, y + (36 - text_.height(font)) // 2, words, { font = font, color = WHITE, max_w = room })
+  if more then text(left + width - 10, y + 7, more, { font = "sans18", align = "right", color = WHITE }) end
 end
 
 -- The time as text, and "AM" or "PM" (nil on a 24-hour clock).
@@ -74,6 +92,7 @@ function render(ctx)
     if text_width(date, "sans24") > WIDTH - 16 then date = ctx.time("%d %B") end
     text(WIDTH // 2, HEIGHT // 2 + 8, with_indoor(ctx, date, "sans24", WIDTH - 16),
       { font = "sans24", align = "center", max_w = WIDTH - 16 })
+    if WIDTH >= 360 and HEIGHT >= 168 then alert(ctx, WIDTH // 2 - 150, HEIGHT // 2 + 46, 300) end
     return
   end
 
@@ -91,6 +110,7 @@ function render(ctx)
     local x = left + number_w + gap
     text(x, HEIGHT // 2 - 52, day, { font = font, max_w = room })
     text(x, HEIGHT // 2 + 8, month, { font = "sans24", max_w = room })
+    if HEIGHT >= 168 then alert(ctx, x, HEIGHT // 2 + 46, math.min(room, 300)) end
   else
     -- Number above the text.
     local block = 150 + 8 + 38 + 29

@@ -103,6 +103,9 @@ pub struct Input {
     pub accepts: String,
     /// The widget can do without, by its own settings.
     pub optional: bool,
+    /// Whether a preview fills it with made-up data while nothing is linked. Not for an extra
+    /// (`"sample": false`), which would then show what the screen will not have.
+    pub sample: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -470,10 +473,21 @@ impl Manifest {
                     Some(Value::Bool(on)) => *on,
                     Some(_) => return Err(format!("{name}: \"optional\" is true or false")),
                 };
+                let sample = match item.get("sample") {
+                    None => true,
+                    Some(Value::Bool(on)) => *on,
+                    Some(_) => return Err(format!("{name}: \"sample\" is true or false")),
+                };
                 if manifest.inputs.iter().any(|i| i.name == name) {
                     return Err(format!("{name}: listed twice"));
                 }
-                manifest.inputs.push(Input { name: name.into(), label: label.into(), accepts: accepts.into(), optional });
+                manifest.inputs.push(Input {
+                    name: name.into(),
+                    label: label.into(),
+                    accepts: accepts.into(),
+                    optional,
+                    sample,
+                });
             }
         }
         if let Some(list) = value.get("hosts") {

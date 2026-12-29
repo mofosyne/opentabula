@@ -77,7 +77,7 @@ use opentabula_core::powerpin::PowerPin;
 use opentabula_core::press::{Press, PressEvent};
 use opentabula_core::redraw;
 use opentabula_core::room::Climate;
-use opentabula_core::scenesched::Schedule;
+use opentabula_core::scenesched::{self, Schedule};
 use opentabula_core::schedule::{self, Job, Plan};
 use opentabula_core::dailylog;
 use opentabula_core::sensorlog::{self, Reading, Why};
@@ -108,6 +108,9 @@ const FORECAST_TOLERANCE: i64 = 10 * 60;
 /// A button down longer than this is taken to be stuck, and no longer keeps the device awake.
 const STUCK_AFTER: Duration = Duration::from_secs(60);
 const REFRESH_AT_MOST: Duration = Duration::from_secs(60);
+/// How long the settings menu stays after "Fetch now" is done, to be read, and after it failed.
+const CLOSE_AFTER_FETCH: Duration = Duration::from_secs(4);
+const CLOSE_AFTER_FAILURE: Duration = Duration::from_secs(10);
 /// 50 bits.
 const AP_PASSWORD_LENGTH: usize = 10;
 /// The calendar's key in flash, when the owner keeps it there: not a valid source id, so no
@@ -167,6 +170,8 @@ pub struct Shared {
     pub calendar_keep: bool,
     /// When the status bar shows.
     pub status_bar: StatusBar,
+    /// Minutes until the home screen comes back after a button press; 0 for never.
+    pub home_after: u64,
     /// The owner has chosen a location.
     pub location_set: bool,
     /// A change taken from `pending` is being applied.
@@ -388,6 +393,9 @@ impl Shared {
             .set("wifi_off_s", self.wifi_off.map(i64::from))
             // The last connection's signal, and how the last fetch went ("ok", or "failed: ...").
             .set("wifi_rssi", (self.rssi != 0).then_some(i64::from(self.rssi)))
+            // The saved screens as the buttons go through them, and the one shown; counted from 1.
+            .set("screen", self.slot as i64 + 1)
+            .set("screens", self.screens())
             .set("last_fetch", self.last_update.as_str())
             .set("fetched_at", fetched_at.as_str())
             .set("read_at", read_at.as_str())
@@ -403,6 +411,11 @@ impl Shared {
         }
         slots.set("page", scene::page_slot(&self.sources, &builtin::manifest, self.server_mode, &self.ip));
         slots
+    }
+
+    fn screens(&self) -> Value {
+        let row = scenesched::row(&held(&self.scene_texts));
+        Value::from(row.into_iter().map(|slot| Value::from(slot as i64 + 1)).collect::<Vec<_>>())
     }
 
     pub fn context(&self) -> Context {
@@ -455,6 +468,7 @@ impl Shared {
             .set("calendar_set", self.calendar_set)
             .set("calendar_keep", self.calendar_keep)
             .set("status_bar", self.status_bar.name())
+            .set("home_after", if self.home_after == 0 { "never".to_string() } else { self.home_after.to_string() })
             .set("todo", self.todo())
             .set("busy", self.pending.is_some() || self.applying)
             .set("last_refresh", self.last_refresh.as_str())
@@ -619,6 +633,11 @@ fn scene_texts(config: &store::Config) -> Vec<String> {
     let mut texts = config.scenes.to_vec();
     texts[config.slot] = config.scene.clone();
     texts
+}
+
+/// Which slots hold a scene; the first always does.
+fn held(texts: &[String]) -> Vec<bool> {
+    texts.iter().enumerate().map(|(i, text)| i == 0 || !text.is_empty()).collect()
 }
 
 fn sources_of(text: &str) -> Vec<SourceSpec> {
@@ -953,6 +972,11 @@ struct Device {
     /// A fetch asked for on the settings menu: it says "fetching now" there
     /// until the sources have run.
     fetching: bool,
+    /// When the settings menu closes by itself and the home screen shows: some seconds after a
+    /// "Fetch now" chosen there is done. Any press before stops it.
+    close_at: Option<Instant>,
+    /// When the home screen comes back, after a button left it.
+    home_at: Option<Instant>,
     ap: Option<AccessPoint>,
     next_calendar: Instant,
     calendar_failures: u32,
@@ -1802,7 +1826,8 @@ impl Device {
             }
         }
         self.show_settings = true;
-        self.menu = Menu::default();
+        self.close_at = None;
+        self.menu = Menu::opening(!self.config.ssid.is_empty());
         if let Some(net) = &mut self.net {
             net.power_save(false);
             net.warm_up_radio(); // so the code is truly random
@@ -1886,6 +1911,7 @@ impl Device {
         self.lower_access_point();
         self.show_settings = false;
         self.fetching = false;
+        self.close_at = None;
         self.shared().access.close();
         if let Some(net) = &self.net {
             net.power_save(true);
@@ -2171,8 +2197,11 @@ impl Device {
         scene::merge_sources(&lists)
     }
 
-    /// Makes `slot` the one `config.scene` holds, keeping the text it held.
+    /// Makes `slot` the one `config.scene` holds, keeping the text it held. It stays until
+    /// something else changes it, unless the caller sets a time to go home.
     fn move_to_slot(&mut self, slot: usize) {
+        self.home_at = None;
+        self.config.away = false;
         if slot != self.config.slot {
             self.config.scenes[self.config.slot] = std::mem::take(&mut self.config.scene);
             self.config.scene = std::mem::take(&mut self.config.scenes[slot]);
@@ -2217,10 +2246,52 @@ impl Device {
             .find(|&i| i == 0 || !texts[i].is_empty());
         let Some(next) = next else { return false };
         self.move_to_slot(next);
+        let minutes = self.shared().home_after;
+        if minutes > 0 && next != self.home() {
+            self.home_at = Some(Instant::now() + Duration::from_secs(minutes * 60));
+            self.config.away = true;
+        }
         self.save();
         println!("scene: showing slot {next}");
         self.show_saved_scene();
         true
+    }
+
+    /// The screen the device goes back to: the schedule's, else the first.
+    fn home(&self) -> usize {
+        let schedule = Schedule::parse(&self.config.schedule).unwrap_or_default();
+        scenesched::home(&schedule, self.local_now(), &held(&scene_texts(&self.config)))
+    }
+
+    /// Back to the home screen.
+    fn go_home(&mut self) {
+        if self.local_now().is_none() {
+            // Without the time the schedule cannot say: it does once the clock is set.
+            self.config.schedule_done = 0;
+        }
+        let home = self.home();
+        let moved = home != self.config.slot;
+        let was_away = self.config.away;
+        self.move_to_slot(home);
+        if moved || was_away {
+            self.save();
+        }
+        if moved {
+            println!("scene: back to slot {home}");
+            self.show_saved_scene();
+        }
+    }
+
+    fn set_home_after(&mut self, text: String) {
+        println!("home after: {} minutes (0: never)", scenesched::home_after(&text).unwrap_or(0));
+        self.shared().home_after = scenesched::home_after(&text).unwrap_or(0);
+        self.config.home_after = text;
+        if self.shared().home_after == 0 {
+            // The screen shown now stays.
+            self.home_at = None;
+            self.config.away = false;
+        }
+        self.save();
     }
 
     /// New rules count from now: the one in force is carried out at once.
@@ -3111,10 +3182,16 @@ impl Device {
             s.fetched_at = wall_clock();
         }
         drop(s);
-        if std::mem::take(&mut self.fetching) && self.show_settings {
-            self.show(); // the settings page said "fetching now"
-        }
         self.show_main_if_due(changed);
+    }
+
+    /// After a fetch chosen on the settings menu, however it went: the menu says how, then closes.
+    fn fetch_done(&mut self) {
+        if std::mem::take(&mut self.fetching) && self.show_settings {
+            let failed = self.shared().last_update.starts_with("failed");
+            self.show(); // it said "fetching now"
+            self.close_at = Some(Instant::now() + if failed { CLOSE_AFTER_FAILURE } else { CLOSE_AFTER_FETCH });
+        }
     }
 
     /// The time zone, from what a forecast source (data of kind weather/1) last kept: the
@@ -3197,6 +3274,7 @@ impl Device {
         self.shared().charge = carried.charge.charge;
         self.next_calendar = self.instant_in(carried.calendar_in - slept);
         self.calendar_failures = carried.calendar_failures;
+        self.home_at = carried.home_in.map(|due| self.instant_in(due - slept));
         self.uses = carried.uses;
         self.last_reading = carried.reading_age.map(|a| (Instant::now(), age(a)));
         self.shared().readings = carried.readings.clone();
@@ -3273,6 +3351,7 @@ impl Device {
             test_seconds: self.test_seconds,
             calendar_in: secs(self.next_calendar.saturating_duration_since(now)),
             calendar_failures: self.calendar_failures,
+            home_in: self.home_at.map(|at| secs(at.saturating_duration_since(now))),
             uses: self.uses,
             reading_age: self.last_reading.map(|(at, age)| secs(at.elapsed() + age)),
             readings: s.readings.clone(),
@@ -3335,6 +3414,7 @@ impl Device {
         }
         due.extend(self.next_sources.map(|at| network(until(at))));
         due.extend(self.redraws_due());
+        due.extend(self.home_at.map(until));
         // The schedule's next scene, after the quiet hours if it falls in them.
         if let (Some(schedule), Some(local)) = (Schedule::parse(&self.config.schedule), self.local_now()) {
             let next = schedule.next_in(local).map(|due| quiet.map_or(due, |(q, local)| q.defer(due, local)));
@@ -4059,6 +4139,7 @@ impl Device {
             Change::Calendar(url) => self.set_calendar(url),
             Change::CalendarKeep(on) => self.set_calendar_keep(on),
             Change::StatusBar(mode) => self.set_status_bar(mode),
+            Change::HomeAfter(text) => self.set_home_after(text),
             Change::Welcomed => {
                 self.skip_welcome();
                 self.show_main_if_due(true);
@@ -4644,6 +4725,7 @@ fn main() {
         calendar_set: !config.calendar.is_empty(),
         calendar_keep: config.calendar_keep,
         status_bar: StatusBar::parse(&config.status_bar).unwrap_or_default(),
+        home_after: scenesched::home_after(&config.home_after).unwrap_or(10),
         location_set: config.location_set,
         applying: false,
         networks: Vec::new(),
@@ -4768,6 +4850,8 @@ fn main() {
         menu: Menu::default(),
         sample: 0,
         fetching: false,
+        close_at: None,
+        home_at: None,
         ap: None,
         next_calendar: Instant::now(),
         calendar_failures: 0,
@@ -4836,6 +4920,12 @@ fn main() {
     {
         device.open_access_point();
     }
+    // Before anything is drawn: a wake for going home, or a restart while away from it.
+    let slack = Duration::from_secs(rules::DUE_SLACK as u64);
+    let due = device.home_at.is_none_or(|at| at.saturating_duration_since(Instant::now()) <= slack);
+    if device.config.away && due {
+        device.go_home();
+    }
     if cause == sleep::Cause::Timer {
         device.wake_work();
     }
@@ -4901,6 +4991,7 @@ fn main() {
         if events.iter().any(Option::is_some) {
             device.pressed_at = Some(Instant::now());
             device.used_at = Instant::now();
+            device.close_at = None;
         }
         if device.approval.as_ref().is_some_and(|a| a.since.elapsed() >= APPROVAL_LAPSES) {
             device.cancel_approval("nobody held the top button within 10 minutes");
@@ -4943,12 +5034,19 @@ fn main() {
             _ if device.show_settings && device.ap.is_none() && device.approval.is_none() => {
                 let press = [menu::TOP, menu::MIDDLE, menu::BOTTOM].into_iter().find_map(|i| Some((i, events[i]?)));
                 let fetch = press.is_some_and(|(button, event)| device.menu_press(button, event));
-                if fetch && last_refresh.elapsed() >= REFRESH_AT_MOST && !device.jobs.is_empty() {
-                    info!("button: fetch now");
-                    last_refresh = Instant::now();
-                    device.fetch_soon();
-                    device.fetching = true;
-                    device.show();
+                if fetch {
+                    // The home screen's data, not that of one a button left it for.
+                    device.go_home();
+                    if last_refresh.elapsed() >= REFRESH_AT_MOST && (!device.jobs.is_empty() || device.calendar_wanted()) {
+                        info!("button: fetch now");
+                        last_refresh = Instant::now();
+                        device.fetch_soon();
+                        device.fetching = true;
+                        device.show();
+                    } else {
+                        // Just fetched, or nothing to fetch.
+                        device.close_settings();
+                    }
                 }
             }
             (_, Some(PressEvent::Hold), _) => device.open_access_point(),
@@ -4996,8 +5094,18 @@ fn main() {
         if std::mem::take(&mut device.charge_changed) {
             device.show_main_if_due(true);
         }
+        if device.close_at.is_some_and(|at| Instant::now() >= at)
+            && device.show_settings
+            && device.ap.is_none()
+            && device.approval.is_none()
+        {
+            device.close_settings();
+        }
         if !device.show_settings && device.approval.is_none() {
             device.follow_schedule();
+            if device.home_at.is_some_and(|at| Instant::now() >= at) {
+                device.go_home();
+            }
         }
         if device.redraw_at.is_some_and(|at| Instant::now() >= at) && !device.show_settings && device.approval.is_none()
         {
@@ -5046,6 +5154,13 @@ fn main() {
         }
         if device.next_sources.is_some_and(|at| Instant::now() >= at) && device.network_held().is_none() && !asking {
             device.run_sources(false);
+        }
+        if device.fetching {
+            let due = |at: Instant| Instant::now() >= at;
+            let waiting = device.next_sources.is_some_and(due) || device.calendar_wanted() && due(device.next_calendar);
+            if !waiting || device.network_held().is_some() {
+                device.fetch_done();
+            }
         }
         let conditions = device.conditions();
         if device.show_settings

@@ -1,11 +1,15 @@
 {
   "min_size": [2, 1],
   "inputs": [
-    { "name": "weather", "label": "Forecast", "accepts": "weather/1" }
+    { "name": "weather", "label": "Forecast", "accepts": "weather/1" },
+    { "name": "bins", "label": "Bin days", "accepts": "bin-days/1", "optional": true, "sample": false },
+    { "name": "fire", "label": "Fire danger", "accepts": "fire-danger/1", "optional": true, "sample": false },
+    { "name": "air", "label": "Air quality", "accepts": "air-quality/1", "optional": true, "sample": false }
   ],
   "settings": [
-    { "key": "days", "label": "Days shown (at most)", "type": "number", "min": 1, "max": 6, "default": 6 },
+    { "key": "days", "label": "Days shown (at most)", "type": "number", "min": 1, "max": 7, "default": 6 },
     { "key": "icons", "label": "Weather icons when tall", "type": "bool", "default": true },
-    { "key": "today", "label": "Start with today, not tomorrow", "type": "bool", "default": false }
+    { "key": "today", "label": "Start with today, not tomorrow", "type": "bool", "default": false },
+    { "key": "air_index", "label": "Air quality index", "type": "choice", "options": ["US", "European"], "default": "US" }
   ]
 }

@@ -269,6 +269,8 @@ pub enum Change {
     Name(Option<String>),
     /// When the status bar shows.
     StatusBar(StatusBar),
+    /// How long after a button press the first screen comes back: "never", "10" or "60" minutes.
+    HomeAfter(String),
     /// The first setup was skipped.
     Welcomed,
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
@@ -592,7 +594,7 @@ pub fn accept_change(
         Endpoint::Schedule => {
             let schedule = crate::scenesched::Schedule::parse(&form.schedule).ok_or(reply(
                 400,
-                "Each rule is days (1 Monday to 7 Sunday), a time and a scene 1 to 4; 8 rules at most.",
+                "Each rule is days (1 Monday to 7 Sunday), a time and a scene 1 to 5; 8 rules at most.",
             ))?;
             let message = if schedule.is_empty() { "Schedule removed." } else { "Schedule saved." };
             Ok((Change::Schedule(schedule.text()), reply(202, message)))
@@ -624,6 +626,14 @@ pub fn accept_change(
                 StatusBar::Off => "Saved. The status bar shows only for a low or empty battery.",
             };
             Ok((Change::StatusBar(mode), reply(202, message)))
+        }
+        Endpoint::HomeAfter => {
+            let message = match form.mode.as_str() {
+                "never" => "Saved. A screen chosen with the buttons stays.",
+                "10" | "60" => "Saved. The home screen comes back by itself after the buttons were used.",
+                _ => return Err(reply(400, "mode is never, 10 or 60.")),
+            };
+            Ok((Change::HomeAfter(form.mode.clone()), reply(202, message)))
         }
         Endpoint::Welcomed => {
             Ok((Change::Welcomed, reply(202, "Skipped. The device shows sample screens until it is set up.")))

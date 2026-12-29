@@ -4,24 +4,16 @@
 -- holiday. Settings: day, weekly (a bin
 -- of every week), turn_a and turn_b (bins that take turns; date_a is any day in a week, Monday
 -- to Sunday, with turn_a), fourth and date_fourth (a bin of every fourth week). A bin with no
--- name is left out (bins.json). Modules time/1, text/1. Draw API: docs/api.md
+-- name is left out (bins.json). Library bindays; modules time/1, text/1. Draw API: docs/api.md
 
 local time = require("time/1")
 local text_ = require("text/1")
-
-local DAYS = { Monday = 0, Tuesday = 1, Wednesday = 2, Thursday = 3, Friday = 4, Saturday = 5, Sunday = 6 }
-local A_MONDAY = "2024-01-01"
+local bindays = require("bindays")
 
 local function message(words)
   local lines = text_.wrap(words, WIDTH - 16, { font = "sans24", lines = math.max(1, HEIGHT // 24 - 1) })
   local y = (HEIGHT - #lines * 24) // 2
   for i, l in ipairs(lines) do text(WIDTH // 2, y + (i - 1) * 24, l, { align = "center" }) end
-end
-
--- The week a date is in, counted from a Monday; nil if it is not a date.
-local function week(date)
-  local n = date:match("^%d%d%d%d%-%d%d%-%d%d$") and time.days_between(A_MONDAY, date)
-  return n and n // 7
 end
 
 local function bin(x, y, h)
@@ -41,33 +33,9 @@ local function from_source(days, today)
   end
 end
 
--- The same worked out from the settings; the third says that a date is missing.
-local function from_settings(set, today)
-  local ahead = (DAYS[set.day] - time.days_between(A_MONDAY, today)) % 7
-  local date = time.add_days(today, ahead)
-
-  local out, unset = {}, false
-  if set.weekly ~= "" then out[#out + 1] = set.weekly end
-  if set.turn_a ~= "" or set.turn_b ~= "" then
-    local first = week(set.date_a)
-    if first then
-      local name = (week(date) - first) % 2 == 0 and set.turn_a or set.turn_b
-      if name ~= "" then out[#out + 1] = name end
-    else unset = true end
-  end
-  if set.fourth ~= "" then
-    local first = week(set.date_fourth)
-    if first then
-      if (week(date) - first) % 4 == 0 then out[#out + 1] = set.fourth end
-    else unset = true end
-  end
-  if unset then out[#out + 1] = "(set the dates)" end
-  return ahead, out, date
-end
-
 function render(ctx)
   local source, set = slot("bins"), ctx.settings
-  if not source and not DAYS[set.day] then return message("Bins: set the collection day") end
+  if not source and set.day == "Not set" then return message("Bins: set the collection day") end
   local today = time.today()
   if not today then return message("Bins: waiting for the clock") end
   local ahead, out, holiday, date
@@ -75,7 +43,10 @@ function render(ctx)
     ahead, out, holiday, date = from_source(source.days, today)
     if not ahead then return message("Bins: " .. (source.error or "no collection known")) end
   else
-    ahead, out, date = from_settings(set, today)
+    local unset
+    date, out, unset = bindays.next(set, today)
+    ahead = time.days_between(today, date)
+    if unset then out[#out + 1] = "(set the dates)" end
   end
 
   -- The heading is white on black when there is something to do: the day before, and the day.

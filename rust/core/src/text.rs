@@ -65,8 +65,7 @@ pub fn wrap(font: &Font, text: &str, max_width: i32, max_lines: usize) -> Vec<St
         lines.truncate(max_lines);
         let last = lines.pop().unwrap_or_default();
         // Force the ellipsis: text was left over even if this line fits.
-        let cut = shorten(font, &format!("{last}{ELLIPSIS}{ELLIPSIS}"), max_width);
-        lines.push(if cut.ends_with(ELLIPSIS) { cut } else { format!("{cut}{ELLIPSIS}") });
+        lines.push(shorten(font, &format!("{last}{ELLIPSIS}"), max_width));
     }
     lines
 }
@@ -93,6 +92,8 @@ mod tests {
         let cut = wrap(font, "The quick brown fox jumps over the lazy dog", 120, 2);
         assert_eq!(cut.len(), 2);
         assert!(cut[1].ends_with(ELLIPSIS) && text_width(font, &cut[1]) <= 120, "{cut:?}");
+
+        assert_eq!(wrap(font, "one two three", text_width(font, "one two") - 1, 1), ["one\u{2026}"]);
 
         let long = wrap(font, "Supercalifragilisticexpialidocious", 60, 0);
         assert!(long.len() > 1 && long.iter().all(|l| text_width(font, l) <= 60), "{long:?}");

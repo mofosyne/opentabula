@@ -18,8 +18,8 @@ its smallest size up (often 200 × 120), and to say something useful when its da
 |---|---|---|
 | [widgets/month.lua](widgets/month.lua) | A calendar grid: this month with titles in each day, this week and the next, or 6 or 12 small months with busy days in black. Today has a frame. Without a calendar, a plain calendar; in a box too small for the span, as many months as fit | `span` (month, 2 weeks, 6 months, year), `week_starts` |
 | [widgets/agenda.lua](widgets/agenda.lua) | Coming events from the calendar, grouped by day; "+N more" when they do not fit. One row high: no headings, other days' events start with the weekday. 560 pixels wide or more: two columns | `look_ahead` (days) |
-| [widgets/clock.lua](widgets/clock.lua) | Day and date; the day of the month large from 2 × 2 (beside the weekday from 3 columns wide) | `big_date` |
-| [widgets/days.lua](widgets/days.lua) | The days' forecast from tomorrow, or from today with `today`, as many as fit; icons when two rows high or more. At least 2 × 1 | `days`, `icons`, `today` |
+| [widgets/clock.lua](widgets/clock.lua) | Day and date; the day of the month large from 2 × 2 (beside the weekday from 3 columns wide). With bin days, fire danger or air quality linked, the one alert that matters most under the date | `big_date`, `air_index` |
+| [widgets/days.lua](widgets/days.lua) | The days' forecast from tomorrow, or from today with `today`, as many as fit; icons when two rows high or more. With bin days, fire danger or air quality linked and 250 pixels of height, each day's bins and warnings under it. At least 2 × 1 | `days`, `icons`, `today`, `air_index` |
 | [widgets/hourly.lua](widgets/hourly.lua) | Temperature over the next 24 hours, midnight marked; today from 00:00 without a clock; the title from 2 × 2 | `hours`, `title` |
 | [widgets/stock.lua](widgets/stock.lua) | Items and counts from an inventory source, low ones first and marked. Needs a source (see [Sources](#sources-preview)) | `only_low` |
 | [widgets/headlines.lua](widgets/headlines.lua) | The newest items of a feed with their dates, as many as fit. Needs a source | `lines`, `show_dates` |
@@ -29,7 +29,7 @@ its smallest size up (often 200 × 120), and to say something useful when its da
 | [widgets/readings.lua](widgets/readings.lua) | Named values (a temperature, a door) as rows, from the Home Assistant source (`preview/home.json`) | `title` |
 | [widgets/fire.lua](widgets/fire.lua) | Victoria, Australia: the Fire Danger Rating today and the next days, a black band on a day of Total Fire Ban. A reminder, not a warning service. Needs the `cfa-fire` source | `days` |
 | [widgets/air.lua](widgets/air.lua) | The air quality index now and what it means, PM2.5, and from 200 pixels high a graph of today and tomorrow. Needs the `air-quality` source | `index` (US, European), `graph` |
-| [widgets/bins.lua](widgets/bins.lua) | Which bins go out for the next collection; white on black from the day before. Works from its settings alone, or from the `bin-days` source | `day`, `weekly`, `turn_a`, `date_a`, `turn_b`, `fourth`, `date_fourth` |
+| [widgets/bins.lua](widgets/bins.lua) | Which bins go out for the next collection; white on black from the day before. Works from its settings alone, or from the `bin-days` or `bin-weeks` source | `day`, `weekly`, `turn_a`, `date_a`, `turn_b`, `fourth`, `date_fourth` |
 | [widgets/room.lua](widgets/room.lua) | Whether a room is free now, what is next today and a sticky note. Needs a bookings source (see [Page apps](#page-apps)) | `title` |
 | [widgets/page.lua](widgets/page.lua) | A QR code to the page app, with its name and address. The device adds it when server mode is turned on (see [Page apps](#page-apps)) | none |
 | [widgets/outlook.lua](widgets/outlook.lua) | Low to high temperatures per day, with the chance of rain under them from 2 × 2; one row high: just the temperature bars | `rain` |
@@ -107,7 +107,7 @@ also be linked to built-in data (`weather`, `cal`, `room`); a widget without
 declared inputs keeps reading the built-in slots by name, as before. A link must
 match kinds: the widget's `accepts` against the source's `provides`. `"optional": true` says that
 the widget can also do without, by its own settings: once one is set, a preview shows those and
-not made-up data.
+not made-up data. `"sample": false` marks an extra: a preview never makes up data for it.
 
 A widget can draw the world: `local world = require("world")`, then `world.draw(x, y, w, h)`
 for the coastlines and `world.project(latitude, longitude, x, y, w, h)` for where a place falls
@@ -152,7 +152,13 @@ Three sources for the day ahead (`preview/victoria.json`; answers of the real se
 - `sources/bin-days.lua`: bin days from <https://bindays.au> (free, no key, 217 Australian councils). **It sends your
   street address there**, and they pass it to OpenStreetMap's Nominatim and your council
   ([their privacy page](https://bindays.au/privacy)). The address is a secret setting, so it is not in the scene. To send
-  nothing, leave the source out and give the widget the collection day.
+  nothing, use `sources/bin-weeks.lua`.
+- `sources/bin-weeks.lua`: bin days you type in: the collection day, and which bins take turns. Nothing is sent
+  anywhere. It cannot know of a day moved for a public holiday.
+
+`preview/notices.json` (the ready-made "Weather and notices" screens) shows all of them in the clock, now and days
+widgets, with rules in `lib/notices.lua`: warnings first, then bins. Fire danger that was not checked in the last 12 hours
+is said to be unknown. A reminder, not a warning service.
 
 `sources/ics.lua` fetches an iCalendar address (a `secret_site` setting: entered over the device's
 access point or USB, never in the scene) into a private data set, read with the
@@ -278,6 +284,8 @@ firmware builds them all in.
 | [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point, x axis `ticks`, `grid`: a labelled line at each round value that fits), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
 | [lib/feed.lua](lib/feed.lua) | `parse(text, limit)`: RSS 2.0, Atom or RSS 1.0 into `{ title, items = { { title, link, date, summary } } }`; an error for anything else. For sources |
 | [lib/forecast.lua](lib/forecast.lua) | `days(w, ctx)`: the weather slot's days from today on, so a forecast fetched yesterday does not show yesterday as today after midnight. Without a clock, the days as they are |
+| [lib/notices.lua](lib/notices.lua) | Bins, fire danger and poor air for a day, in few words with a picture each, and the one alert that matters most |
+| [lib/bindays.lua](lib/bindays.lua) | `next(settings, date)`: the next collection, worked out from typed-in bin days |
 | [lib/icons.lua](lib/icons.lua) | `weather(code, x, y, size)`: the weather screen's icons at any size; `kind(code)`, `describe(code)` |
 
 ```lua

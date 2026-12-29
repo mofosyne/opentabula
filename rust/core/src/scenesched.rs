@@ -1,7 +1,7 @@
 //! The scene schedule: which saved scene to show from when, by weekday and time of day.
 //!
 //! Written as rules joined by ";", each "DAYS HH:MM SCENE": DAYS are digits 1 (Monday) to 7
-//! (Sunday), SCENE is 1 to 4. "12345 07:00 2; 1234567 09:00 1" shows scene 2 at 7 on
+//! (Sunday), SCENE is 1 to 5. "12345 07:00 2; 1234567 09:00 1" shows scene 2 at 7 on
 //! working days and scene 1 from 9 every day. A scene stays until the next rule; a button
 //! press holds until then too. Times are local seconds since 1970.
 
@@ -15,7 +15,7 @@ struct Rule {
     /// Bit 0 is Monday.
     days: u8,
     minute: u16,
-    /// 0 to 3.
+    /// 0 to 4.
     slot: u8,
 }
 
@@ -42,7 +42,7 @@ fn parse_rule(text: &str) -> Option<Rule> {
             .flatten()
             .filter(|&n| n <= most)
     };
-    let scene = scene.parse::<u8>().ok().filter(|n| (1..=4).contains(n))?;
+    let scene = scene.parse::<u8>().ok().filter(|n| (1..=5).contains(n))?;
     Some(Rule { days: mask, minute: digits(hour, 23)? * 60 + digits(minute, 59)?, slot: scene - 1 })
 }
 
@@ -75,7 +75,7 @@ impl Schedule {
         self.rules.is_empty()
     }
 
-    /// The latest rule at or before `now`: when it applied, and its scene (0 to 3). Of rules
+    /// The latest rule at or before `now`: when it applied, and its scene (0 to 4). Of rules
     /// for the same minute, the last written wins.
     pub fn last(&self, now: i64) -> Option<(i64, usize)> {
         let today = now.div_euclid(DAY);
@@ -93,6 +93,33 @@ impl Schedule {
             .filter(|&at| at > now)
             .min()
             .map(|at| at - now)
+    }
+}
+
+/// The screen the device goes back to after its buttons were used: the one the schedule has put
+/// up, else the first. `held` says which slots hold a scene; the first always does.
+pub fn home(schedule: &Schedule, now: Option<i64>, held: &[bool]) -> usize {
+    let scheduled = now.and_then(|now| schedule.last(now)).map(|(_, slot)| slot);
+    scheduled.filter(|&slot| held.get(slot) == Some(&true)).unwrap_or(0)
+}
+
+/// The saved screens as the buttons go through them, the first in the middle: with five, slots
+/// 3 4 0 1 2. Bottom goes right, top goes left, and past either end it goes round.
+pub fn row(held: &[bool]) -> Vec<usize> {
+    let mut saved: Vec<usize> = (0..held.len()).filter(|&i| i == 0 || held[i]).collect();
+    let before = saved.len().saturating_sub(1) / 2;
+    saved.rotate_right(before);
+    saved
+}
+
+/// Minutes after a button press until the first screen is back: "never" (0), "10" (also when
+/// not set) or "60".
+pub fn home_after(text: &str) -> Option<u64> {
+    match text {
+        "" | "10" => Some(10),
+        "60" => Some(60),
+        "never" => Some(0),
+        _ => None,
     }
 }
 
@@ -120,6 +147,25 @@ mod tests {
     }
 
     #[test]
+    fn home_is_the_first_screen_or_the_scheduled_one() {
+        let s = Schedule::parse("1234567 07:00 3; 1234567 09:00 1").unwrap();
+        let held = [true, true, true, false, false];
+        assert_eq!(home(&s, Some(at(7, 8, 0)), &held), 2);
+        assert_eq!(home(&s, Some(at(7, 9, 0)), &held), 0);
+        assert_eq!(home(&s, None, &held), 0);
+        assert_eq!(home(&s, Some(at(7, 8, 0)), &held[..2]), 0); // removed since
+        assert_eq!(home(&Schedule::default(), Some(at(7, 8, 0)), &held), 0);
+    }
+
+    #[test]
+    fn the_first_screen_is_in_the_middle_of_the_row() {
+        assert_eq!(row(&[true; 5]), [3, 4, 0, 1, 2]);
+        assert_eq!(row(&[true, true, true, false, false]), [2, 0, 1]);
+        assert_eq!(row(&[true, false, true, true, true]), [4, 0, 2, 3]);
+        assert_eq!(row(&[false; 5]), [0]);
+    }
+
+    #[test]
     fn a_weekly_rule_is_found_across_the_week_and_bad_text_is_refused() {
         let s = Schedule::parse("3 12:00 4").unwrap();
         assert_eq!(s.last(at(9, 11, 59)), Some((at(2, 12, 0), 3)));
@@ -127,7 +173,7 @@ mod tests {
         assert_eq!(Schedule::parse(" ; "), Some(Schedule::default()));
         assert_eq!(Schedule::default().last(at(7, 0, 0)), None);
         for bad in
-            ["8 07:00 1", "1 24:00 1", "1 07:60 1", "1 07:00 5", "1 07:00", "1 07:00 1 x", &"1 07:00 1;".repeat(9)]
+            ["8 07:00 1", "1 24:00 1", "1 07:60 1", "1 07:00 6", "1 07:00", "1 07:00 1 x", &"1 07:00 1;".repeat(9)]
         {
             assert_eq!(Schedule::parse(bad), None, "{bad}");
         }

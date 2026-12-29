@@ -10,7 +10,7 @@ const read = (file) => fs.readFileSync(path.join(root, file));
 
 const posts = [];
 const status = { setup: true, usb: true, ssid: "", page: "main", access_point: false, ip: "", hostname: "opentabula-1a2b", name: null,
-  name_state: "", place: "Home", password_set: false, status_bar: "always", calendar_set: false, calendar_keep: false, schedule: "",
+  name_state: "", place: "Home", password_set: false, status_bar: "always", home_after: "10", calendar_set: false, calendar_keep: false, schedule: "",
   firmware_version: "test", firmware_note: "", uptime_s: 1, battery_percent: null, rssi: 0, screen_version: 1, busy: false,
   todo: [{ what: "wifi" }, { what: "location" }] };
 const index = read("firmware/web/index.html").toString();

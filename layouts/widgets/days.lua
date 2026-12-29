@@ -2,12 +2,48 @@
 -- day when the box is two rows high or more. Each day shows its high as one large
 -- number, the low under it, then the chance of rain. It starts tomorrow, for a scene
 -- with the today widget beside it, or today with the setting today.
--- Data: slot("weather"). Settings: days, icons, today (days.json). Libraries: layouts/lib;
+-- With bin days, fire danger or air quality linked (inputs bins, fire, air) and a box 250 pixels
+-- high or more, the lower part lists each day's bins and warnings under it (library notices), and
+-- the weather has no icons. What does not fit is counted, "+1 more"; a total fire ban
+-- and bins due today or tomorrow are the last to go.
+-- Data: slot("weather"). Settings: days, icons, today, air_index (days.json). Libraries: layouts/lib;
 -- module time/1. Draw API: docs/api.md
 
 local time = require("time/1")
 local icons = require("icons")
 local forecast = require("forecast")
+local notices = require("notices")
+local text_ = require("text/1")
+
+local LINE, GAP = 20, 5
+
+-- A day's notices in a column, from y down to `bottom`.
+local function list(found, left, width, y, bottom)
+  local rows, height = {}, 0
+  for i, n in ipairs(found) do
+    local lines = text_.wrap(n.words, width - 27, { font = "sans18", lines = 2 })
+    rows[i] = { note = n, lines = lines, h = #lines * LINE + GAP }
+    height = height + rows[i].h
+  end
+  -- Short of room: the last goes first, what matters most (`first`) after the others.
+  local cut = 0
+  while #rows > 0 and height - GAP + (cut > 0 and LINE + GAP or 0) > bottom - y do
+    local drop = #rows
+    for i = #rows, 1, -1 do if not rows[i].note.first then drop = i break end end
+    height = height - rows[drop].h
+    table.remove(rows, drop)
+    cut = cut + 1
+  end
+  for _, row in ipairs(rows) do
+    notices.icon(row.note.kind, left + 2, y + (#row.lines * LINE - 20) // 2)
+    for _, l in ipairs(row.lines) do
+      text(left + 25, y, l, { font = "sans18" })
+      y = y + LINE
+    end
+    y = y + GAP
+  end
+  if cut > 0 then text(left + width // 2, y, "+" .. cut .. " more", { font = "sans18", align = "center", color = DARK }) end
+end
 
 function render(ctx)
   local days = forecast.days(slot("weather"), ctx)
@@ -19,10 +55,13 @@ function render(ctx)
   end
   local shown = math.min(#days - skip, WIDTH // 100, ctx.settings.days)
   local column = WIDTH // shown
+  local given = HEIGHT >= 250 and { bins = slot("bins"), fire = slot("fire"), air = slot("air"),
+    index = ctx.settings.air_index } or {}
+  local found = (given.bins or given.fire or given.air) and notices.read(ctx, given)
   -- Room for an icon: the text takes about 110 pixels of height.
   local size = math.min(column * 6 // 10, HEIGHT - 134)
-  local tall = ctx.settings.icons and size >= 40
-  local top = tall and (HEIGHT - size - 114) // 2 or math.max(0, (HEIGHT - 110) // 2)
+  local tall = ctx.settings.icons and size >= 40 and not found
+  local top = found and 10 or tall and (HEIGHT - size - 114) // 2 or math.max(0, (HEIGHT - 110) // 2)
   local function degrees(v) return v and (string.format("%.0f", v) .. "°") or "-" end
   -- One font for every column: the larger one if every column's high fits.
   local font = "bold32"
@@ -32,7 +71,10 @@ function render(ctx)
   for i = 1, shown do
     local day = days[i + skip]
     local cx = column * (i - 1) + column // 2
-    if i > 1 then line(column * (i - 1), 8, column * (i - 1), HEIGHT - 8, { color = LIGHT }) end
+    if i > 1 then 
+      local x, inset = column * (i - 1), found and 0 or 8
+      line(x, inset, x, HEIGHT - 1 - inset, { color = LIGHT })
+    end
     local y = top
     local name = (i + skip == 1 and column >= 90) and "Today" or (time.weekday(day.date) or "")
     text(cx, y, name, { font = "bold24", align = "center" })
@@ -50,5 +92,6 @@ function render(ctx)
     if day.rain then
       text(cx, y, day.rain .. "% rain", { font = "sans18", align = "center", max_w = column - 8, color = DARK })
     end
+    if found then list(found.on(day.date), column * (i - 1), column, 140, HEIGHT - 4) end
   end
 end

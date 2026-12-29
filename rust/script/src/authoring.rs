@@ -390,7 +390,7 @@ pub fn add_sample_inputs(
         let Some(manifest) = manifests(&p.script).and_then(|text| Manifest::parse(&text).ok()) else { continue };
         let own = manifest.resolve(&p.settings) != manifest.resolve(&Value::map());
         for input in &manifest.inputs {
-            if p.inputs.iter().any(|(name, _)| *name == input.name) || (input.optional && own) {
+            if p.inputs.iter().any(|(name, _)| *name == input.name) || (input.optional && own) || !input.sample {
                 continue;
             }
             let Some(mut sample) = sample_for_kind(&input.accepts) else { continue };
@@ -965,6 +965,17 @@ mod tests {
         assert!(said(&reply).contains("480 144"), "{}", said(&reply));
         request.set("cells", from_json("[21,3]").unwrap());
         assert!(preview(&to_json(&request), &Value::map(), context(), &[], &|_| None).is_err());
+    }
+
+    #[test]
+    fn a_preview_makes_up_no_extras() {
+        let manifests = |_: &str| {
+            let text = r#"{"inputs":[{"name":"air","label":"A","accepts":"air-quality/1","optional":true,"sample":false}]}"#;
+            Some(text.to_string())
+        };
+        let mut placed = vec![Placed { script: "w".into(), ..scene::status_bar(&[], &|_| None) }];
+        add_sample_inputs(&mut placed, &mut Value::map(), &sample_context(), &manifests);
+        assert!(placed[0].inputs.is_empty());
     }
 
     #[test]

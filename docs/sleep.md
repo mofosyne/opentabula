@@ -63,7 +63,7 @@ Then the power decides:
   becomes "today". The panel is refreshed at least daily, changed or not.
 - Sources within their tolerance share one Wi-Fi session, and so does the calendar. The screen is
   drawn once, after them, and refreshed only if the picture differs from the one on the panel.
-- The three buttons (GPIO 2, 3 and 5, low when pressed). Top or bottom switches saved scenes, or refreshes when there is only one. The next scheduled scene change is one of the wake times. A button that
+- The three buttons (GPIO 2, 3 and 5, low when pressed). Top or bottom switches saved scenes, or refreshes when there is only one. The next scheduled scene change and the return to the home screen after a button press are wake times. A button that
   is held or stuck when the device goes to sleep does not wake it.
 - On battery a failed source backs off (a quarter of its interval but at least 10 minutes, then
   its interval, doubling up to the longer of that and 2 hours), instead of retrying every 2
@@ -120,7 +120,8 @@ otherwise, so a scene keeps its whole screen.
 The status widget (`layouts/widgets/status.lua`), drawn by the firmware across the bottom row
 over the scene: when the scene's first weather source last updated, the battery's
 level (after a battery that fills with it, a USB plug when a computer is connected, or a mains plug on
-other power) and about how long it has left ([Days left](#days-left)), and the credit that source's data asks for. Set with `statusbar press|always|off` on the
+other power) and about how long it has left ([Days left](#days-left)), a box for each saved screen when there are several
+(the one shown filled, home larger), and the credit that source's data asks for. Set with `statusbar press|always|off` on the
 console, the settings page, or `/settings/status-bar`:
 
 - `press`: a short press of the top or bottom button on the main screen shows it.

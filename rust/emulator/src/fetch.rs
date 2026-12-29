@@ -342,6 +342,109 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
     }
 
+    /// Runs Lua as a layout, with layouts/lib, at a local time; its `assert`s are the test.
+    fn runs(name: &str, time: &str, body: &str) {
+        let path = std::env::temp_dir().join(format!("ot-lib-{name}-{}.lua", std::process::id()));
+        std::fs::write(&path, format!("function render(ctx)\n{body}\nend\n")).unwrap();
+        let lib = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/lib");
+        let options = options(&[path.to_str().unwrap(), "--time", time, "--lib", lib]);
+        let (_, outcome) = super::super::draw(&options, &Value::map()).unwrap();
+        assert!(outcome.ok, "{name}: {}", outcome.error);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn notices_say_what_matters_most() {
+        let setup = r#"
+            local notices = require("notices")
+            local bins = { days = { { date = "2026-11-28", bins = { "Rubbish" } }, { date = "2026-11-29", bins = { "Mixed recycling", "FOGO" } } } }
+            local fire = { checked = "2026-11-28 08:00", days = { { date = "2026-11-28", rating = "HIGH", ban = false },
+              { date = "2026-11-29", rating = "EXTREME", ban = true } } }
+            local hours = {}
+            for i = 1, 48 do hours[i] = 40 end
+            local air = { date = "2026-11-28", hours = { us_aqi = hours, european_aqi = hours } }
+            local function words(list)
+              local out = {}
+              for _, n in ipairs(list) do out[#out + 1] = n.kind .. ":" .. n.words end
+              return table.concat(out, ", ")
+            end
+            local function same(a, b) if a ~= b then error("got " .. tostring(a) .. ", not " .. tostring(b)) end end
+        "#;
+        let run = |name: &str, time: &str, body: &str| runs(name, time, &format!("{setup}{body}"));
+        run(
+            "days",
+            "2026-11-28T09:00",
+            r#"
+            local found = notices.read(ctx, { bins = bins, fire = fire, air = air })
+            same(words(found.on("2026-11-28")), "fire:Fire: high, general:Rubbish")
+            same(words(found.on("2026-11-29")), "fire:Total fire ban, recycling:Mixed recycling, garden:FOGO")
+            same(words(found.on("2026-11-30")), "")
+            local alert, others = found.alert()
+            same(alert, "Fire ban tomorrow") same(others, 1)
+            -- Harmful air earlier today is over; later today it counts, and comes second to a ban.
+            hours[5] = 200
+            same(select(2, notices.read(ctx, { fire = fire, air = air }).alert()), 0)
+            hours[21] = 160
+            same(words(notices.read(ctx, { air = air }).on("2026-11-28")), "air:Air: harmful")
+            same(notices.read(ctx, { air = air, bins = bins }).alert(), "Harmful air today")
+            hours[21] = 101
+            same(notices.read(ctx, { air = air, bins = bins }).alert(), "Bins today")
+            same(notices.air_now(air, "US"), "good") same(notices.air_now(air, "European"), "fair")
+            same(notices.air_now(nil, "US"), nil)
+            -- Not known is never shown as no ban, nor an old check as a new one.
+            fire.days[1].ban = nil
+            same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "fire:Fire: high, fire:Fire ban unknown")
+            fire.days[1] = { date = "2026-11-28", rating = "MODERATE", ban = false }
+            same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "")
+            fire.checked = "2026-11-27 20:00"
+            same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "fire:Fire ban unknown")
+            same(words(notices.read(ctx, { fire = {} }).on("2026-11-28")), "fire:Fire ban unknown")
+            same(words(notices.read(ctx, { bins = { error = "HTTP 500" } }).on("2026-11-28")), "general:No bin days")
+            same(notices.read(ctx, { bins = {}, air = {}, fire = {} }).alert(), nil)"#,
+        );
+        run(
+            "noon",
+            "2026-11-28T12:00",
+            r#"
+            same(notices.read(ctx, { bins = bins }).alert(), "Bins out tonight")
+            bins.days[2] = nil
+            same(notices.read(ctx, { bins = bins }).alert(), nil)"#,
+        );
+        run(
+            "clockless",
+            "none",
+            r#"
+            local found = notices.read(ctx, { bins = bins, fire = fire, air = air })
+            same(#found.on("2026-11-28"), 0) same(found.alert(), nil) same(notices.air_now(air, "US"), nil)"#,
+        );
+    }
+
+    #[test]
+    fn typed_in_bin_days_take_their_turns() {
+        let dir = std::env::temp_dir().join(format!("ot-weeks-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = dir.join("bins.json");
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/sources/bin-weeks.lua");
+        let made = |set: &[&str]| -> Value {
+            let _ = std::fs::remove_file(&data);
+            let mut args = vec![source, "--time", "2026-11-28T09:00", "--data", data.to_str().unwrap()];
+            set.iter().for_each(|s| args.extend(["--set", s]));
+            fetch(&options(&args)).unwrap();
+            from_json(&std::fs::read_to_string(&data).unwrap()).unwrap()
+        };
+        let days = made(&["day=Tuesday", "date_a=2026-12-03", "fourth=Glass", "date_fourth=2026-12-08"]);
+        assert_eq!(
+            to_json(days.get("days").unwrap()),
+            r#"[{"bins":["Rubbish","Recycling"],"date":"2026-12-01"},{"bins":["Rubbish","Garden","Glass"],"date":"2026-12-08"},{"bins":["Rubbish","Recycling"],"date":"2026-12-15"},{"bins":["Rubbish","Garden"],"date":"2026-12-22"},{"bins":["Rubbish","Recycling"],"date":"2026-12-29"}]"#
+        );
+        assert!(days.get("error").is_none());
+        let undated = made(&["day=Tuesday"]);
+        assert_eq!(undated.get("error").and_then(Value::as_str), Some("set the dates"));
+        assert_eq!(undated.get("days").unwrap().items().len(), 5);
+        assert_eq!(made(&[]).get("error").and_then(Value::as_str), Some("set the collection day"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_fire_ban_counts_only_in_the_districts_named() {
         let dir = std::env::temp_dir().join(format!("ot-fire-test-{}", std::process::id()));

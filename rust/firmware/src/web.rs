@@ -761,7 +761,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             let slot = value.as_ref().and_then(|v| v.get("slot")).and_then(Value::as_int);
             if slot.is_some_and(|n| !(0..SCENE_SLOTS as i64).contains(&n)) {
                 drop(s);
-                return reply(request, 400, route.content_type, b"\"slot\" is 0 to 3\n");
+                return reply(request, 400, route.content_type, b"\"slot\" is 0 to 4\n");
             }
             let checked =
                 value.ok_or("not JSON".to_string()).and_then(|v| crate::check_scene(&v)).and_then(|checked| {
@@ -870,6 +870,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::Password
         | Endpoint::Name
         | Endpoint::StatusBar
+        | Endpoint::HomeAfter
         | Endpoint::Welcomed
         | Endpoint::Schedule
         | Endpoint::Update

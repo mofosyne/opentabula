@@ -104,6 +104,12 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     typed at the bin days source, then Save, over USB and over the access point; unsaved changes after a look at
     another page; the Bins widget in the preview, with and without a day set.
 
+24. **Weather and notices, home screen, fetch first** (2026-12-29, the emulator and host tests only). **To try:** the
+    ready-made "Weather and notices" screens with real data; middle button twice (goes home, fetches, closes by
+    itself, also when the fetch fails); a button press, then home after 10 minutes, awake and through deep sleep on
+    battery; a power cut while away from home; five saved screens, and whether they all fit the settings store
+    (nvs, 20 KB): save five large ones, restart, look for "store: cannot save".
+
 ## Build next (needs the board)
 
 0. **Firmware updates** (`docs/updates.md`): upload, rollback and updating from the website

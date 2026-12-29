@@ -492,7 +492,7 @@ pub fn sources_to_reset(old: &[SourceSpec], new: &[SourceSpec], manifests: Manif
 }
 
 /// How many scenes a device keeps, switched with its buttons.
-pub const SCENE_SLOTS: usize = 4;
+pub const SCENE_SLOTS: usize = 5;
 
 /// The sources of all saved scenes together, each id once. Scenes share a source's data by
 /// its id, so an id must be the same script with the same settings in each.

@@ -1,0 +1,16 @@
+{
+  "title": "Bin days (type them in)",
+  "provides": "bin-days/1",
+  "every_minutes": 720,
+  "tolerance_minutes": 120,
+  "settings": [
+    { "key": "day", "label": "Collection day", "type": "choice", "default": "Not set",
+      "options": ["Not set", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] },
+    { "key": "weekly", "label": "Every week", "type": "text", "max_len": 24, "default": "Rubbish" },
+    { "key": "turn_a", "label": "Every second week", "type": "text", "max_len": 24, "default": "Recycling" },
+    { "key": "date_a", "label": "A day in a week with it (YYYY-MM-DD)", "type": "text", "max_len": 10, "default": "" },
+    { "key": "turn_b", "label": "In the weeks between", "type": "text", "max_len": 24, "default": "Garden" },
+    { "key": "fourth", "label": "Every fourth week (such as glass)", "type": "text", "max_len": 24, "default": "" },
+    { "key": "date_fourth", "label": "A day in a week with it (YYYY-MM-DD)", "type": "text", "max_len": 10, "default": "" }
+  ]
+}

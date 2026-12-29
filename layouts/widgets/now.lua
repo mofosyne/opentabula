@@ -2,10 +2,12 @@
 -- high and chance of rain (setting today, on by default).
 -- Data: slot("weather"), and slot("sensors") for the indoor temperature (setting indoor, on by
 -- default: the room sensor's, else the panel controller's). Libraries: layouts/lib. Draw API: docs/api.md
+-- With the input air linked (kind air-quality/1), a last line has the air in a word: "Air good".
 -- Best in 2 x 2 cells or more; smaller boxes show the icon and a smaller number.
 
 local icons = require("icons")
 local forecast = require("forecast")
+local notices = require("notices")
 
 function render(ctx)
   local w = slot("weather")
@@ -39,6 +41,8 @@ function render(ctx)
   end
   if range and #lines < spare then lines[#lines + 1] = range end
   if rain and #lines < spare then lines[#lines + 1] = rain end
+  local air = #lines < spare and notices.air_now(slot("air"), ctx.settings.air_index)
+  if air then lines[#lines + 1] = "Air " .. air end
   -- Read only where it can be drawn: a screen that reads the sensors is redrawn with each reading.
   local inside = ctx.settings.indoor and #lines < spare and slot("sensors")
   if inside and inside.temp then lines[#lines + 1] = string.format("%.0f° inside", inside.temp) end

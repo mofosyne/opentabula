@@ -12,7 +12,7 @@ function reset() {
   posts.length = 0;
   scene = null;
   status = { setup: true, usb: false, ssid: "", ip: "192.168.71.1", access_point: true, hostname: "opentabula-1a2b", name: "", place: "Melbourne",
-    wifi_change: "", busy: false, todo: [{ what: "wifi" }, { what: "location" }], uptime_s: 1, screen_version: 1, schedule: "", status_bar: "always",
+    wifi_change: "", busy: false, todo: [{ what: "wifi" }, { what: "location" }], uptime_s: 1, screen_version: 1, schedule: "", status_bar: "always", home_after: "10",
     page: "main", name_state: "", password_set: false, calendar_set: false, calendar_keep: false, firmware_version: "test", firmware_note: "",
     battery_percent: null, rssi: 0 };
 }
@@ -59,7 +59,7 @@ const device = http.createServer((request, response) => {
     if (at === "/status.json") return json(status);
     if (at === "/screens.json") return json(screens);
     if (at === "/places.json") return give("application/json", zlib.gunzipSync(read("firmware/web/places.json.gz")));
-    if (at === "/scenes.json") return json({ slot: 0, scenes: [scene, null, null, null] });
+    if (at === "/scenes.json") return json({ slot: 0, scenes: [scene, null, null, null, null] });
     if (at === "/networks.json") return refused ? (response.statusCode = 403, response.end("no"))
       : json([{ name: "Home & Garden", signal: -48, open: false }, { name: "Cafe", signal: -80, open: true }]);
     if (at === "/screen.png") return give("image/png", read("docs/screens/indoors.png"));

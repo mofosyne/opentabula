@@ -64,7 +64,7 @@ void testParser(const std::string& json) {
           local w = slot("weather")
           assert(w.place == "Here")
           assert(w.now.temp == 16 and w.now.code == 2)
-          assert(#w.days == 5)
+          assert(#w.days == 7)
           assert(w.days[1].max == 23 and w.days[1].min == 12 and w.days[1].rain == 55)
           assert(w.days[1].morning and w.days[1].midday and w.days[1].afternoon)
           for _, day in ipairs(w.days) do
