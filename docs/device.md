@@ -58,8 +58,8 @@ says it is out of date and when it was last updated.
 ## Web interface
 
 Once on Wi-Fi, the board serves `http://opentabula.local/`. A bar at the top leads to **Home**
-(the image currently on the panel and the device status), **Screens** (pick a ready-made screen or
-one of yours, or copy one to change it), **Editor** (the scene editor),
+(the image currently on the panel and the device status), **Screens** (your screens, up to
+five, in the order of the buttons: add a ready-made one, choose the home screen, or copy one to change it), **Editor** (the scene editor),
 **Sensors**, **Code** (the package editor, Rust firmware only) and **Settings**. Changing anything
 needs the settings page open on the device (middle button) or the admin password; over the device's own
 [access point](#access-point) it needs neither. The same is available to programs and LLMs,

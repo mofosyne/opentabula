@@ -32,6 +32,7 @@ pub enum Endpoint {
     Name,
     StatusBar,
     HomeAfter,
+    HomeScene,
     Export,
     Import,
     Firmware,
@@ -59,7 +60,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 46] = [
+pub const ROUTES: [Route; 47] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -191,7 +192,7 @@ pub const ROUTES: [Route; 46] = [
         post: false,
         path: "/scenes.json",
         content_type: "application/json",
-        doc: "The saved scenes: `{slot, scenes: [SCENE or null, 5 of them]}`; `slot` is the one shown. A scene posted to `/settings/scene` with `\"slot\": N` (0 to 4) is kept there and shown; without it, it replaces the shown one. No widgets removes slot 1 to 3, and puts slot 0 back to the default scene (Indoors and out). The top and bottom buttons switch between saved scenes.",
+        doc: "The saved scenes: `{slot, scenes: [SCENE or null, 5 of them]}`; `slot` is the one shown. A scene posted to `/settings/scene` with `\"slot\": N` (0 to 4) is kept there and shown (with `\"show\": false` too, kept without leaving the scene on the display); without it, it replaces the shown one. No widgets removes slot 1 to 4, and puts slot 0 back to the default scene (Indoors and out). The top and bottom buttons switch between saved scenes.",
     },
     Route {
         endpoint: Endpoint::Schedule,
@@ -290,6 +291,13 @@ pub const ROUTES: [Route; 46] = [
         path: "/settings/home-after",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `mode`: how long after a press of the top or bottom button the home screen (scene 1, or the one the schedule has put up) comes back by itself: `10` (minutes, the default), `60`, or `never`. Read back as `home_after` in `status.json`.",
+    },
+    Route {
+        endpoint: Endpoint::HomeScene,
+        post: true,
+        path: "/settings/home-scene",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Field `mode`: `2` to `5`, the saved scene to make the home screen. It changes places with scene 1 and is shown. The numbers in a schedule stay as they are.",
     },
     Route {
         endpoint: Endpoint::Preview,

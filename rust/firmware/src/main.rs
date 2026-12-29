@@ -640,6 +640,11 @@ fn held(texts: &[String]) -> Vec<bool> {
     texts.iter().enumerate().map(|(i, text)| i == 0 || !text.is_empty()).collect()
 }
 
+/// Whether a posted scene is to be shown, not only kept: unless it says `"show": false`.
+fn shows(scene: Option<&Value>) -> bool {
+    !matches!(scene.and_then(|v| v.get("show")), Some(Value::Bool(false)))
+}
+
 fn sources_of(text: &str) -> Vec<SourceSpec> {
     let Some(value) = from_json(text) else {
         return Vec::new();
@@ -777,6 +782,8 @@ enum Question {
         hosts: Vec<(String, String)>,
         /// Where the scene is to be kept.
         slot: usize,
+        /// Whether to go to it.
+        show: bool,
     },
     /// Keep a package file and let it run.
     Package {
@@ -2030,6 +2037,7 @@ impl Device {
                 }
             },
         };
+        let show = shows(value.as_ref());
         let checked = value.ok_or("not JSON".to_string()).and_then(|v| check_scene(&v));
         if slot > 0 && matches!(&checked, Ok((sources, placed)) if sources.is_empty() && placed.is_empty()) {
             self.remove_scene(slot);
@@ -2054,11 +2062,11 @@ impl Device {
         let text = if default { String::new() } else { scene::format_scene(&sources, &placed) };
         let hosts = new_hosts(&sources, &self.config.hosts);
         if hosts.is_empty() {
-            self.commit_scene(text, sources, placed, Vec::new(), slot);
+            self.commit_scene(text, sources, placed, Vec::new(), (slot, show));
             return;
         }
         println!("scene: waiting for the owner to allow {} new address(es): hold the top button", hosts.len());
-        self.ask(Question::Hosts { scene: text, hosts, slot });
+        self.ask(Question::Hosts { scene: text, hosts, slot, show });
     }
 
     fn ask(&mut self, question: Question) {
@@ -2346,13 +2354,32 @@ impl Device {
         }
     }
 
+    /// The saved scene in `slot` changes places with the first, and is shown.
+    fn make_home(&mut self, slot: usize) {
+        if slot == 0 || scene_texts(&self.config).get(slot).is_none_or(|text| text.is_empty()) {
+            println!("scene: no scene in slot {slot}");
+            return;
+        }
+        self.move_to_slot(0);
+        if self.config.scene.is_empty() {
+            // The default scene is kept as no text, which elsewhere means no scene.
+            self.config.scene = builtin::scene(builtin::DEFAULT_SCENE).unwrap_or("").to_string();
+        }
+        std::mem::swap(&mut self.config.scene, &mut self.config.scenes[slot]);
+        self.save();
+        println!("scene: slot {slot} is the home screen now");
+        self.show_saved_scene();
+    }
+
+    /// Keeps a scene in a slot and, with the flag beside it or when it is the slot on the
+    /// screen, shows it.
     fn commit_scene(
         &mut self,
         text: String,
         sources: Vec<SourceSpec>,
         placed: Vec<Placed>,
         allow: Vec<String>,
-        slot: usize,
+        (slot, show): (usize, bool),
     ) {
         // What was kept for a source that is gone, new, or now another script or
         // another server's: its data and its secrets go.
@@ -2370,9 +2397,18 @@ impl Device {
                 self.config.hosts.push(host);
             }
         }
+        self.shared().approved_hosts = self.config.hosts.clone();
+        if !show && slot != self.config.slot {
+            self.config.scenes[slot] = text;
+            self.save();
+            println!("scene: kept in slot {slot}");
+            if !self.show_settings {
+                self.show(); // the status bar has one more box
+            }
+            return;
+        }
         self.move_to_slot(slot);
         self.config.scene = text;
-        self.shared().approved_hosts = self.config.hosts.clone();
         self.save();
         println!(
             "scene: {}",
@@ -2400,7 +2436,7 @@ impl Device {
             return;
         };
         match approval.question {
-            Question::Hosts { scene, hosts, slot } => {
+            Question::Hosts { scene, hosts, slot, show } => {
                 // An empty text is the default scene.
                 let json =
                     if scene.is_empty() { builtin::scene(builtin::DEFAULT_SCENE).unwrap_or("").to_string() } else { scene.clone() };
@@ -2411,7 +2447,7 @@ impl Device {
                 };
                 println!("scene: new address(es) allowed");
                 let allow = hosts.into_iter().map(|(_, host)| host).collect();
-                self.commit_scene(scene, sources, placed, allow, slot);
+                self.commit_scene(scene, sources, placed, allow, (slot, show));
             }
             Question::Package { library, package, bytes, update, .. } => {
                 self.commit_package(library, *package, &bytes, update)
@@ -4140,6 +4176,7 @@ impl Device {
             Change::CalendarKeep(on) => self.set_calendar_keep(on),
             Change::StatusBar(mode) => self.set_status_bar(mode),
             Change::HomeAfter(text) => self.set_home_after(text),
+            Change::HomeScene(slot) => self.make_home(slot),
             Change::Welcomed => {
                 self.skip_welcome();
                 self.show_main_if_due(true);

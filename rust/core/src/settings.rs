@@ -271,6 +271,8 @@ pub enum Change {
     StatusBar(StatusBar),
     /// How long after a button press the first screen comes back: "never", "10" or "60" minutes.
     HomeAfter(String),
+    /// The saved scene in this slot (1 to 4) changes places with the first and is shown.
+    HomeScene(usize),
     /// The first setup was skipped.
     Welcomed,
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
@@ -634,6 +636,11 @@ pub fn accept_change(
                 _ => return Err(reply(400, "mode is never, 10 or 60.")),
             };
             Ok((Change::HomeAfter(form.mode.clone()), reply(202, message)))
+        }
+        Endpoint::HomeScene => {
+            let scene = form.mode.parse::<usize>().ok().filter(|n| (2..=5).contains(n));
+            let scene = scene.ok_or(reply(400, "mode is the number of a saved scene, 2 to 5."))?;
+            Ok((Change::HomeScene(scene - 1), reply(202, "Saved. It is the home screen now.")))
         }
         Endpoint::Welcomed => {
             Ok((Change::Welcomed, reply(202, "Skipped. The device shows sample screens until it is set up.")))

@@ -759,6 +759,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             }
             let value = from_json(&body);
             let slot = value.as_ref().and_then(|v| v.get("slot")).and_then(Value::as_int);
+            let show = crate::shows(value.as_ref());
             if slot.is_some_and(|n| !(0..SCENE_SLOTS as i64).contains(&n)) {
                 drop(s);
                 return reply(request, 400, route.content_type, b"\"slot\" is 0 to 4\n");
@@ -787,7 +788,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                     let waiting = crate::new_hosts(&sources, &s.approved_hosts).len();
                     let mut text = opentabula_script::scene::format_scene(&sources, &placed);
                     if let Some(n) = slot {
-                        text = text.replacen('{', &format!("{{\"slot\": {n},"), 1);
+                        text = text.replacen('{', &format!("{{\"slot\": {n}, \"show\": {show},"), 1);
                     }
                     s.pending = Some(Change::Scene(text));
                     s.ap_used_at = Instant::now();
@@ -799,6 +800,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                         "Accepted. It uses an address not allowed yet, which the password approves.\n"
                     } else if waiting > 0 {
                         "Accepted. It uses an address not allowed yet: hold the top button on the device to allow it.\n"
+                    } else if !show {
+                        "Added. The top and bottom buttons on the device go to it.\n"
                     } else {
                         "Saved. It shows when the settings page on the device is closed.\n"
                     };
@@ -871,6 +874,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::Name
         | Endpoint::StatusBar
         | Endpoint::HomeAfter
+        | Endpoint::HomeScene
         | Endpoint::Welcomed
         | Endpoint::Schedule
         | Endpoint::Update

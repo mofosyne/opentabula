@@ -73,7 +73,7 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     change still needs the code; the status bar shows by default.
 
 16. **Screens tab** (2026-12-27, a browser against a stand-in only). **To try:** the pictures, one after another,
-    on the device (how long, and whether the page stays usable); Show between ready-made screens; "Copy and
+    on the device (how long, and whether the page stays usable); Add, Make home, Show and Remove on the Screens tab; "Copy and
     edit" and save; Show with a schedule set; a calendar set: pictures come without the code and show made-up
     events only.
 
@@ -108,7 +108,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     ready-made "Weather and notices" screens with real data; middle button twice (goes home, fetches, closes by
     itself, also when the fetch fails); a button press, then home after 10 minutes, awake and through deep sleep on
     battery; a power cut while away from home; five saved screens, and whether they all fit the settings store
-    (nvs, 20 KB): save five large ones, restart, look for "store: cannot save".
+    (nvs, 20 KB): save five large ones, restart, look for "store: cannot save". Also
+    on the Screens tab: adding a screen leaves the display where it is, with one more box in the status bar; Make
+    home, with the default screen at home and with another; Remove.
 
 ## Build next (needs the board)
 

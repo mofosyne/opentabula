@@ -221,6 +221,21 @@ fn status(access: &mut AccessCode, endpoint: Endpoint, code: &str, form: &Form, 
 }
 
 #[test]
+fn a_saved_scene_becomes_the_home_screen() {
+    let mut access = AccessCode::default();
+    access.open(&mut counting());
+    let mut ask = |mode: &str| {
+        let form = Form { mode: mode.into(), ..Form::default() };
+        accept_change(Endpoint::HomeScene, &mut access, "ABCD-EFGH", &form, false, false).map(|(change, _)| change)
+    };
+    assert_eq!(ask("2").unwrap(), Change::HomeScene(1));
+    assert_eq!(ask("5").unwrap(), Change::HomeScene(4));
+    for wrong in ["", "0", "1", "6", "x"] {
+        assert_eq!(ask(wrong).unwrap_err().status, 400);
+    }
+}
+
+#[test]
 fn changes() {
     let mut access = AccessCode::default();
     let mut form = Form {

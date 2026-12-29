@@ -53,6 +53,9 @@
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
   .cards article { display: flex; flex-direction: column; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   .cards article.shown { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .cards.mine { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .cards.mine button { padding: 4px 10px; font-size: 14px; }
+  .cards.mine .free { justify-content: center; text-align: center; border-style: dashed; }
   .cards .picture { aspect-ratio: 800 / 480; border: 1px solid var(--line); border-radius: 4px; background: #fff; overflow: hidden; }
   .cards .picture img { border: 0; }
   .cards h3 { font-size: 15px; margin: 8px 0 2px; }
@@ -138,10 +141,14 @@
 </section>
 <section data-tab="screens" aria-label="Screens" hidden>
 <h2>Screens</h2>
-<p>Pick what the display shows. To change one, make a copy in the editor: the ready-made one stays as it is.</p>
+<p>The display keeps up to five screens. It rests on the home screen; the top and bottom buttons go to the others.</p>
 <p class="result" role="status" id="screens-result"></p>
-<div id="own-box" hidden><h2>Yours</h2><div id="own-screens" class="cards"></div></div>
-<h2>Ready-made</h2>
+<h2>Your screens</h2>
+<p><small>In the order of the buttons: top goes left, bottom goes right.</small></p>
+<div id="own-screens" class="cards mine"></div>
+<p id="suggested" class="locked" hidden></p>
+<h2 id="ready-made">Ready-made</h2>
+<p>To change one, make a copy in the editor: the ready-made one stays as it is.</p>
 <div id="ready-screens" class="cards"></div>
 <p><small>Pictures of ready-made screens may show made-up events and data.</small></p>
 </section>
@@ -602,16 +609,18 @@
       secretResult.textContent = "No answer from the device. Try again.";
     }
   }
-  // The simple way to choose what shows: ready-made screens as they are, and the owner's own
-  // scenes. The device keeps five scenes; a ready-made one takes the place of the ready-made one
-  // on the screen, or a free place, never that of a scene the owner made without asking.
+  // The simple way to choose what shows: the device keeps five scenes, the first of them the home
+  // screen. A ready-made one is added to a free place, or takes the home screen's; one the owner
+  // made is never replaced without asking.
   const NEEDS = { location: "your location", calendar: "a calendar", feed: "a feed address",
     "home assistant": "a Home Assistant address and token", ntfy: "an ntfy topic", "server mode": "server mode, on mains power",
     "bin days": "your bin days", "fire district": "your fire district (Victoria, Australia)" };
   // These are settings of the scene itself, so such a screen starts in the editor.
   const SET_IN_EDITOR = ["feed", "home assistant", "ntfy", "bin days"];
+  // What to offer beside the screens there are, the likeliest first.
+  const SUGGESTED = ["agenda", "month", "weather", "indoors", "notices"];
   const pictures = new Map();
-  let ready = null, places = null, drawingPictures = false;
+  let ready = null, places = null, drawingPictures = false, sending = false, hasCalendar = false;
   // The same text for the same scene, whatever the order of its keys; empty parts do not count.
   function same(value) {
     if (Array.isArray(value)) return "[" + value.map(same).join() + "]";
@@ -636,13 +645,15 @@
     const row = make("div");
     row.className = "actions";
     row.append(...actions);
-    card.append(picture, make("h3", name + (isShown ? " (on the display)" : "")), make("p", about), row);
+    card.append(picture, make("h3", name), make("p", about + (isShown ? " On the display now." : "")), row);
     return card;
   }
-  function showButton(action) {
-    const element = button("Show", action);
-    element.className = "primary locked show-screen";
+  // A button that changes the device: it needs the code.
+  function changeButton(text, action, primary) {
+    const element = button(text, action);
+    element.className = "locked show-screen" + (primary ? " primary" : "");
     element.hidden = usable !== true;
+    element.disabled = sending;
     return element;
   }
   function editScreen(what) {
@@ -655,26 +666,65 @@
       places = await (await fetch("/scenes.json", { signal: AbortSignal.timeout(15000) })).json();
     } catch (error) {
       document.getElementById("screens-result").textContent = "The screens did not load. Try again.";
+      if (places) drawScreens();  // the buttons work again
       return;
     }
-    const own = places.scenes.map((scene, i) => ({ scene, i })).filter(({ scene }) => scene && !readyOf(scene));
-    document.getElementById("own-box").hidden = !own.length;
-    const jobs = [];
-    document.getElementById("own-screens").replaceChildren(...own.map(({ scene, i }) => {
-      const key = "own:" + same(scene);  // so a changed scene is drawn again
-      jobs.push([key, scene]);
-      const shown = i === places.slot;
-      return screenCard(key, scene, `Scene ${i + 1}`, "", shown,
-        [...(shown ? [] : [showButton(() => sendScreen(i, scene))]), button("Edit", () => editScreen(`scene=${i}`))]);
-    }));
-    const now = readyOf(places.scenes[places.slot]);
+    drawScreens();
+  }
+  // The saved scenes as the buttons go through them, as `scenesched::row` has it: home in the middle.
+  function buttonRow() {
+    const saved = places.scenes.map((scene, i) => i).filter(i => i === 0 || places.scenes[i]);
+    const before = Math.floor((saved.length - 1) / 2);
+    return before ? [...saved.slice(-before), ...saved.slice(0, -before)] : saved;
+  }
+  // The home screen; the device keeps its default one as no scene.
+  const homeScene = () => places.scenes[0] ?? ready.find(s => s.id === "indoors").scene;
+  const nameOfPlace = i => readyOf(i ? places.scenes[i] : homeScene())?.name ?? "Your own";
+  function drawScreens() {
+    const { scenes, slot } = places;
+    const jobs = [], free = scenes.filter((scene, i) => i && !scene).length;
+    const mine = buttonRow().map(i => {
+      const scene = i ? scenes[i] : homeScene(), found = readyOf(scene);
+      const key = found ? found.id : "own:" + same(scene);  // so a changed scene is drawn again
+      if (!found) jobs.push([key, scene]);
+      const actions = [button("Edit", () => editScreen(`scene=${i}`))];
+      if (i !== slot) actions.unshift(changeButton("Show", () => post("/settings/scene", JSON.stringify({ slot: i, ...scene }))));
+      // With a schedule the places have a meaning, so none changes its scene unasked.
+      if (i && !scheduled) actions.push(changeButton("Make home", () => post("/settings/home-scene", new URLSearchParams({ mode: i + 1 }))));
+      if (i) actions.push(changeButton("Remove", () => removeScreen(i)));
+      return screenCard(key, scene, `${i + 1}. ${nameOfPlace(i)}`, i ? "" : "Home.", i === slot, actions);
+    });
+    if (free) {
+      const card = make("article");
+      card.className = "free";
+      card.append(make("p", free === 1 ? "One more place" : `${free} more places`),
+        button("Add a screen", () => document.getElementById("ready-made").scrollIntoView({ behavior: "smooth" })));
+      mine.push(card);
+    }
+    document.getElementById("own-screens").replaceChildren(...mine);
+    const kept = screen => (readyOf(homeScene()) === screen) || scenes.some(scene => scene && readyOf(scene) === screen);
+    const inEditor = screen => screen.needs.some(n => SET_IN_EDITOR.includes(n));
+    const add = screen => post("/settings/scene", JSON.stringify({ slot: scenes.findIndex((scene, i) => i && !scene), show: false, ...screen.scene }));
+    const offers = SUGGESTED.map(id => ready.find(s => s.id === id))
+      .filter(s => s && !kept(s) && (hasCalendar || !s.needs.includes("calendar"))).slice(0, 3);
+    const suggested = document.getElementById("suggested");
+    suggested.classList.toggle("locked", free > 0 && offers.length > 0);
+    suggested.hidden = !(free && offers.length && usable === true);
+    suggested.replaceChildren("You could add: ", ...offers.map(s =>
+      inEditor(s) ? button(`${s.name}...`, () => editScreen(`screen=${s.id}`)) : changeButton(s.name, () => add(s))));
     document.getElementById("ready-screens").replaceChildren(...ready.map(screen => {
       jobs.push([screen.id, { ...screen.scene, sample: true }]);
       const needs = screen.needs.length ? ` Needs ${screen.needs.map(n => NEEDS[n] ?? n).join(", ")}.` : "";
-      const setUp = screen.needs.some(n => SET_IN_EDITOR.includes(n));
-      return screenCard(screen.id, screen.scene, screen.name, screen.about + needs, screen === now, [
-        ...(setUp || screen === now ? [] : [showButton(() => showReady(screen))]),
-        button(setUp ? "Copy and set up" : "Copy and edit", () => editScreen(`screen=${screen.id}`))]);
+      const actions = [];
+      if (kept(screen)) actions.push(make("small", "One of your screens. "));
+      else if (!inEditor(screen)) {
+        const adding = changeButton("Add to my screens", () => add(screen), true);
+        if (!free) Object.assign(adding, { disabled: true, title: "All five places are taken: remove a screen first." });
+        actions.push(adding);
+        if (!scheduled) actions.push(changeButton("Make this home", () => makeHome(screen)));
+      }
+      actions.push(button(inEditor(screen) ? "Copy and set up" : "Copy and edit", () => editScreen(`screen=${screen.id}`)));
+      return screenCard(screen.id, screen.scene, screen.name, screen.about + needs, false, actions);
     }));
     drawPictures(jobs);
   }
@@ -697,30 +747,49 @@
     }
     drawingPictures = false;
   }
-  function showReady(screen) {
-    const { slot, scenes } = places;
-    let place = scenes.findIndex(scene => scene && readyOf(scene) === screen);
-    // With a schedule the places have a meaning, so none is given another scene unasked.
-    if (place < 0 && readyOf(scenes[slot]) && !scheduled) place = slot;
-    if (place < 0) place = scenes.findIndex(scene => !scene);
-    if (place < 0) {
-      if (!confirm(`All ${scenes.length} places are taken. Replace scene ${slot + 1}, the one on the display?`)) return;
-      place = slot;
+  // In place of a ready-made home screen; one the owner made moves to a free place first.
+  async function makeHome(screen) {
+    const scene = JSON.stringify({ slot: 0, ...screen.scene });
+    if (readyOf(homeScene())) return post("/settings/scene", scene);
+    const free = places.scenes.findIndex((held, i) => i && !held);
+    if (free < 0) {
+      if (confirm("Your home screen is one you made, and all five places are taken. Replace it? It cannot be brought back.")) await post("/settings/scene", scene);
+      return;
     }
-    sendScreen(place, screen.scene);
+    if (!await post("/settings/scene", JSON.stringify({ slot: free, show: false, ...screen.scene }))) return;
+    // It may be waiting for the top button; then it is made home from its own card.
+    if (places.scenes[free]) await post("/settings/home-scene", new URLSearchParams({ mode: free + 1 }));
   }
-  async function sendScreen(place, scene) {
+  function removeScreen(i) {
+    if (readyOf(places.scenes[i]) || confirm(`Remove screen ${i + 1}? You made it, and it cannot be brought back.`))
+      return post("/settings/scene", JSON.stringify({ slot: i, widgets: [] }));
+  }
+  // Sends one change and waits until the device has made it: it takes one at a time.
+  async function post(path, body) {
     const result = document.getElementById("screens-result");
+    if (sending) return false;
+    sending = true;
+    for (const element of document.querySelectorAll(".show-screen")) element.disabled = true;
     result.textContent = "Sending...";
+    let taken = false;
     try {
-      const reply = await fetch("/settings/scene", { method: "POST", headers: codeHeader(),
-        body: JSON.stringify({ slot: place, ...scene }), signal: AbortSignal.timeout(15000) });
-      result.textContent = await reply.text();
-      result.scrollIntoView({ block: "center" });
-      if (reply.ok) setTimeout(loadScreens, 2000);
+      const reply = await fetch(path, { method: "POST", headers: codeHeader(), body, signal: AbortSignal.timeout(15000) });
+      const text = await reply.text();
+      taken = reply.ok;
+      for (let tries = 0; taken && tries < 20; tries++) {
+        await new Promise(done => setTimeout(done, 700));
+        try {
+          if (!(await (await fetch("/status.json", { signal: AbortSignal.timeout(5000) })).json()).busy) break;
+        } catch { /* busy drawing: try again */ }
+      }
+      result.textContent = text;
     } catch (error) {
       result.textContent = "No answer from the device. Try again.";
     }
+    sending = false;
+    await loadScreens();
+    result.scrollIntoView({ block: "nearest" });
+    return taken;
   }
   function make(tag, text) {
     const element = document.createElement(tag);
@@ -897,7 +966,10 @@
       const open = status.page === "settings";
       // With an admin password the settings can be used at any time.
       hasPassword = status.password_set === true;
+      const was = [scheduled, hasCalendar].join();
       scheduled = !!status.schedule;
+      hasCalendar = status.calendar_set === true;
+      if (places && !sending && was !== [scheduled, hasCalendar].join()) drawScreens();
       usable = open || status.setup === true || status.password_set === true;
       if (status.setup === true && !setup) startSetup(status);
       setup = status.setup === true;
