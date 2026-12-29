@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+<title>Using your OpenTabula display</title>
+<meta name="description" content="How to read the display and use its three buttons.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wip" role="note"><strong>Work in progress.</strong> OpenTabula is early and changing every week. The installer flashes the Rust firmware; the older C++ firmware is frozen and no longer offered. Expect rough edges, and see the <a href="https://github.com/mofosyne/opentabula/blob/main/docs/plan.md">plan</a>.</div>
+<header>
+  <a class="name" href="./">OpenTabula</a>
+  <nav><a href="./">Home</a><a href="install.html">Install</a><a href="guide.html" aria-current="page">Guide</a><a href="widgets.html">Widgets</a><a href="helper.html">Helper</a><a href="battery.html">Battery</a><a href="docs.html">Docs</a><a href="https://github.com/mofosyne/opentabula">GitHub</a></nav>
+</header>
+<main>
+<h1>Using your display</h1>
+<p class="lede">How to read the screen, and what the three buttons do. For whoever lives with it, not only for
+whoever set it up.</p>
+
+<h2 id="screen">Reading the screen</h2>
+<p>This is the "Weather and notices" screen, with made-up data. Yours may show something else, but the parts work
+the same way.</p>
+<svg class="annotated" viewBox="0 0 800 480" role="img" aria-label="The display: a large date with a black alert under it, the weather now, seven day columns with notices, and a status bar along the bottom. Seven numbered marks match the list below.">
+  <image href="guide/screen.png" width="800" height="480"/>
+  <g class="mark"><circle cx="40" cy="40" r="17"/><text x="40" y="47">1</text></g>
+  <g class="mark"><circle cx="240" cy="148" r="17"/><text x="240" y="155">2</text></g>
+  <g class="mark"><circle cx="568" cy="30" r="17"/><text x="568" y="37">3</text></g>
+  <g class="mark"><circle cx="20" cy="225" r="17"/><text x="20" y="232">4</text></g>
+  <g class="mark"><circle cx="106" cy="372" r="17"/><text x="106" y="379">5</text></g>
+  <g class="mark"><circle cx="290" cy="440" r="17"/><text x="290" y="447">6</text></g>
+  <g class="mark"><circle cx="462" cy="440" r="17"/><text x="462" y="447">7</text></g>
+</svg>
+<ol class="legend">
+  <li><strong>Today's date.</strong></li>
+  <li><strong>The one thing not to miss</strong>, white on black: a total fire ban, harmful air, or bins to put out. "+1"
+    means there is another; look for it in the columns. No black bar, nothing urgent.</li>
+  <li><strong>The weather now</strong>, and the air quality in a word: good, moderate, poor or harmful.</li>
+  <li><strong>One column a day, from today.</strong> The large number is the high; the low and the chance of rain are under it.</li>
+  <li><strong>What that day brings:</strong> warnings first, then the bins to be collected. "+1 more" means the column is full.</li>
+  <li><strong>The battery</strong>, and roughly how long it will last. A plug or a USB sign in its place means it is on power. Left of it is when
+    the display last fetched its data.</li>
+  <li><strong>Your screens</strong>, one box each. The filled box is the one you are looking at; the larger one is home. With
+    only one screen there are no boxes.</li>
+</ol>
+<p class="note">The warnings are a reminder, not a warning service. In an emergency, use the official channels.</p>
+
+<h2 id="buttons">The three buttons</h2>
+<table>
+  <tr><th>Button</th><th>Short press</th></tr>
+  <tr><td><strong>Top</strong></td><td>The screen to the left</td></tr>
+  <tr><td><strong>Middle</strong></td><td>The menu. Press it again to <strong>go home and fetch fresh data</strong></td></tr>
+  <tr><td><strong>Bottom</strong></td><td>The screen to the right</td></tr>
+</table>
+<p>The display may take a few seconds to answer, and flashes when the picture changes. Both are normal for e-paper.</p>
+
+<h2 id="screens">Moving between screens</h2>
+<p>A display can keep up to five screens. Home is in the middle, so it is never more than two presses away:</p>
+<ul class="strip">
+  <li><img src="screens/month.png" alt=""><span><strong>4</strong> Month</span></li>
+  <li><img src="screens/news.png" alt=""><span><strong>5</strong> News</span></li>
+  <li class="home"><img src="screens/notices.png" alt=""><span><strong>1</strong> Home</span></li>
+  <li><img src="screens/indoors.png" alt=""><span><strong>2</strong> Indoors</span></li>
+  <li><img src="screens/agenda.png" alt=""><span><strong>3</strong> Calendar</span></li>
+</ul>
+<p>Top moves left, bottom moves right, and past either end it goes round. Yours will be the screens its owner chose.</p>
+<p><strong>You cannot leave it on the wrong screen.</strong> Ten minutes after the last press it goes home by itself, unless its owner
+chose otherwise. With only one screen, top and bottom fetch fresh data instead.</p>
+
+<h2 id="fetch">Fresh data, now</h2>
+<p>The display fetches by itself, so there is usually nothing to do. To make it fetch, press the <strong>middle button
+twice</strong>. The first press opens this menu with "Fetch now" already marked; the second starts it. When it is done, the menu
+closes and the home screen shows.</p>
+<img class="screen" src="guide/menu.png" width="800" height="480" alt="The settings menu. Fetch now is the first row and is marked in black. Below it: set up from a phone, update firmware, device details, reset, close.">
+<p>Opened the menu by mistake? Press <strong>top</strong> once to reach "Close", then middle.</p>
+
+<h2 id="messages">If it says something else</h2>
+<table>
+  <tr><th>On the screen</th><th>What it means</th></tr>
+  <tr><td>Fetch failed</td><td>It could not reach the internet or a service. It tries again by itself. If it stays, check the Wi-Fi.</td></tr>
+  <tr><td>Out of date, on a black bar</td><td>The forecast is old: do not rely on it. Check the Wi-Fi.</td></tr>
+  <tr><td>Fire ban unknown</td><td>The fire danger could not be checked lately. Look it up before lighting anything.</td></tr>
+  <tr><td>Battery empty: please charge</td><td>Updates have stopped. Plug it in over USB.</td></tr>
+  <tr><td>A question asking you to allow something</td><td>Someone is changing its settings. If you did not expect it, press the middle or bottom button to say
+    no. Only holding the top button for 2 seconds says yes.</td></tr>
+</table>
+
+<h2 id="web">Opening the web settings</h2>
+<p>Everything else, such as choosing screens, typing in bin days or adding a calendar, is done on the display's own web page:</p>
+<ol>
+  <li>Join the same Wi-Fi as the display with your phone or computer.</li>
+  <li>Press the <strong>middle button</strong> once. The menu shown <a href="#fetch">above</a> opens.</li>
+  <li>Scan the QR code, or type the address under it into a browser. If the name ending in <code>.local</code> does not
+    open, use the numbers.</li>
+  <li>When the page asks for a code, type the one shown on the display under "Code for changes".</li>
+</ol>
+<p>Is the display new, or not on Wi-Fi yet? Set it up from the <a href="helper.html#setup">Helper</a>. The
+<a href="widgets.html">widget gallery</a> shows what else can go on it.</p>
+</main>
+<footer>OpenTabula · <a href="https://github.com/mofosyne/opentabula">source on GitHub</a> · this site uses no cookies or trackers</footer>
+</body>
+</html>

@@ -49,6 +49,13 @@ cmp -s "$tmp/hello.zip" site/packages/hello.zip \
   || { rm -r "$tmp"; echo "site/packages/hello.zip is out of date: run $emu package build layouts/packages/hello -o site/packages/hello.zip"; exit 1; }
 rm -r "$tmp"
 
+echo "== the pictures of the website's guide are fresh"
+guide="$(mktemp -d)"
+tools/guide-pictures.sh "$emu" "$guide"
+diff -r "$guide" site/guide \
+  || { rm -r "$guide"; echo "site/guide is out of date: run tools/guide-pictures.sh $emu site/guide"; exit 1; }
+rm -r "$guide"
+
 echo "== the example in docs/make-a-widget.md draws and makes a package"
 example="$(mktemp -d)"
 python3 -I tools/doc-example.py "$example"

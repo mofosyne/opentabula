@@ -1,0 +1,106 @@
+{
+  "grid": [
+    40,
+    24
+  ],
+  "sources": [
+    {
+      "id": "forecast",
+      "script": "../sources/open-meteo.lua",
+      "every_minutes": 180
+    },
+    {
+      "id": "air",
+      "script": "../sources/air-quality.lua"
+    },
+    {
+      "id": "bins",
+      "script": "../sources/bin-weeks.lua"
+    },
+    {
+      "id": "fire",
+      "script": "../sources/cfa-fire.lua"
+    }
+  ],
+  "widgets": [
+    {
+      "script": "../widgets/clock.lua",
+      "at": [
+        0,
+        0
+      ],
+      "size": [
+        14,
+        7
+      ],
+      "inputs": {
+        "bins": "bins",
+        "fire": "fire",
+        "air": "air"
+      },
+      "settings": {
+        "indoor": false
+      }
+    },
+    {
+      "script": "../widgets/now.lua",
+      "at": [
+        14,
+        0
+      ],
+      "size": [
+        6,
+        7
+      ],
+      "inputs": {
+        "weather": "forecast",
+        "air": "air"
+      },
+      "settings": {
+        "today": false,
+        "indoor": false
+      }
+    },
+    {
+      "script": "../widgets/days.lua",
+      "at": [
+        0,
+        7
+      ],
+      "size": [
+        20,
+        12
+      ],
+      "inputs": {
+        "weather": "forecast",
+        "bins": "bins",
+        "fire": "fire",
+        "air": "air"
+      },
+      "settings": {
+        "days": 7,
+        "icons": false,
+        "today": true
+      },
+      "border": "top"
+    },
+    {
+      "script": "../widgets/status.lua",
+      "at": [
+        0,
+        19
+      ],
+      "size": [
+        20,
+        1
+      ],
+      "inputs": {
+        "weather": "forecast"
+      },
+      "settings": {
+        "name": false,
+        "indoor": false
+      }
+    }
+  ]
+}
