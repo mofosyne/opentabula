@@ -74,9 +74,10 @@ build `a87be2a`, kept after its trial; a second request refused while one waits.
 the page's buttons in a browser; the "up to date" answer (PC tests only); a download cut off.
 
 **Proposed:** a CI size budget of 3 MB. An update replaces only the app, so any change to the
-partition table has to go out by USB. One did, on 2026-12-29: settings moved from 20 KB at `0x9000` to 64 KB at
-`0x810000`, as five large scenes did not fit. New firmware finds them by name, so it runs on either table; a device
-updated over Wi-Fi keeps the 20 KB until it is installed over USB, which starts its settings empty that once.
+partition table has to go out by USB. One did, on 2026-12-29:
+app slots of 5 MB (were 4), settings of 64 KB (were 20), packages of 4 MB (were 6.9), and 896 KB set aside for an
+OEM setup. New firmware finds each part by name, so it runs on either table; a device updated over Wi-Fi keeps the
+older one until it is erased and installed over USB. CI therefore still fails above 4 MB.
 
 ### Room for signing
 
@@ -124,7 +125,7 @@ hello.otpkg
 - The release file comes first, so the device can read and check it from the start of the
   download and stop there. Today's reader needs the whole image.
 - The outer image holds exactly these two files in this order. It needs its own size limit: a
-  file in a package is at most 128 KB, a package 400 KB.
+  file in a package is at most 128 KB, a package 250 KB.
 - A small CBOR reader in `rust/core`: whole numbers, byte strings, text, arrays, maps and the
   COSE tag; no indefinite lengths, floats or repeated keys.
 - Trust: the publisher's key is saved at the first approval; another key asks again. A lower

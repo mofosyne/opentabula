@@ -36,7 +36,7 @@ jobs:
           ./build.sh
           cargo clippy --release -- -D warnings
 
-      - name: Check the image fits its app slot (4 MB, partitions.csv)
+      - name: Check the image fits its app slot (4 MB in the partition table before 2026-12-29)
         run: |
           . rust/esp/env.sh
           cd rust/firmware
@@ -53,3 +53,11 @@ jobs:
           gen="$IDF_PATH/components/partition_table/gen_esp32part.py"
           python3 "$gen" --flash-size 16MB partitions.csv target/partitions.bin
           python3 "$gen" target/partitions.bin
+
+      # The final link once more, with the linker's map.
+      - name: What the firmware is made of
+        run: |
+          . rust/esp/env.sh
+          cd rust/firmware
+          cargo rustc --release -- -C "link-arg=-Wl,-Map=$PWD/target/firmware.map"
+          ../../tools/firmware-size.py target/firmware.map

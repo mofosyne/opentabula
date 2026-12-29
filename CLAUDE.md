@@ -11,7 +11,7 @@ white e-paper). Lua layouts draw what built-in connectors fetch. Read
   "BIOS": panel, Wi-Fi, web server, connectors, the Rust firmware in
   `rust/firmware`. Flashing and on-device checks happen here. Build and flash with
   `rust/firmware/flash.sh` (not plain `cargo build`); `flash.sh full` after a change to the
-  bootloader or partition table. The USB console takes
+  bootloader, `flash.sh erase` after one to the partition table (loses everything saved). The USB console takes
   `button top|middle|bottom [hold]`, so approvals (hold the top button) can be tried
   without a hand on the device; there is deliberately no such web route.
 - **Without the board** (for example Claude Code on the web): layouts, widgets,

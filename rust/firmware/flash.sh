@@ -3,11 +3,14 @@
 #   ./flash.sh        the application only: settings and kept data stay
 #                     (once, "full" is needed for a bootloader that can roll back)
 #   ./flash.sh full   bootloader, partition table (partitions.csv) and the
-#                     application; needed once, when coming from the C++
-#                     firmware or from a table before 2026-12-29 (settings
-#                     moved then, so they start empty that once).
+#                     application. Settings and kept data stay if the board
+#                     already has this partition table.
+#   ./flash.sh erase  erases the whole flash first: needed once, when coming
+#                     from the C++ firmware or a table before 2026-12-29.
+#                     Everything saved on the device is lost.
 # Needs ../esp/env.sh (Rust for Xtensa, PlatformIO's ESP-IDF).
 set -euo pipefail
+case "${1:-}" in ''|full|erase) ;; *) echo "usage: $0 [full|erase]" >&2; exit 2 ;; esac
 cd "$(dirname "$0")"
 . ../esp/env.sh
 port=${PORT:-/dev/ttyACM0}
@@ -43,11 +46,13 @@ PY
 fi
 out=target/xtensa-esp32s3-espidf/release
 esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB -o target/opentabula.bin "$out/opentabula"
-if [ "${1:-}" = full ]; then
+if [ "${1:-}" = erase ]; then
+  esptool.py --chip esp32s3 --port "$port" erase_flash
+fi
+if [ -n "${1:-}" ]; then
   python3 "$idf/components/partition_table/gen_esp32part.py" --flash-size 16MB partitions.csv target/partitions.bin
-  # otadata is erased so the bootloader starts app0, and before it the place settings had
-  # until 2026-12-29: a Wi-Fi password must not stay behind there.
-  esptool.py --chip esp32s3 --port "$port" erase_region 0x9000 0x7000
+  # otadata is erased so the bootloader starts app0.
+  esptool.py --chip esp32s3 --port "$port" erase_region 0xe000 0x2000
   esptool.py --chip esp32s3 --port "$port" write_flash --flash_mode dio --flash_freq 80m --flash_size 16MB \
     0x0 "$out/bootloader.bin" 0x8000 target/partitions.bin 0x10000 target/opentabula.bin
 else

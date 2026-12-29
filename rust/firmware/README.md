@@ -117,7 +117,7 @@ press holds until then. A rule that falls in the quiet hours is carried out when
 - Packages (phase 4): added by address from the console (`package add URL`,
   `package update ID`, `package remove ID`, `package`) or the web route with the
   code. The panel shows what a package asks for and nothing is kept until the
-  top button is held. Kept in the `packages` partition (16 raw slots, 400 KB
+  top button is held. Kept in the `packages` partition (16 raw slots, 250 KB
   each, header written last), checked against its approved hash at every start,
   usable in scenes as `package:ID/widget` and `package:ID/source`.
   Tried: the sample (`site/packages/hello.zip`): downloaded, approval screen,
@@ -163,7 +163,8 @@ Needs the setup in [rust/esp](../esp/README.md) (Rust for
 Xtensa, PlatformIO's ESP-IDF).
 
 ```bash
-./flash.sh full   # once, coming from the C++ firmware or a table before 2026-12-29: bootloader, partition table, app
+./flash.sh erase  # once, coming from the C++ firmware or a build before 2026-12-29: erases everything, then writes it all
+./flash.sh full   # after a change to the bootloader: bootloader, partition table, app; settings stay
 ./flash.sh        # after that: the app only; settings and kept data stay
 ```
 
@@ -174,16 +175,29 @@ the board on 2026-12-02.
 Back to the C++ firmware: `pio run -d ../../firmware -e opentabula -t upload`.
 That writes its own partition table; settings and kept data are lost.
 
+## Size
+
+What the image is made of, by part, library and piece (CI prints the same after each build):
+
+```bash
+cargo rustc --release -- -C "link-arg=-Wl,-Map=$PWD/target/firmware.map"   # after ./build.sh, with ../esp/env.sh sourced
+../../tools/firmware-size.py target/firmware.map
+```
+
 ## Flash layout
 
 `partitions.csv`, 16 MB (the C++ firmware's table used only 8 MB):
 
 | Partition | Size | Holds |
 |---|---|---|
-| `otadata`, `app0`, `app1` | 4 MB each app | Two app slots, for over-the-air updates |
-| `nvs` | 64 KB | Settings and the saved scenes. Until 2026-12-29 it was 20 KB at `0x9000`; a device updated only over Wi-Fi still has that |
+| `otadata`, `app0`, `app1` | 5 MB each app | Two app slots, for over-the-air updates |
+| `nvs` | 64 KB | Settings and the saved scenes |
+| `oem` | 896 KB | Set aside for a setup that a reset leaves in place; not used yet |
 | `keep` | 1 MB | Kept data sets (NVS): survives power cuts mid-write, spreads wear, one key per data set, written only when it changes |
-| `packages` | about 6.9 MB | Packages, in 16 fixed places (`pkgstore.rs`; no file system): checked against their hash when loaded |
+| `packages` | 4 MB | Packages, in 16 fixed places (`pkgstore.rs`; no file system): checked against their hash when loaded |
+
+Until 2026-12-29 the app slots were 4 MB, settings 20 KB at `0x9000` and packages 6.9 MB. A device updated
+only over Wi-Fi still has that table; the firmware runs on both, so keep the image under 4 MB.
 
 The table is built by `flash.sh` with ESP-IDF's `gen_esp32part.py`, not by the
 Rust build: the firmware reads it from flash.

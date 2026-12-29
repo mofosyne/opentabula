@@ -12,10 +12,8 @@ use esp_idf_svc::sys;
 pub const SLOTS: usize = 16;
 const MAGIC: u32 = 0x4B50_544F; // "OTPK"
 const SECTOR: usize = 4096;
-/// The partition is 0x6E0000 bytes: 16 slots of 0x6E000.
-const SLOT_SIZE: usize = 0x6E000;
-/// The largest package file kept.
-pub const MAX_FILE: usize = 400 * 1024;
+/// The largest package file kept; with its header it fits a slot of 256 KB.
+pub const MAX_FILE: usize = 250 * 1024;
 const ID_LEN: usize = 32;
 
 fn partition() -> Option<*const sys::esp_partition_t> {
@@ -27,6 +25,11 @@ fn partition() -> Option<*const sys::esp_partition_t> {
         )
     };
     (!found.is_null()).then_some(found)
+}
+
+/// A sixteenth of the partition: 256 KB, or 440 KB with the partition table before 2026-12-29.
+fn slot_size(part: *const sys::esp_partition_t) -> usize {
+    unsafe { (*part).size as usize / SLOTS }
 }
 
 fn read_at(part: *const sys::esp_partition_t, offset: usize, buffer: &mut [u8]) -> bool {
@@ -48,7 +51,7 @@ fn write_at(part: *const sys::esp_partition_t, offset: usize, bytes: &[u8]) -> b
 /// The package id and file length of a slot, if it holds a file.
 fn header(part: *const sys::esp_partition_t, slot: usize) -> Option<(String, usize)> {
     let mut head = [0u8; 8 + ID_LEN];
-    if !read_at(part, slot * SLOT_SIZE, &mut head) {
+    if !read_at(part, slot * slot_size(part), &mut head) {
         return None;
     }
     let magic = u32::from_le_bytes([head[0], head[1], head[2], head[3]]);
@@ -78,7 +81,7 @@ pub fn read(id: &str) -> Option<Vec<u8>> {
     let slot = slot_of(part, id)?;
     let (_, len) = header(part, slot)?;
     let mut bytes = vec![0u8; len];
-    read_at(part, slot * SLOT_SIZE + SECTOR, &mut bytes).then_some(bytes)
+    read_at(part, slot * slot_size(part) + SECTOR, &mut bytes).then_some(bytes)
 }
 
 /// Keeps a file under `id`, in its own slot if it has one, else a free one.
@@ -93,7 +96,7 @@ pub fn write(id: &str, bytes: &[u8]) -> Result<(), String> {
     let slot = slot_of(part, id)
         .or_else(|| (0..SLOTS).find(|&s| header(part, s).is_none()))
         .ok_or("there is no free slot for another package")?;
-    let base = slot * SLOT_SIZE;
+    let base = slot * slot_size(part);
     // First take the old header away, so the slot never holds a header over half a file.
     if !erase(part, base, SECTOR) || !erase(part, base + SECTOR, bytes.len()) {
         return Err("cannot erase flash".into());
@@ -118,7 +121,7 @@ pub fn write(id: &str, bytes: &[u8]) -> Result<(), String> {
 pub fn remove(id: &str) {
     if let Some(part) = partition() {
         if let Some(slot) = slot_of(part, id) {
-            erase(part, slot * SLOT_SIZE, SECTOR);
+            erase(part, slot * slot_size(part), SECTOR);
         }
     }
 }

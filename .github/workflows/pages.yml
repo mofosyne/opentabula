@@ -53,7 +53,7 @@ jobs:
           # the place settings had until 2026-12-29: a Wi-Fi password must not stay behind there.
           head -c 28672 /dev/zero | tr '\0' '\377' > target/image/blank.bin
           ls -l target/image
-          # The app must fit its 4 MB slot (partitions.csv).
+          # 4 MB is the slot of devices that have the partition table before 2026-12-29.
           size=$(stat -c %s target/image/firmware.bin)
           [ "$size" -lt $((0x400000)) ]
 

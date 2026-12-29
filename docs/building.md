@@ -21,11 +21,11 @@ rust/firmware/flash.sh
 
 That builds and writes the application; settings and kept data stay. Use it, not plain
 `cargo build`, which can link old C code with new Rust code. Once, when coming from the C++
-firmware or from a build before 2026-12-29, write the bootloader and partition table too
-(settings start empty):
+firmware or from a build before 2026-12-29, erase the board and write everything
+(settings, kept data and packages are lost):
 
 ```bash
-rust/firmware/flash.sh full
+rust/firmware/flash.sh erase
 ```
 
 `PORT=/dev/ttyACM1` picks another port. Then give it your Wi-Fi network: either from a phone

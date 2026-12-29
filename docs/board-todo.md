@@ -107,9 +107,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
 24. **Weather and notices, home screen, fetch first** (2026-12-29, the emulator and host tests only). **To try:** the
     ready-made "Weather and notices" screens with real data; middle button twice (goes home, fetches, closes by
     itself, also when the fetch fails); a button press, then home after 10 minutes, awake and through deep sleep on
-    battery; a power cut while away from home; the larger settings area (64 KB, new partition table): install
-    from the website or `flash.sh full` (settings start empty that once), set up, save five screens, restart, install
-    again without erasing and find them there; the same firmware over Wi-Fi on the older table. Also
+    battery; a power cut while away from home; the new partition table: install from the website with
+    "erase" on, or `flash.sh erase`; set up, save five screens, add a package, restart; install again without
+    erasing and find it all there; the same firmware over Wi-Fi on a board with the older table; a reset. Also
     on the Screens tab: adding a screen leaves the display where it is, with one more box in the status bar; Make
     home, with the default screen at home and with another; Remove.
 

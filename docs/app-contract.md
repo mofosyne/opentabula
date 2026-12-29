@@ -173,7 +173,7 @@ version, where it came from, the start of the hash and `permissions()`, and the
 file is kept, the approval recorded and the package made usable only when the
 top button is held (any other button says no; a question left alone for 10
 minutes lapses). Files go in the `packages` partition in 16 raw slots of up to
-400 KB, header last; the library is kept in the data store; at start each
+250 KB, header last; the library is kept in the data store; at start each
 approved file is read back and checked against its approved hash
 (`Library::open`). A scene names a package's halves `package:ID/widget` and
 `package:ID/source`; the editor shows them as `pkg:ID`. **Unload and load** (2026-12-04:
