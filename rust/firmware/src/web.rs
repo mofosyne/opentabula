@@ -984,15 +984,18 @@ fn connectivity_check(shared: &Mutex<Shared>, request: Request<&mut EspHttpConne
     Ok(())
 }
 
+const APP_METHODS: [Method; 2] = [Method::Get, Method::Post];
+const APP_PATHS: [&str; 2] = ["/apps", "/apps/*"];
+
 pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error> {
     // The Lua parser recurses, and the private screen is drawn here.
     // Wildcard paths for the page apps and pushes; the other routes stay exact.
-    // `max_uri_handlers` is 32 by default and the routes, the phones' connectivity checks and the
-    // page apps and pushes were exactly 32: one more and the server would not start.
+    // One handler too many and the server does not start at all, so the room is counted from the
+    // same lists as the handlers below.
     let mut server = EspHttpServer::new(&Configuration {
         stack_size: 32 * 1024,
         uri_match_wildcard: true,
-        max_uri_handlers: 64,
+        max_uri_handlers: ROUTES.len() + APP_METHODS.len() * APP_PATHS.len() + 1 + CONNECTIVITY_CHECKS.len(),
         ..Default::default()
     })?;
     for route in ROUTES.iter() {
@@ -1000,8 +1003,8 @@ pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error
         let method = if route.post { Method::Post } else { Method::Get };
         server.fn_handler(route.path, method, move |request| serve(&s, route, request))?;
     }
-    for method in [Method::Get, Method::Post] {
-        for path in ["/apps", "/apps/*"] {
+    for method in APP_METHODS {
+        for path in APP_PATHS {
             let s = shared.clone();
             server.fn_handler(path, method, move |request| serve_app(&s, request))?;
         }
