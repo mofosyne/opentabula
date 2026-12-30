@@ -167,7 +167,7 @@ pub const ROUTES: [Route; 50] = [
         post: false,
         path: "/widgets.json",
         content_type: "application/json",
-        doc: "The widgets built into the firmware: `{widgets: [{name, about, min_size, settings, inputs, reads}], sources: [{name, provides, hosts, private, push, settings}], builtin, scene, needs_code}`. `reads` is the device data a widget asks for by name in its Lua (found by reading it, so a name built at run time is missed); the editor draws the data graph from it, the links and the sources' hosts.",
+        doc: "The widgets built into the firmware: `{widgets: [{name, about, min_size, settings, inputs, reads}], sources: [{name, title, provides, hosts, private, push, settings}], builtin, scene, needs_code}`. An input with `optional` can do without data. `reads` is the device data a widget asks for by name in its Lua (found by reading it, so a name built at run time is missed); the editor draws the data graph from it, the links and the sources' hosts.",
     },
     Route {
         endpoint: Endpoint::SceneData,

@@ -670,6 +670,9 @@ pub fn source_info(name: &str, source: &str, manifest: Option<&str>) -> Value {
         .set("private", parsed.private)
         .set("location", parsed.location)
         .set("push", parsed.push);
+    if let Some(title) = &parsed.title {
+        item.set("title", title.as_str());
+    }
     item
 }
 

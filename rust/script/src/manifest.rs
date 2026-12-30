@@ -659,6 +659,9 @@ impl Manifest {
             .map(|i| {
                 let mut item = Value::map();
                 item.set("name", i.name.as_str()).set("label", i.label.as_str()).set("accepts", i.accepts.as_str());
+                if i.optional {
+                    item.set("optional", true);
+                }
                 item
             })
             .collect()
@@ -943,6 +946,7 @@ mod tests {
         assert_eq!(m.provides.as_deref(), Some("inventory/1"));
         assert_eq!(m.inputs[0].accepts, "inventory/1");
         assert_eq!(m.describe_inputs()[0].get("name").and_then(Value::as_str), Some("stock"));
+        assert!(m.describe_inputs()[0].get("optional").is_none());
         for ok in ["inventory/1", "feed-items/12", "a/0"] {
             assert!(valid_kind(ok), "{ok}");
         }

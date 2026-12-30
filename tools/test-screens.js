@@ -103,6 +103,8 @@ const device = http.createServer((request, response) => {
     reset(own);
     await open();
     await press(card("Year"), "Make this home");
+    // Two changes, and "Saved." after each.
+    await page.locator("#own-screens h3", { hasText: "2. Your own" }).waitFor();
     assert.deepEqual(posts, ["/settings/scene", "/settings/home-scene"]);
     assert.deepEqual(await names(), ["1. Year", "2. Your own"]);
     assert.deepEqual(scenes[1], own);

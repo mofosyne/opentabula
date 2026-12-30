@@ -53,8 +53,9 @@ main { display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 16
 #code-text span::before { counter-increment: line; content: counter(line); display: inline-block; width: 2.2em; margin-right: 0.4em; text-align: right; color: var(--muted); }
 #inspector { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
 /* Not wide enough for three: the settings go under the screen. */
-@media (max-width: 1080px) { main { grid-template-columns: 220px minmax(0, 1fr); } #inspector { grid-column: 2; position: static; max-height: none; } }
-@media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } #palette { order: 3; } #inspector { grid-column: 1; order: 2; } }
+/* The settings come under the screen, not under the whole list of widgets. */
+@media (max-width: 1080px) { main { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: auto 1fr; } #palette { grid-row: 1 / span 2; } #inspector { grid-column: 2; position: static; max-height: none; } }
+@media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } #palette { order: 3; grid-row: auto; } #inspector { grid-column: 1; order: 2; } }
 aside h2, section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 8px; }
 #screens-box { margin-bottom: 14px; }
 #screens { width: 100%; font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
@@ -333,7 +334,7 @@ function flowModel() {
   const used = new Set();
   const widgets = placed.map((p, index) => {
     const w = info[p.name] || {};
-    const node = { label: p.name, sub: `${p.size[0] * 40} × ${p.size[1] * 24} px`, needs: [], missing: [] };
+    const node = { label: p.name, sub: `${p.size[0] * 40} × ${p.size[1] * 24} px`, needs: [], missing: [], extras: [] };
     for (const input of w.inputs || []) {
       const target = p.inputs[input.name];
       const src = sources.find(s => s.id === target);
@@ -344,7 +345,7 @@ function flowModel() {
         const key = builtin(input.name);
         edges.toWidget.push([key, index, input.name === "cal"]);
         node.needs.push(input.name);
-      } else node.missing.push(input.label || input.name);
+      } else (input.optional ? node.extras : node.missing).push(input.label || input.name);
     }
     for (const name of w.reads || []) { const key = builtin(name); edges.toWidget.push([key, index, name === "cal"]); node.needs.push(name); }
     return node;
@@ -435,6 +436,7 @@ function renderFlow() {
       bad.textContent = (w.needs.length ? "; " : "") + "no data linked for " + w.missing.join(", ");
       li.append(bad);
     }
+    if (w.extras.length) li.append(`; can also show ${w.extras.join(", ")}`);
     return li;
   }));
 }
@@ -451,6 +453,29 @@ function targetsFor(accepts) {
     if (meta && meta.provides === accepts) out.push({ id: s.id, label: s.id });
   }
   return out;
+}
+
+// Sources that would fill a widget input of this kind, by name: [name, title].
+function addable(accepts) {
+  return Object.keys(sourceInfo).filter(n => sourceInfo[n].provides === accepts).sort().map(n => [n, sourceInfo[n].title || n]);
+}
+
+// A widget with no links reads built-in data by its input names; before it gets its first link, those are written out.
+function keepImplicit(p) {
+  if (Object.keys(p.inputs).length) return;
+  for (const input of (info[p.name] || {}).inputs || []) {
+    if (builtinData.some(b => b.id === input.name)) p.inputs[input.name] = input.name;
+  }
+}
+
+// Adds a source for one widget's input, and shows its settings. Other widgets that show such data and have none get it too.
+function addSourceFor(p, input, name) {
+  const without = placed.flatMap(q => ((info[q.name] || {}).inputs || []).filter(i => i.accepts === input.accepts && !(i.name in q.inputs)).map(i => [q, i.name]));
+  addSource(name);
+  const id = sources.at(-1).id;
+  for (const [q, key] of [...without, [p, input.name]]) { keepImplicit(q); q.inputs[key] = id; }
+  changed();
+  showStatus(`Added the source "${id}". Fill in its settings, then save.`, true);
 }
 
 // A new widget shows the one data set that fits each of its inputs, if only one does.
@@ -486,7 +511,7 @@ function renderSources() {
     list.append(li);
   });
   const choose = document.getElementById("add-source");
-  choose.replaceChildren(...available.map(n => new Option(n, n)));
+  choose.replaceChildren(...available.map(n => new Option(sourceInfo[n].title || n, n)));
   document.getElementById("add-source-button").disabled = available.length === 0;
 }
 
@@ -499,7 +524,7 @@ function addSource(name) {
   for (const p of placed) {
     const w = info[p.name];
     for (const input of (w && w.inputs) || []) {
-      if (!(input.name in p.inputs) && targetsFor(input.accepts).length === 1) p.inputs[input.name] = targetsFor(input.accepts)[0].id;
+      if (!(input.name in p.inputs) && targetsFor(input.accepts).length === 1) { keepImplicit(p); p.inputs[input.name] = targetsFor(input.accepts)[0].id; }
     }
   }
   // Its settings, such as an address it cannot do without, are what comes next.
@@ -901,7 +926,12 @@ function renderSettings() {
     const own = !Object.keys(p.inputs).length && builtinData.some(b => b.id === input.name);
     choose.add(new Option(own ? "(the device's own)" : "(nothing)", "", false, !p.inputs[input.name]));
     for (const t of targetsFor(input.accepts)) choose.add(new Option(t.label, t.id, false, p.inputs[input.name] === t.id));
+    const more = document.createElement("optgroup");
+    more.label = "Add a source";
+    for (const [n, title] of addable(input.accepts)) more.append(new Option(`${title}...`, `+${n}`));
+    if (more.children.length) choose.add(more);
     choose.addEventListener("change", () => {
+      if (choose.value.startsWith("+")) { addSourceFor(p, input, choose.value.slice(1)); return; }
       if (choose.value) p.inputs[input.name] = choose.value;
       else delete p.inputs[input.name];
       changed();
