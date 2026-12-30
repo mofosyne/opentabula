@@ -5055,6 +5055,7 @@ fn main() {
     let net = net::Net::new(peripherals.modem, &hostname).map_err(|e| info!("wifi: {e}")).ok();
     let drawn_without_network = config.ssid.is_empty();
     let mut device = Device {
+        zone: parse_zone(&config.zone).map(|(_, zone)| zone).unwrap_or_default(),
         config,
         shared: shared.clone(),
         net,
@@ -5063,7 +5064,6 @@ fn main() {
         battery,
         power: Default::default(),
         power_read_at: Instant::now(),
-        zone: parse_zone(&config.zone).map(|(_, zone)| zone).unwrap_or_default(),
         calendar_got: None,
         drawn_stale: false,
         drawn_once: false,
