@@ -10,8 +10,7 @@ const status = { setup: true, usb: true, busy: false };
 const widgets = { needs_code: true, scene: "", builtin: [{ id: "weather", kind: "weather/1" }],
   widgets: [{ name: "bins", about: "Bins", ...json("layouts/widgets/bins.json") },
     { name: "days", about: "Days", ...json("layouts/widgets/days.json") }],
-  sources: [{ name: "bin-days", about: "Bin days", ...json("layouts/sources/bin-days.json") },
-    { name: "bin-weeks", about: "Bin weeks", ...json("layouts/sources/bin-weeks.json") }] };
+  sources: [{ name: "bin-days", about: "Bin days", ...json("layouts/sources/bin-days.json") }] };
 let scene = { grid: [40, 24], widgets: [], sources: [] }, secrets = [], refuse = false;
 const posts = [];
 const apply = (at, body) => {
@@ -69,21 +68,31 @@ const device = http.createServer((request, response) => {
     await page.locator("#widgets li .add").nth(1).click();
     assert.deepEqual(await page.locator("#flow text.bad").allTextContents(), []);
     const bins = page.locator("#settings label.setting", { hasText: "Bin days" }).locator("select");
-    assert.deepEqual(await bins.locator("optgroup option").allTextContents(), ["Bin days (Australia)...", "Bin days (type them in)..."]);
+    assert.deepEqual(await bins.locator("optgroup option").allTextContents(), ["Bin days..."]);
     if (process.argv[2]) await page.screenshot({ path: process.argv[2].replace(".png", "-add.png") });
     // In a narrower window the settings are next to the screen, not below the list of widgets.
     await page.setViewportSize({ width: 860, height: 900 });
     const [screen, panel] = [await page.locator("#flow-box").boundingBox(), await page.locator("#inspector").boundingBox()];
     assert(panel.y >= screen.y + screen.height && panel.y < screen.y + screen.height + 40 && panel.x > 200, JSON.stringify([screen, panel]));
     await page.setViewportSize({ width: 1300, height: 900 });
-    await bins.selectOption("+bin-weeks");
-    await page.locator("#settings h2", { hasText: "bin_weeks: source" }).waitFor();
-    assert.deepEqual(await page.evaluate(() => placed.map((p) => p.inputs)), [{ bins: "bin_weeks" }, { weather: "weather", bins: "bin_weeks" }]);
-    await page.click('button[aria-label="Remove source bin_weeks"]');
+    await bins.selectOption("+bin-days");
+    await page.locator("#settings h2", { hasText: "bin_days: source" }).waitFor();
+    assert.deepEqual(await page.evaluate(() => placed.map((p) => p.inputs)), [{ bins: "bin_days" }, { weather: "weather", bins: "bin_days" }]);
+    // Its mode decides what is asked, and whom it contacts.
+    const rows = () => page.locator("#settings label.setting span:first-child").allTextContents();
+    const hosts = () => page.locator("#flow text", { hasText: /bindays.au|no network/ }).allTextContents();
+    assert.deepEqual(await rows(), ["How to get them"]);
+    await page.selectOption("#settings [data-key=mode]", "Type them in");
+    assert.deepEqual([(await rows()).slice(0, 2), (await rows()).length, await hosts()], [["How to get them", "Collection day"], 8, ["no network"]]);
+    if (process.argv[2]) await page.screenshot({ path: process.argv[2].replace(".png", "-typed.png") });
+    await page.selectOption("#settings [data-key=mode]", "Look up my address");
+    assert.deepEqual([(await rows()).length, await hosts()], [2, ["bindays.au"]]);
+    await page.click('button[aria-label="Remove source bin_days"]');
 
     // The address, typed where the source is.
     await page.selectOption("#add-source", "bin-days");
     await page.click("#add-source-button");
+    await page.selectOption("#settings [data-key=mode]", "Look up my address");
     await page.locator("#settings input[type=password]").fill("1 Example St, Exampleton VIC");
     if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
     assert(!(await page.evaluate(() => sessionStorage.getItem("draft"))).includes("Example St"), "a secret is in the draft");

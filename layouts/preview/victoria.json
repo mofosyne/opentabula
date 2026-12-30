@@ -13,7 +13,10 @@
     },
     {
       "id": "bins",
-      "script": "../sources/bin-days.lua"
+      "script": "../sources/bin-days.lua",
+      "settings": {
+        "mode": "Look up my address"
+      }
     }
   ],
   "widgets": [

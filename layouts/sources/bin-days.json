@@ -1,10 +1,21 @@
 {
-  "title": "Bin days (Australia)",
+  "title": "Bin days",
   "provides": "bin-days/1",
   "every_minutes": 720,
   "tolerance_minutes": 120,
   "hosts": ["bindays.au"],
+  "hosts_when": { "mode": "Look up my address" },
   "settings": [
-    { "key": "address", "label": "Full address (sent to bindays.au)", "type": "secret_text" }
+    { "key": "mode", "label": "How to get them", "type": "choice", "default": "Not chosen",
+      "options": ["Not chosen", "Look up my address", "Type them in"] },
+    { "key": "address", "label": "Address in Australia, for bindays.au", "type": "secret_text", "when": { "mode": "Look up my address" } },
+    { "key": "day", "label": "Collection day", "type": "choice", "default": "Not set",
+      "options": ["Not set", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], "when": { "mode": "Type them in" } },
+    { "key": "weekly", "label": "Every week", "type": "text", "max_len": 24, "default": "Rubbish", "when": { "mode": "Type them in" } },
+    { "key": "turn_a", "label": "Every second week", "type": "text", "max_len": 24, "default": "Recycling", "when": { "mode": "Type them in" } },
+    { "key": "date_a", "label": "A day in a week with it (YYYY-MM-DD)", "type": "text", "max_len": 10, "default": "", "when": { "mode": "Type them in" } },
+    { "key": "turn_b", "label": "In the weeks between", "type": "text", "max_len": 24, "default": "Garden", "when": { "mode": "Type them in" } },
+    { "key": "fourth", "label": "Every fourth week (such as glass)", "type": "text", "max_len": 24, "default": "", "when": { "mode": "Type them in" } },
+    { "key": "date_fourth", "label": "A day in a week with it (YYYY-MM-DD)", "type": "text", "max_len": 10, "default": "", "when": { "mode": "Type them in" } }
   ]
 }

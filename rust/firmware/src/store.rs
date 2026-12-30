@@ -2,7 +2,7 @@
 //! so both firmwares share them. Nothing is ever erased.
 
 use core::ffi::CStr;
-use opentabula_script::scene::SCENE_SLOTS;
+use opentabula_script::scene::{self, SCENE_SLOTS};
 use std::ffi::CString;
 
 use esp_idf_svc::sys;
@@ -113,6 +113,12 @@ fn double(handle: &Handle, key: &CStr) -> Option<f64> {
 
 const SCENE_KEYS: [&CStr; SCENE_SLOTS] = [c"sc0", c"sc1", c"sc2", c"sc3", c"sc4"];
 
+/// A saved scene with its sources under the names they have now.
+fn current(text: String) -> String {
+    let renewed = opentabula_core::json::from_json(&text).and_then(|scene| scene::use_current_sources(&scene));
+    renewed.map_or(text, |scene| opentabula_core::json::to_json(&scene))
+}
+
 pub fn load() -> Config {
     let handle = open(false);
     let get = |key: &CStr| handle.as_ref().and_then(|h| string(h, key));
@@ -129,7 +135,7 @@ pub fn load() -> Config {
         slot: get(c"slot").and_then(|s| s.parse().ok()).filter(|&s| s < SCENE_SLOTS).unwrap_or(0),
         schedule: get(c"sch").unwrap_or_default(),
         schedule_done: get(c"schd").and_then(|s| s.parse().ok()).unwrap_or(0),
-        scenes: SCENE_KEYS.map(|key| get(key).unwrap_or_default()),
+        scenes: SCENE_KEYS.map(|key| current(get(key).unwrap_or_default())),
         hosts: get(c"hosts").unwrap_or_default().split(',').filter(|h| !h.is_empty()).map(String::from).collect(),
         server_mode: get(c"srv").as_deref() == Some("1"),
         admin_password: get(c"adm").unwrap_or_default(),

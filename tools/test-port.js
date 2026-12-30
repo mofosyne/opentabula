@@ -157,6 +157,8 @@ function fakeSerial() {
     assert(!(await quick.page.locator("#forward").isVisible()), "nothing to go on to before the start");
     await helper.page.click("#mode-setup");
     for (const [one, opened] of [[helper, 4], [quick, 1]]) {
+      await one.page.click("#by-form summary");
+      await one.page.locator("#pages").waitFor({ state: "hidden" });  // the form does without the device's pages
       await one.page.click("#begin");
       await look(one.page);
       await one.page.locator("#networks button").click();

@@ -21,7 +21,7 @@ function apply(at, body) {
   const form = new URLSearchParams(body);
   if (at === "/settings/here") Object.assign(status, { clock_set: true, location_guess: form.get("place"), place: "near " + form.get("place") });
   else if (form.get("mode") === "right") { drop("location"); Object.assign(status, { place: status.location_guess, location_guess: null, location_set: true }); }
-  else if (at === "/settings/location") { drop("location"); status.place = form.get("place"); }
+  else if (at === "/settings/location") { drop("location"); Object.assign(status, { place: form.get("place"), location_guess: null, location_set: true }); }
   if (at === "/settings/networks") unseen = false;
   if (at === "/settings/calendar") drop("calendar");
   if (at === "/settings/scene") {
@@ -59,6 +59,7 @@ const device = http.createServer((request, response) => {
     }
     if (at === "/") return give("text/html; charset=utf-8", read("firmware/web/index.html"));
     if (at === "/welcome") return give("text/html; charset=utf-8", read("firmware/web/welcome.html"));
+    if (at === "/bins.js") return give("text/javascript", read("firmware/web/bins.js"));
     if (at === "/status.json") return json(status);
     if (at === "/screens.json") return json(screens);
     if (at === "/zones.json") return give("application/json", read("firmware/web/zones.json"));
@@ -167,11 +168,14 @@ const device = http.createServer((request, response) => {
     assert.deepEqual(["zone", "latitude", "longitude", "place"].map((k) => told.get(k)), ["Australia/Melbourne", "-37.82", "144.97", "Melbourne"]);
     await page.click("#later");
     await title("Where is it?");
-    await page.locator("#guess", { hasText: "near Melbourne" }).waitFor();
+    // It is chosen in the lists already.
+    await page.locator("#guess", { hasText: "Melbourne is a guess" }).waitFor();
+    assert.deepEqual(await page.locator("#country, #city").evaluateAll((all) => all.map((s) => s.selectedOptions[0].text)), ["Australia", "Melbourne"]);
     await shot("11-guess");
     await next();
     await title("Pick a screen");
-    assert.deepEqual(posts[1], ["/settings/location", "mode=right"]);
+    assert.equal(new URLSearchParams(posts[1][1]).get("place"), "Melbourne");
+    assert.equal(posts[1][0], "/settings/location");
     // Not answered there: the Home tab asks.
     Object.assign(status, { location_set: false, location_guess: "Melbourne" });
     await page.goto(`http://127.0.0.1:${port}/#tab=home`);

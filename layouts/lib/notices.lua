@@ -254,7 +254,7 @@ function M.read(ctx, given)
       for _, name in ipairs(collection.bins) do add(M.bin_kind(name), name, soon) end
       if collection.holiday then add("general", "Day may move", false) end
     end
-    if bins and bins.error and not next(collections) and date == today then add("general", "No bin days") end
+    if bins and bins.error and not next(collections) and date == today then add("general", bins.error:find("^set ") and "Set bin days" or "No bin days") end
     return out
   end
 

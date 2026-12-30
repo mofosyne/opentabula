@@ -18,14 +18,14 @@
   {
     "id": "notices",
     "name": "Weather and notices",
-    "about": "The date large with the day's most important alert, the weather now, and a week of columns from today with poor air and bin days under each day. Type your bin days in at the Bin days source. A reminder, not a warning service.",
+    "about": "The date large with the day's most important alert, the weather now, and a week of columns from today with poor air and bin days under each day. The setup asks for your bin days, or see Settings, Bin days. A reminder, not a warning service.",
     "needs": ["location", "bin days"],
     "scene": {
       "grid": [40, 24],
       "sources": [
         { "id": "forecast", "script": "../sources/open-meteo.lua", "every_minutes": 180 },
         { "id": "air", "script": "../sources/air-quality.lua" },
-        { "id": "bins", "script": "../sources/bin-weeks.lua" }
+        { "id": "bins", "script": "../sources/bin-days.lua" }
       ],
       "widgets": [
         { "script": "../widgets/clock.lua", "at": [0, 0], "size": [14, 7], "inputs": { "bins": "bins", "air": "air" }, "settings": { "indoor": false } },
@@ -37,14 +37,14 @@
   {
     "id": "notices-victoria",
     "name": "Weather and notices (Victoria)",
-    "about": "The date large with the day's most important alert, the weather now, and a week of columns from today with fire danger and total fire bans (CFA, Victoria, Australia), poor air and bin days under each day. Choose your district at the Fire danger source, and type your bin days in at the Bin days source. A reminder, not a warning service.",
+    "about": "The date large with the day's most important alert, the weather now, and a week of columns from today with fire danger and total fire bans (CFA, Victoria, Australia), poor air and bin days under each day. Choose your district at the Fire danger source. The setup asks for your bin days, or see Settings, Bin days. A reminder, not a warning service.",
     "needs": ["location", "bin days", "fire district"],
     "scene": {
       "grid": [40, 24],
       "sources": [
         { "id": "forecast", "script": "../sources/open-meteo.lua", "every_minutes": 180 },
         { "id": "air", "script": "../sources/air-quality.lua" },
-        { "id": "bins", "script": "../sources/bin-weeks.lua" },
+        { "id": "bins", "script": "../sources/bin-days.lua" },
         { "id": "fire", "script": "../sources/cfa-fire.lua" }
       ],
       "widgets": [

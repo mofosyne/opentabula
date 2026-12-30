@@ -42,7 +42,7 @@ use opentabula_core::address;
 use opentabula_core::json::from_json;
 use opentabula_core::slots::Value;
 
-const MAX_SETTINGS: usize = 8;
+const MAX_SETTINGS: usize = 12;
 const MAX_HOSTS: usize = 8;
 pub const DEFAULT_EVERY_MINUTES: u32 = 60;
 pub const DEFAULT_TOLERANCE_MINUTES: u32 = 15;
@@ -92,6 +92,8 @@ pub struct Setting {
     pub key: String,
     pub label: String,
     pub kind: Kind,
+    /// Matters only while the choice setting of this key has this value.
+    pub when: Option<(String, String)>,
 }
 
 /// A data set a widget draws; the scene links it to a source.
@@ -119,6 +121,8 @@ pub struct Manifest {
     pub settings: Vec<Setting>,
     /// Hosts a fetch run may contact (exact, lower case); none by default.
     pub hosts: Vec<String>,
+    /// The hosts are open to it only while the choice setting of this key has this value.
+    pub hosts_when: Option<(String, String)>,
     /// For a source: the kind of data it fills.
     pub provides: Option<String>,
     /// For a source: about how often it runs, and how far a run may move to join another.
@@ -148,6 +152,7 @@ impl Default for Manifest {
             min_cells: None,
             settings: Vec::new(),
             hosts: Vec::new(),
+            hosts_when: None,
             provides: None,
             every_minutes: DEFAULT_EVERY_MINUTES,
             tolerance_minutes: DEFAULT_TOLERANCE_MINUTES,
@@ -284,8 +289,31 @@ impl Setting {
                 item.set("type", "secret_text").set("max_len", MAX_SITE as i64);
             }
         }
+        if let Some(when) = &self.when {
+            item.set("when", describe_when(when));
+        }
         item
     }
+}
+
+/// `{"KEY": "OPTION"}`: only while the choice setting KEY, one of `settings`, is OPTION.
+fn read_when(given: Option<&Value>, settings: &[Setting]) -> Result<Option<(String, String)>, String> {
+    let Some(given) = given else { return Ok(None) };
+    if let Value::Map(entries) = given {
+        if let [(key, Value::Str(value))] = entries.as_slice() {
+            let fits = |s: &Setting| &s.key == key && matches!(&s.kind, Kind::Choice { options, .. } if options.contains(value));
+            if settings.iter().any(fits) {
+                return Ok(Some((key.clone(), value.clone())));
+            }
+        }
+    }
+    Err("names one choice setting listed before it and one of its options".into())
+}
+
+pub(crate) fn describe_when((key, value): &(String, String)) -> Value {
+    let mut when = Value::map();
+    when.set(key, value.as_str());
+    when
 }
 
 fn read_setting(item: &Value) -> Result<Setting, String> {
@@ -373,7 +401,7 @@ fn read_setting(item: &Value) -> Result<Setting, String> {
             ))
         }
     };
-    Ok(Setting { key: key.to_string(), label: label.to_string(), kind })
+    Ok(Setting { key: key.to_string(), label: label.to_string(), kind, when: None })
 }
 
 impl Manifest {
@@ -511,13 +539,17 @@ impl Manifest {
                 return Err(format!("\"settings\" is a list of at most {MAX_SETTINGS}"));
             }
             for item in items {
-                let setting = read_setting(item)?;
+                let mut setting = read_setting(item)?;
+                setting.when = read_when(item.get("when"), &manifest.settings)
+                    .map_err(|e| format!("{}: \"when\" {e}", setting.key))?;
                 if manifest.settings.iter().any(|s| s.key == setting.key) {
                     return Err(format!("{}: listed twice", setting.key));
                 }
                 manifest.settings.push(setting);
             }
         }
+        manifest.hosts_when =
+            read_when(value.get("hosts_when"), &manifest.settings).map_err(|e| format!("\"hosts_when\" {e}"))?;
         Ok(manifest)
     }
 
@@ -629,6 +661,29 @@ impl Manifest {
         Ok(out)
     }
 
+    fn holds(&self, when: &Option<(String, String)>, given: &Value) -> bool {
+        when.as_ref().is_none_or(|(key, wanted)| {
+            self.settings.iter().find(|s| &s.key == key).is_some_and(|s| {
+                let value = given.get(key).and_then(|v| s.accept(v).ok()).unwrap_or_else(|| s.default_value());
+                value.as_str() == Some(wanted)
+            })
+        })
+    }
+
+    /// Whether the setting `key` matters with the settings `given`, resolved or not.
+    pub fn applies(&self, key: &str, given: &Value) -> bool {
+        self.settings.iter().find(|s| s.key == key).is_some_and(|s| self.holds(&s.when, given))
+    }
+
+    /// The manifest's own hosts, if its settings open them (`hosts_when`).
+    pub fn open_hosts(&self, given: &Value) -> Vec<String> {
+        if self.holds(&self.hosts_when, given) {
+            self.hosts.clone()
+        } else {
+            Vec::new()
+        }
+    }
+
     /// The hosts of the `site` settings in `resolved` (a map as [`Manifest::resolve`]
     /// gives it): what a source may contact besides the manifest's `hosts`.
     pub fn site_hosts(&self, resolved: &Value) -> Vec<String> {
@@ -725,7 +780,7 @@ mod tests {
             assert!(err.contains(why), "{bad}: {err}");
         }
         let many: Vec<String> =
-            (0..9).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
+            (0..13).map(|i| format!(r#"{{"key":"k{i}","label":"x","type":"bool","default":true}}"#)).collect();
         assert!(Manifest::parse(&format!(r#"{{"settings":[{}]}}"#, many.join(","))).is_err());
     }
 
@@ -1032,5 +1087,23 @@ mod tests {
         assert_eq!(read(url).secrets_carried_from(&old), ["url"]);
         assert_eq!(read(&format!("{token},{url_as_text}")).secrets_carried_from(&old), ["token"]);
         assert!(read("").secrets_carried_from(&old).is_empty());
+    }
+
+    #[test]
+    fn hosts_open_only_with_the_choice_that_needs_them() {
+        let bins = Manifest::parse(include_str!("../../../layouts/sources/bin-days.json")).unwrap();
+        let hosts = |given: &str| bins.open_hosts(&bins.resolve(&map(given)));
+        assert_eq!(hosts(r#"{"mode":"Look up my address"}"#), ["bindays.au"]);
+        for closed in ["{}", r#"{"mode":"Type them in"}"#, r#"{"mode":"nonsense"}"#] {
+            assert!(hosts(closed).is_empty(), "{closed}");
+        }
+        assert!(bins.applies("day", &map(r#"{"mode":"Type them in"}"#)) && !bins.applies("day", &map("{}")));
+        assert_eq!(Manifest::parse(r#"{"hosts":["a.example.com"]}"#).unwrap().open_hosts(&Value::map()), ["a.example.com"]);
+        for wrong in [r#"{"mode":"Fly"}"#, r#"{"other":"A"}"#, "{}", "true"] {
+            let text = format!(
+                r#"{{"hosts_when":{wrong},"settings":[{{"key":"mode","label":"M","type":"choice","options":["A","B"],"default":"A"}}]}}"#
+            );
+            assert!(Manifest::parse(&text).is_err(), "{wrong}");
+        }
     }
 }

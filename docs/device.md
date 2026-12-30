@@ -6,7 +6,7 @@ A new device, or one after a reset, shows a welcome with two choices:
 
 - **Set up from a phone** starts the [access point](#access-point). The phone then asks one question at a
   time: Wi-Fi (picked from the networks in reach), location, a screen, and what that screen still needs,
-  such as a calendar address. Each can be left with "Not now", and **Skip setup** leaves for the normal pages.
+  such as [bin days](#bin-days) or a calendar address. Each can be left with "Not now", and **Skip setup** leaves for the normal pages.
   Wi-Fi is sent last, because joining it closes the access point.
 - **Look around first** shows the ready-made screens with made-up data, marked "Sample data" at the bottom.
   The top and bottom buttons go through them. Set up whenever you like: hold the middle button for 2 seconds.
@@ -21,8 +21,19 @@ without a forecast the change to or from daylight saving is not known. Fire dang
 district is chosen.
 
 On battery the device sleeps under the welcome, which stays on the screen; any button wakes it. What a chosen
-screen still needs is listed under "Still to do" on the Home tab of the device's page. Setting up over
-USB is described on the website's helper page.
+screen still needs is listed under "Still to do" on the Home tab of the device's page. The same
+questions come over a USB cable: connect on the website's helper page and stay on **Quick setup**.
+
+## Bin days
+
+A screen that shows bin days needs them once, in the setup or later under Settings, Bin days (for all your screens), or at
+the Bin days source in the editor. There are two ways:
+
+- **Look up my address** (Australia): the device sends the address to <https://bindays.au> each time it looks, twice a day.
+  That service passes it on to OpenStreetMap's address search and to your council. The address is kept as a secret, not in
+  the screen. Not every council is covered.
+- **Type them in**: the collection day, what goes out every week, and which bins take turns. Nothing is sent, and the
+  device lets the source contact nobody. A collection moved for a public holiday is not known.
 
 ## Buttons and the settings menu
 

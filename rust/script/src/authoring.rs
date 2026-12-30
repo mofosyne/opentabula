@@ -692,7 +692,7 @@ pub fn copy_source(name: &str, lua: &str, manifest: Option<&str>) -> Result<Valu
     }
     let mut source = Value::map();
     source.set("entry", "fetch.lua").set("requires", list(&requires)).set("modules", list(&ALL_MODULES));
-    for key in ["title", "provides", "private", "location", "hosts", "every_minutes", "tolerance_minutes", "settings"] {
+    for key in ["title", "provides", "private", "location", "hosts", "hosts_when", "every_minutes", "tolerance_minutes", "settings"] {
         if let Some(value) = given.get(key) {
             source.set(key, value.clone());
         }

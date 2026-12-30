@@ -28,6 +28,7 @@ const device = http.createServer((request, response) => {
     const page = (html) => { response.setHeader("Content-Encoding", "gzip"); give("text/html; charset=utf-8", zlib.gzipSync(html)); };
     if (at === "/places.json") { response.setHeader("Content-Encoding", "gzip"); return give("application/json", read("firmware/web/places.json.gz")); }
     if (at === "/") return page(index);
+    if (at === "/bins.js") { response.setHeader("Content-Encoding", "gzip"); return give("text/javascript", zlib.gzipSync(read("firmware/web/bins.js"))); }
     if (at === "/welcome") return page(read("firmware/web/welcome.html"));
     if (at === "/editor") return page(read("rust/emulator/src/editor.html").toString().replace("<!--header-->", () => header));
     if (at === "/status.json") return give("application/json", JSON.stringify(status));
@@ -82,10 +83,19 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
       page.evaluate((t) => window.fromDevice(t), text).catch(() => {});
     });
     await page.goto(`http://127.0.0.1:${sitePort}/opentabula/helper.html`);
-    await page.click("#mode-pages");
-    const started = Date.now();
-    await page.click("#connect");  // the pages then open by themselves
+    // The quick setup opens as the device is connected; its pages are the same frame.
+    await page.click("#connect");
     const pages = page.frameLocator("#pages");
+    await pages.locator("h1:visible", { hasText: "Your Wi-Fi" }).waitFor({ timeout: 30000 });
+    if (process.argv[3]) await page.screenshot({ path: process.argv[3], fullPage: true });
+    await page.click("#by-form summary");
+    await page.locator("#pages").waitFor({ state: "hidden" });  // not beside the form
+    await page.click("#by-form summary");
+    await page.locator("#pages").waitFor();
+    const started = Date.now();
+    await page.click("#mode-pages");
+    await page.waitForFunction(() => document.querySelector("#pages").src.endsWith("device/"));
+    await page.waitForTimeout(500);  // it leads back to the setup, from the start
     // The first setup, and out of it to the device page.
     await pages.locator("h1:visible", { hasText: "Your Wi-Fi" }).waitFor({ timeout: 30000 });
     // What the device keeps gzipped arrives unpacked: the list of cities too.

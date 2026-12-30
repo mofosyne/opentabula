@@ -33,7 +33,7 @@ or set up from a phone with the device's access point instead (hold the middle b
 
 <div class="modes" role="group" aria-label="What to do over USB">
   <button class="pick" id="mode-setup" aria-pressed="true" aria-controls="setup-mode"><strong>Quick setup</strong>
-  <span>A few questions, then one button: Wi-Fi, location, screen. For a new device.</span></button>
+  <span>Wi-Fi, location, screen, bin days: a question at a time. For a new device.</span></button>
   <button class="pick" id="mode-pages" aria-pressed="false" aria-controls="pages-mode"><strong>The device's pages</strong>
   <span>What the device shows on your network: screens, editor, settings. For everyday use.</span></button>
   <button class="pick" id="mode-console" aria-pressed="false" aria-controls="console-mode"><strong>USB console</strong>
@@ -42,8 +42,13 @@ or set up from a phone with the device's access point instead (hold the middle b
 
 <section id="setup-mode">
 <h2>Quick setup</h2>
-<p>A few questions, then one button sends the answers to the device over USB. Nothing is sent anywhere else.
-Questions left empty leave the device as it is.</p>
+<p class="muted">The device asks, over the cable: no Wi-Fi and no code needed. Your answers go only to the device.</p>
+<p class="row"><button data-needs-port id="open-setup" class="secondary" disabled>Start again</button>
+<span id="setup-frame-state" class="muted" role="status">Connect above, and the first question opens here.</span></p>
+<details id="by-form">
+<summary>Use a setup file, or a form without the device's own pages</summary>
+<p>For setting up several devices alike, for firmware from before 27 December 2026, or if nothing opens above.
+A few questions, then one button sends the answers to the device over USB. Questions left empty leave the device as it is.</p>
 <div id="wizard">
 <section class="step" data-step="start">
   <p class="row"><button id="begin">Start</button>
@@ -125,6 +130,7 @@ Questions left empty leave the device as it is.</p>
 <button id="to-end" class="secondary" hidden>Skip to the end</button>
 <span class="muted" id="step-count"></span></p>
 </div>
+</details>
 </section>
 
 <section id="pages-mode" hidden>
@@ -133,8 +139,10 @@ Questions left empty leave the device as it is.</p>
 on its screen is still answered with its button. Needs firmware from 27 December 2026 or later.</p>
 <p class="row"><button data-needs-port id="open-pages" class="secondary" disabled>Load them again</button>
 <span id="pages-state" class="muted" role="status">Connect above, and they open here.</span></p>
-<iframe id="pages" title="The device's own pages" hidden></iframe>
 </section>
+
+<!-- Under the setup or the pages, whichever is chosen: one connection carries one page at a time. -->
+<iframe id="pages" title="The device's own pages" hidden></iframe>
 
 <section id="console-mode" hidden>
 <h2>USB console</h2>

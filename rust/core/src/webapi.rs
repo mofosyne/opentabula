@@ -36,6 +36,7 @@ pub enum Endpoint {
     Oem,
     Here,
     Zones,
+    BinsScript,
     Export,
     Import,
     Firmware,
@@ -64,7 +65,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 51] = [
+pub const ROUTES: [Route; 52] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -190,6 +191,13 @@ pub const ROUTES: [Route; 51] = [
         path: "/zones.json",
         content_type: "application/json",
         doc: "The main place of each time zone, for a rough guess of the location: `{\"Area/Place\": [latitude, longitude], \"Other/Name\": \"Area/Place\"}` (IANA time zone database, public domain). Sent gzipped.",
+    },
+    Route {
+        endpoint: Endpoint::BinsScript,
+        post: false,
+        path: "/bins.js",
+        content_type: "text/javascript; charset=utf-8",
+        doc: "The bin days form of the setup and the settings page. Sent gzipped.",
     },
     Route {
         endpoint: Endpoint::WorldMap,

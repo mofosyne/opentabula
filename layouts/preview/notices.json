@@ -15,7 +15,7 @@
     },
     {
       "id": "bins",
-      "script": "../sources/bin-weeks.lua"
+      "script": "../sources/bin-days.lua"
     },
     {
       "id": "fire",

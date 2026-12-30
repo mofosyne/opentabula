@@ -177,7 +177,7 @@ mod tests {
         {"id": "forecast", "script": "../sources/open-meteo.lua", "every_minutes": 180,
          "settings": {"latitude": "-38.15", "longitude": "144.36", "place": "Geelong", "days": 5}},
         {"id": "fire", "script": "../sources/cfa-fire.lua", "settings": {"district": "Mallee"}},
-        {"id": "bins", "script": "../sources/bin-weeks.lua", "settings": {"day": "Tuesday", "date_a": "2026-12-29"}},
+        {"id": "bins", "script": "../sources/bin-days.lua", "settings": {"mode": "Type them in", "day": "Tuesday", "date_a": "2026-12-29"}},
         {"id": "news", "script": "../sources/feed.lua", "settings": {"url": "https://news.example.com"}}],
         "widgets": [
         {"script": "../widgets/hourly.lua", "at": [0, 0], "size": [10, 10], "inputs": {"weather": "forecast"},

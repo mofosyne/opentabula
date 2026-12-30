@@ -296,9 +296,14 @@ const ORIGINS = {
   page: { label: "server mode", sub: "the page app's address" },
 };
 
+// Whether a setting, or a source's hosts, matter now: `when` is {KEY: OPTION} of a choice setting.
+function holds(when, settings, values) {
+  return Object.entries(when || {}).every(([key, wanted]) => (values[key] ?? settings.find(s => s.key === key)?.default) === wanted);
+}
+
 // Hosts a source may reach: those its manifest lists, and the host of each address setting that is not secret.
 function hostsOf(src, meta) {
-  const hosts = [...((meta && meta.hosts) || [])];
+  const hosts = [...(meta && meta.hosts && holds(meta.hosts_when, meta.settings, src.settings) ? meta.hosts : [])];
   let secret = false;
   for (const setting of (meta && meta.settings) || []) {
     if (setting.type === "secret_site") { secret = true; continue; }
@@ -703,7 +708,12 @@ function settingRow(setting, values, source = null) {
   } else if (setting.type === "choice") {
     control = document.createElement("select");
     for (const option of setting.options) control.add(new Option(option, option, false, option === current));
-    control.addEventListener("change", () => setSetting(values, setting, control.value));
+    control.addEventListener("change", () => {
+      setSetting(values, setting, control.value);
+      renderSettings();  // others may matter only with this choice
+      document.querySelector(`#settings [data-key="${setting.key}"]`)?.focus();
+    });
+    control.dataset.key = setting.key;
   } else if (setting.type === "number") {
     control = document.createElement("span");
     const input = document.createElement("input");
@@ -828,7 +838,7 @@ function renderSourceSettings(panel, src) {
     panel.append(note("This source has no settings."));
     return;
   }
-  for (const setting of meta.settings) panel.append(settingRow(setting, src.settings, src));
+  for (const setting of meta.settings) if (holds(setting.when, meta.settings, src.settings)) panel.append(settingRow(setting, src.settings, src));
   panel.append(resetButton(() => { src.settings = {}; renderSettings(); changed(); }));
   if (meta.location) {
     panel.append(note("Settings left blank (latitude, longitude, place) are the device's location, which this source is given. The device also takes its time zone from the forecast."));
@@ -943,7 +953,7 @@ function renderSettings() {
     if (!(w.inputs || []).length) panel.append(note("This widget has no settings."));
     return;
   }
-  for (const setting of w.settings) panel.append(settingRow(setting, p.settings));
+  for (const setting of w.settings) if (holds(setting.when, w.settings, p.settings)) panel.append(settingRow(setting, p.settings));
   panel.append(resetButton(() => { p.settings = {}; renderSettings(); changed(); }));
 }
 

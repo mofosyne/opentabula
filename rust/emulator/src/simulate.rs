@@ -94,7 +94,7 @@ pub fn run(options: &Options) -> Result<Summary, String> {
             let manifest = manifest_beside(&script)?.unwrap_or_default();
             let (lat, lon, place) = opentabula_script::manifest::Manifest::SAMPLE_LOCATION;
             let settings = manifest.with_location(manifest.resolve(&spec.settings), lat, lon, place);
-            let mut hosts = manifest.hosts.clone();
+            let mut hosts = manifest.open_hosts(&settings);
             hosts.extend(manifest.site_hosts(&settings));
             let answer = |url: &str, headers: &[(String, String)]| -> Result<HttpReply, String> {
                 if down(at) {

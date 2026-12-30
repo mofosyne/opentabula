@@ -137,7 +137,7 @@ summary { cursor: pointer; color: var(--muted); }
 
 /* The device's own pages in the helper. */
 /* Wider than the text: the scene editor has three columns. */
-#pages { position: relative; left: 50%; transform: translateX(-50%); width: min(1400px, 100vw - 40px); height: 90vh; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+#pages { --w: min(1400px, 100vw - 40px); width: var(--w); max-width: none; margin-left: calc(50% - var(--w) / 2); height: 90vh; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
 #pages[hidden] { display: none; }
 .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 22px 0 6px; }
 

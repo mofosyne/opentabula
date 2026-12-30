@@ -122,7 +122,7 @@ fn run_source(
     // The manifest's hosts, those of its `site` settings, and any --allow.
     let mut hosts = Vec::new();
     if let Some(manifest) = manifest_beside(path)? {
-        hosts.extend(manifest.hosts.iter().cloned());
+        hosts.extend(manifest.open_hosts(settings));
         hosts.extend(manifest.site_hosts(settings));
     }
     hosts.extend(options.allow.iter().map(|h| h.to_ascii_lowercase()));
@@ -401,6 +401,7 @@ mod tests {
             same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "fire:Fire ban unknown")
             same(words(notices.read(ctx, { fire = {} }).on("2026-11-28")), "fire:Fire ban unknown")
             same(words(notices.read(ctx, { bins = { error = "HTTP 500" } }).on("2026-11-28")), "general:No bin days")
+            same(words(notices.read(ctx, { bins = { error = "set the dates" } }).on("2026-11-28")), "general:Set bin days")
             same(notices.read(ctx, { bins = {}, air = {}, fire = {} }).alert(), nil)"#,
         );
         run(
@@ -425,10 +426,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ot-weeks-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let data = dir.join("bins.json");
-        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/sources/bin-weeks.lua");
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/sources/bin-days.lua");
         let made = |set: &[&str]| -> Value {
             let _ = std::fs::remove_file(&data);
-            let mut args = vec![source, "--time", "2026-11-28T09:00", "--data", data.to_str().unwrap()];
+            let mut args = vec![source, "--set", "mode=Type them in", "--time", "2026-11-28T09:00", "--data", data.to_str().unwrap()];
             set.iter().for_each(|s| args.extend(["--set", s]));
             fetch(&options(&args)).unwrap();
             from_json(&std::fs::read_to_string(&data).unwrap()).unwrap()

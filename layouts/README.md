@@ -60,7 +60,11 @@ local shown = math.min(#w.days - 1, ctx.settings.days)
 | `text` | `max_len` (at most 80, default 40) | plain text |
 | `site` | (default empty) | an `https://` address on a public host name, no login or port, up to 200 characters, or empty. A source may contact its host, as if its manifest listed it |
 
-At most 8 settings. A scene gives values in the widget's entry, and keeps only
+Any setting may also have `"when": { "KEY": "OPTION" }`: it is asked for only while the `choice` setting `KEY`, listed
+before it, is `OPTION` (the script still gets its value). A source's `"hosts_when"`, written the same way, opens the
+manifest's `hosts` only then: with any other choice the device refuses to contact them.
+
+At most 12 settings. A scene gives values in the widget's entry, and keeps only
 those that differ from the default:
 
 ```json
@@ -149,12 +153,12 @@ Three sources for the day ahead (`preview/victoria.json`; answers of the real se
   check that worked today.
 - `sources/air-quality.lua`: Open-Meteo's air quality (a model, CAMS) for the device's location. Open-Meteo's pollen
   is for Europe only, so it is not read.
-- `sources/bin-days.lua`: bin days from <https://bindays.au> (free, no key, 217 Australian councils). **It sends your
+- `sources/bin-days.lua`: bin days, in one of two ways (its setting `mode`). *Type them in*: the collection day, and which
+  bins take turns; nothing is sent, and the device lets the source contact nobody. It cannot know of a day moved for a
+  public holiday. *Look up my address*: from <https://bindays.au> (free, no key, 217 Australian councils). **That sends your
   street address there**, and they pass it to OpenStreetMap's Nominatim and your council
-  ([their privacy page](https://bindays.au/privacy)). The address is a secret setting, so it is not in the scene. To send
-  nothing, use `sources/bin-weeks.lua`.
-- `sources/bin-weeks.lua`: bin days you type in: the collection day, and which bins take turns. Nothing is sent
-  anywhere. It cannot know of a day moved for a public holiday.
+  ([their privacy page](https://bindays.au/privacy)). The address is a secret setting, so it is not in the scene.
+  Scenes from before 31 December 2026 may name `sources/bin-weeks.lua`, the typed-in half: the device reads them as this one.
 
 `preview/notices.json` (the ready-made "Weather and notices" screens) shows all of them in the clock, now and days
 widgets, with rules in `lib/notices.lua`: warnings first, then bins. Fire danger that was not checked in the last 12 hours

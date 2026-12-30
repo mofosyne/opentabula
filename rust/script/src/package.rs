@@ -226,6 +226,7 @@ fn source_part(value: &Value, files: &[(String, Vec<u8>)]) -> Result<Part, Strin
             "hosts",
             "every_minutes",
             "tolerance_minutes",
+            "hosts_when",
             "settings",
             "title",
             "private",

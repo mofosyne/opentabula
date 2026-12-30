@@ -203,6 +203,14 @@
       <p class="result" role="status"></p>
     </fieldset>
   </form>
+  <form id="bins-form" hidden>
+    <fieldset><legend>Bin days</legend>
+      <p>For every screen of yours that can show them: the bins go under their day, and "Bins out tonight" the evening before.</p>
+      <div id="bins"></div>
+      <button>Save bin days</button>
+      <p class="result" role="status"></p>
+    </fieldset>
+  </form>
   <form data-path="/settings/name" id="name-form" hidden>
     <fieldset><legend>Device name</legend>
       <p>Lets you open this page as <code>http://NAME.local/</code>. Its own name keeps working too.
@@ -331,6 +339,7 @@
   <p><a href="/sensors.csv">Download the log (sensors.csv)</a>, or <a href="/sensors-daily.csv">the daily summary (sensors-daily.csv)</a></p>
 </div>
 </section>
+<script src="bins.js"></script>
 <script>
   const ROWS = [
     ["Page", s => s.page], ["IP address", s => s.ip], ["Name", s => {
@@ -521,6 +530,49 @@
       }
     });
   }
+  const binsForm = document.getElementById("bins-form");
+  if (window.OpenTabulaBins) OpenTabulaBins.build(document.getElementById("bins"));
+  // What is set now, looked up when the group is opened.
+  let binsFilled = false;
+  async function showBins() {
+    if (binsFilled) return;
+    binsFilled = true;
+    try {
+      const { scenes } = await (await fetch("/scenes.json", { signal: AbortSignal.timeout(15000) })).json();
+      OpenTabulaBins.fill(document.getElementById("bins"), scenes);
+    } catch { binsFilled = false; }
+  }
+  binsForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const result = binsForm.querySelector(".result"), button = binsForm.querySelector("fieldset > button");
+    if (button.disabled) return;
+    button.disabled = true;
+    const ask = async (path, options) => {
+      const reply = await fetch(path, { headers: codeHeader(), signal: AbortSignal.timeout(15000), ...options });
+      if (!reply.ok) throw new Error((await reply.text()).trim());
+      return reply;
+    };
+    const get = async path => (await ask(path)).json();
+    try {
+      const answer = OpenTabulaBins.read(document.getElementById("bins"));
+      if (answer.address && !setup && !hasPassword)
+        throw new Error("An address can be sent only over USB, over the device's own Wi-Fi, or with an admin password set.");
+      result.textContent = "Saving...";
+      const screens = await OpenTabulaBins.save(answer, { all: true, get, send: (path, body) => ask(path, { method: "POST", body }),
+        settled: async () => {
+          for (let i = 0; i < 25; i++) {
+            await new Promise(done => setTimeout(done, 700));
+            if (!(await get("/status.json").catch(() => ({ busy: true }))).busy) return;
+          }
+          throw new Error("The device is still busy. Try again.");
+        } });
+      result.textContent = `Saved, on ${screens} of your screens.`;
+      if (places) loadScreens();
+    } catch (error) {
+      result.textContent = error.name === "TimeoutError" || error instanceof TypeError ? "No answer from the device. Try again." : error.message;
+    }
+    button.disabled = false;
+  });
   document.getElementById("oem-remove").addEventListener("click", async () => {
     if (!confirm("Remove the OEM setup? Your own screens and settings stay.")) return;
     const result = document.querySelector("#oem-form .result");
@@ -550,6 +602,7 @@
     summary.append(title, now);
     outer.replaceWith(details);
     details.append(summary, outer);
+    if (outer.id === "bins-form") details.addEventListener("toggle", () => { if (details.open) showBins(); });
     groups.push({ details, outer, now, name: title.textContent });
   }
   function syncGroups(status) {
@@ -1066,6 +1119,7 @@
       document.getElementById("calendar-form").hidden = !("calendar_set" in status);
       document.getElementById("calendar-keep-row").hidden = !("calendar_keep" in status);
       if ("calendar_keep" in status) document.getElementById("calendar-keep").checked = status.calendar_keep;
+      binsForm.hidden = !("clock_set" in status) || !window.OpenTabulaBins;
       const bar = document.getElementById("status-bar-form");
       if (bar.hidden && "status_bar" in status) document.getElementById("status-bar").value = status.status_bar;
       bar.hidden = !("status_bar" in status);

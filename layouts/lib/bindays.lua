@@ -1,4 +1,4 @@
--- Bin days worked out from what the owner typed in, for the bins widget and the bin-weeks source.
+-- Bin days worked out from what the owner typed in, for the bins widget and the bin-days source.
 -- Settings: day ("Monday" to "Sunday"), weekly (a bin of every week), turn_a and turn_b (bins that
 -- take turns; date_a is any day in a week, Monday to Sunday, with turn_a), fourth and date_fourth
 -- (a bin of every fourth week). A bin with no name is left out.

@@ -79,6 +79,11 @@
   <p class="muted">The pictures show made-up data. You can change this later, or make your own.</p>
   <fieldset id="screens" aria-label="Screens"></fieldset>
 </section>
+<section data-step="bins" hidden>
+  <h1>Bin days</h1>
+  <p class="muted">The screen says which bins go out, the evening before and under each day.</p>
+  <div id="bins"></div>
+</section>
 <section data-step="needs" hidden>
   <h1 id="needs-title">This screen also needs</h1>
   <div id="needs"></div>
@@ -102,15 +107,17 @@
   <button class="primary" id="next">Next</button>
 </div>
 </main>
+<script src="bins.js"></script>
 <script>
   // The first setup. Every answer goes to this device only, each as its step is left; Wi-Fi goes
   // last, as joining it ends the access point this page came over.
   const $ = id => document.getElementById(id);
-  let STEPS = ["wifi", "location", "screen", "needs", "finish"];
+  let STEPS = ["wifi", "location", "screen", "bins", "needs", "finish"];
+  let binsShown = false;  // whether a screen shows bin days
   // The same words as the device page's list.
   const NEEDS = { location: "your location", calendar: "a calendar", feed: "a feed address", "home assistant": "Home Assistant",
     ntfy: "an ntfy topic", "server mode": "mains power" };
-  let step = "wifi", status = null, places = null, screens = null, wifi = null, chosenPlace = null, sentScreen = null;
+  let step = "wifi", status = null, places = null, screens = null, wifi = null, chosenPlace = null, sentScreen = null, sentBins = null;
   let working = false;
 
   const headers = { "X-Code": "setup" };
@@ -145,10 +152,11 @@
   const has = what => (status.todo ?? []).some(t => t.what === what);
   const asked = () => status.todo.filter(t => t.what === "calendar" || t.what === "secret" || t.what === "setting");
 
+  const skipped = name => name === "needs" ? !asked().length : name === "bins" && !binsShown;
   function show(name) {
     step = name;
     for (const section of document.querySelectorAll("[data-step]")) section.hidden = section.dataset.step !== name;
-    const steps = STEPS.filter(s => s !== "needs" || name === "needs" || asked().length);
+    const steps = STEPS.filter(s => s === name || !skipped(s));
     $("count").textContent = name === "done" ? "" : `Step ${steps.indexOf(name) + 1} of ${steps.length}`;
     $("buttons").hidden = $("skip-all").hidden = name === "done";
     $("back").hidden = name === "wifi";
@@ -158,14 +166,8 @@
     ({ wifi: showNetworks, location: showPlaces, screen: showScreens, needs: showNeeds, finish: showSummary })[name]?.();
     scrollTo(0, 0);
   }
-  const after = name => {
-    const next = STEPS[STEPS.indexOf(name) + 1];
-    return next === "needs" && !asked().length ? "finish" : next;
-  };
-  const before = name => {
-    const last = STEPS[STEPS.indexOf(name) - 1];
-    return last === "needs" && !asked().length ? STEPS[STEPS.indexOf(last) - 1] : last;
-  };
+  const after = name => STEPS.slice(STEPS.indexOf(name) + 1).find(s => !skipped(s));
+  const before = name => STEPS.slice(0, STEPS.indexOf(name)).findLast(s => !skipped(s));
 
   async function showNetworks() {
     // Over USB the device can look now; its own access point looked before it opened.
@@ -218,11 +220,36 @@
     $("guess").hidden = !status.location_guess;
     $("guess").textContent = `Is it near ${status.location_guess}? That is a guess from this browser's time zone. If so, choose "Next"; if not, choose a place here. `
       + "Until then the device gets the weather for its guess.";
-    if (places) return;
+    if (places) return selectGuess();
     try {
       places = await get("/places.json");
       for (const [i, [name]] of places.entries()) $("country").add(new Option(name, i));
+      selectGuess();
     } catch { $("problem").textContent = "The city list did not load. Type a position instead."; }
+  }
+  // The guessed city, chosen in the lists as if by hand; nothing if one is chosen already, or if
+  // none in the lists is near: names are spelled differently, and some are in several countries.
+  async function selectGuess() {
+    const guess = status.location_guess;
+    if (!guess || $("position").value.trim() || $("country").value) return;
+    const at = await here();
+    if (at.get("place") !== guess || $("country").value) return;
+    const [latitude, longitude] = [Number(at.get("latitude")), Number(at.get("longitude"))];
+    const plain = name => name.normalize("NFD").replace(/[^A-Za-z]/g, "").toLowerCase();
+    let country, city, nearest = 30;  // km; one of the same name first
+    for (const [i, [, cities]] of places.entries()) for (const [j, [name, lat, lon]] of cities.entries()) {
+      const km = 111 * Math.hypot(lat - latitude, (lon - longitude) * Math.cos(latitude * Math.PI / 180));
+      if (km >= 30) continue;
+      const rank = plain(name) === plain(guess) ? km - 30 : km;
+      if (rank < nearest) [country, city, nearest] = [i, j, rank];
+    }
+    if (city === undefined) return;
+    $("country").value = country;
+    $("country").dispatchEvent(new Event("change"));
+    $("city").value = city;
+    $("city").dispatchEvent(new Event("change"));
+    $("guess").textContent = `${guess} is a guess from this browser's time zone. If it is right, choose "Next"; if not, choose another. `
+      + "Until then the device gets the weather for its guess.";
   }
   $("country").addEventListener("change", () => {
     const list = places?.[$("country").value]?.[1] ?? [];
@@ -289,6 +316,12 @@
       : status.ssid ? "" : "Without Wi-Fi the device cannot fetch anything. Set it later: hold the middle button for 2 seconds.";
   }
 
+  async function lookForBins(saved) {
+    saved ??= await get("/scenes.json");
+    binsShown = !!window.OpenTabulaBins && OpenTabulaBins.shown(saved.scenes);
+    if (binsShown) OpenTabulaBins.fill($("bins"), saved.scenes);
+  }
+
   // What leaving a step with "Next" does.
   const leave = {
     async wifi() {
@@ -318,7 +351,14 @@
       await settled(() => true);
       const saved = await get("/scenes.json");
       if (ids(saved.scenes[0]) !== ids(screen.scene)) throw new Error("The device did not take the screen. Try again.");
-      sentScreen = screen.id;
+      [sentScreen, sentBins] = [screen.id, null];
+      await lookForBins(saved);
+    },
+    async bins() {
+      const answer = OpenTabulaBins.read($("bins"));
+      if (JSON.stringify(answer) === sentBins) return;  // back and forth
+      await OpenTabulaBins.save(answer, { get, send, settled: () => settled(() => true) });
+      sentBins = JSON.stringify(answer);
     },
     async needs() {
       for (const input of document.querySelectorAll("#needs input")) {
@@ -416,6 +456,8 @@
       $("prepared").textContent = `Prepared for you by ${status.oem.by}. ${status.oem.message ?? ""}`;
       $("needs-title").textContent = "The screens also need";
     }
+    if (window.OpenTabulaBins) OpenTabulaBins.build($("bins"));
+    try { await lookForBins(); } catch { /* asked for in the settings */ }
     show("wifi");
   })();
 </script>

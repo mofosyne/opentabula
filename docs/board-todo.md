@@ -125,6 +125,10 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
 27. **Finding networks from the pages over USB** (2026-12-30, browsers against a stand-in only). **To try:** helper, the
     device's pages, setup: the networks appear within some seconds; "Find networks" again, also from the Wi-Fi form in the
     settings, once with the device already on Wi-Fi (it must stay connected).
+28. **One Bin days source, and the setup over the cable** (2026-12-30, host tests, pictures and browsers against a stand-in
+    only). **To try:** the helper's Quick setup from start to end, with the city already chosen; its bin days step both ways;
+    a real address at bindays.au against the council's own calendar; Settings, Bin days, with several saved screens; a screen
+    saved with typed-in bin days before this version, which must still show them; the mode changed in the editor.
 
 ## Build next (needs the board)
 

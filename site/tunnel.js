@@ -169,9 +169,9 @@ export class Tunnel {
   }
 }
 
-// Shows the device's pages in `frame`. A service worker takes the requests of the pages in
+// Shows the device's pages in `frame`, starting at `path`. A service worker takes the requests of the pages in
 // device/ and hands them here; `tunnel()` is the connected Tunnel, or null.
-export async function showPages(frame, tunnel) {
+export async function showPages(frame, tunnel, path = "") {
   if (!("serviceWorker" in navigator)) throw new Error("This browser cannot show them.");
   const registration = await navigator.serviceWorker.register("device/sw.js");
   const worker = registration.installing ?? registration.waiting ?? registration.active;
@@ -198,5 +198,5 @@ export async function showPages(frame, tunnel) {
     });
     navigator.serviceWorker.startMessages();
   }
-  frame.src = "device/";
+  frame.src = `device/${path}`;
 }

@@ -177,7 +177,7 @@ async function connect() {
   log("[connected]\n");
   running = [sent, readLoop()];
   sayHere();
-  if (!$("pages-mode").hidden) openPages();
+  wantPages();
   port.addEventListener("disconnect", () => {
     closePages();
     writer = null;
@@ -199,39 +199,52 @@ async function sayHere() {
     "here (this computer's time and time zone)").catch(() => {});
 }
 
-// The device's own pages, on this page: they go with the connection.
-async function openPages() {
-  const state = $("pages-state");
+// The device's own pages, on this page: they go with the connection. The quick setup is one of
+// them; both are shown in the same frame, as the connection carries one page at a time.
+let shown = null;  // "setup" or "pages": what the frame was opened for
+const START = { setup: "welcome", pages: "" };
+const stateOf = { setup: $("setup-frame-state"), pages: $("pages-state") };
+async function openPages(what) {
+  const state = stateOf[what];
+  shown = what;
   state.textContent = "Loading from the device...";
   try {
-    await showPages($("pages"), () => tunnel);
-    $("pages").hidden = false;
+    await showPages($("pages"), () => tunnel, START[what]);
+    syncFrame();
     $("pages").addEventListener("load", () => { if (tunnel) state.textContent = ""; }, { once: true });
   } catch (e) {
-    state.textContent = `Could not open them: ${e.message}`;
+    shown = null;
+    state.textContent = `Could not open ${what === "setup" ? "it: use the form below" : "them"}. ${e.message}`;
   }
+}
+// The frame shows under the setup and the pages, not beside the form that does without it.
+let mode = "setup";
+const framed = () => mode === "pages" || (mode === "setup" && !$("by-form").open);
+function syncFrame() { $("pages").hidden = !shown || !framed(); }
+function wantPages() {
+  if (tunnel && framed() && shown !== mode) openPages(mode);
+  syncFrame();
 }
 function closePages() {
   tunnel?.close();
   tunnel = null;
-  hidePages();
-}
-function hidePages() {
-  $("pages").hidden = true;
+  shown = null;
+  syncFrame();
   $("pages").removeAttribute("src");
+  $("setup-frame-state").textContent = "Connect above, and the first question opens here.";
   $("pages-state").textContent = "Connect above, and they open here.";
 }
 
-// The modes share the connection. What the hidden one shows is kept: the device's pages stay
-// as they were.
+// The modes share the connection. The console keeps what the frame shows as it was.
 const MODES = ["setup", "pages", "console"];
-function choose(mode) {
+function choose(next) {
+  mode = next;
   for (const name of MODES) {
     $(`${name}-mode`).hidden = name !== mode;
     $(`mode-${name}`).setAttribute("aria-pressed", String(name === mode));
   }
   if (location.hash.slice(1) !== mode) history.replaceState(null, "", `#${mode}`);
-  if (mode === "pages" && tunnel && $("pages").hidden) openPages();
+  wantPages();
 }
 // "#setup", "#pages" or "#console".
 function chooseFromAddress() {
@@ -239,7 +252,7 @@ function chooseFromAddress() {
   if (MODES.includes(id)) choose(id);
 }
 
-// The same connection for the quick setup: `heard` is what the device said since `waitFor` began.
+// The same connection for the form: `heard` is what the device said since `waitFor` began.
 const device = {
   heard: "",
   async send(fields) {
@@ -314,8 +327,10 @@ function init() {
   }
   $("connect").addEventListener("click", connect);
   $("disconnect").addEventListener("click", disconnect);
-  $("open-pages").addEventListener("click", openPages);
-  for (const mode of MODES) $(`mode-${mode}`).addEventListener("click", () => choose(mode));
+  $("open-pages").addEventListener("click", () => openPages("pages"));
+  $("open-setup").addEventListener("click", () => openPages("setup"));
+  $("by-form").addEventListener("toggle", wantPages);
+  for (const name of MODES) $(`mode-${name}`).addEventListener("click", () => choose(name));
   addEventListener("hashchange", chooseFromAddress);
   chooseFromAddress();
   $("send-package").addEventListener("click", sendPackage);

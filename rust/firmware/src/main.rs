@@ -691,6 +691,7 @@ fn sources_of(text: &str) -> Vec<SourceSpec> {
     let Some(value) = from_json(text) else {
         return Vec::new();
     };
+    let value = scene::use_current_sources(&value).unwrap_or(value);
     let value = scene::use_forecast_source(&value, &builtin::manifest).unwrap_or(value);
     scene::parse_sources(&value).unwrap_or_default()
 }
@@ -783,6 +784,8 @@ pub fn draw_scene(
 /// manifests, inputs linked to data of the kind they accept. Sources that
 /// serve pages or take pushes are not on this device yet.
 pub fn check_scene(scene_value: &Value) -> Result<(Vec<SourceSpec>, Vec<Placed>), String> {
+    let renewed = scene::use_current_sources(scene_value);
+    let scene_value = renewed.as_ref().unwrap_or(scene_value);
     // A scene that read the forecast the firmware used to fetch gets the Lua source instead.
     let moved = scene::use_forecast_source(scene_value, &builtin::manifest);
     let scene_value = moved.as_ref().unwrap_or(scene_value);
@@ -3373,7 +3376,7 @@ impl Device {
                 let settings = manifest.with_location(settings, latitude, longitude, &place);
                 // What a source may contact: its manifest's hosts, and the addresses
                 // of its `site` settings that the owner approved.
-                let mut hosts = manifest.hosts.clone();
+                let mut hosts = manifest.open_hosts(&settings);
                 hosts.extend(manifest.site_hosts(&settings).into_iter().filter(|h| approved.contains(h)));
                 let http =
                     |url: &str, headers: &[(String, String)]| net::http_get(url, headers, &hosts, MAX_BODY, false);

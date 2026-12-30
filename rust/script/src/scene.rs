@@ -454,14 +454,19 @@ pub fn todo(sources: &[SourceSpec], placed: &[Placed], secrets: &Value, given: G
     for (s, manifest) in &sources {
         for setting in &manifest.settings {
             let empty_default = matches!(&setting.kind, Kind::Site { default } if default.is_empty());
-            if empty_default && blank(s, &setting.key) {
+            if empty_default && blank(s, &setting.key) && manifest.applies(&setting.key, &s.settings) {
                 let mut missing = item("setting");
                 missing.set("id", s.id.as_str()).set("key", setting.key.as_str()).set("label", setting.label.as_str());
                 out.push(missing);
             }
         }
     }
-    for secret in secrets.items().iter().filter(|s| s.get("set") == Some(&Value::Bool(false))) {
+    let applies = |secret: &Value| {
+        let text = |key: &str| secret.get(key).and_then(Value::as_str);
+        let source = sources.iter().find(|(s, _)| Some(s.id.as_str()) == text("id"));
+        source.is_none_or(|(s, m)| m.applies(text("key").unwrap_or_default(), &s.settings))
+    };
+    for secret in secrets.items().iter().filter(|s| s.get("set") == Some(&Value::Bool(false)) && applies(s)) {
         let mut missing = item("secret");
         for key in ["id", "key", "label", "token"] {
             missing.set(key, secret.get(key).cloned().unwrap_or(Value::Nil));
@@ -508,6 +513,31 @@ pub fn merge_sources(scenes: &[Vec<SourceSpec>]) -> Result<Vec<SourceSpec>, Stri
         }
     }
     Ok(all)
+}
+
+/// A scene with a source under the name it had before: `bin-weeks`, for typed-in bin days, is now a
+/// mode of `bin-days`. `None` when there is none.
+pub fn use_current_sources(scene: &Value) -> Option<Value> {
+    let is_old = |s: &Value| s.get("script").and_then(Value::as_str) == Some("../sources/bin-weeks.lua");
+    let sources = scene.get("sources")?.items();
+    if !sources.iter().any(is_old) {
+        return None;
+    }
+    let renewed = |s: &Value| {
+        let mut s = s.clone();
+        if is_old(&s) {
+            s.set("script", "../sources/bin-days.lua");
+            if let Some(settings @ Value::Map(_)) = s.get("settings").filter(|given| given.get("day").is_some()) {
+                let mut settings = settings.clone();
+                settings.set("mode", "Type them in");
+                s.set("settings", settings);
+            }
+        }
+        s
+    };
+    let mut out = scene.clone();
+    out.set("sources", Value::List(sources.iter().map(renewed).collect()));
+    Some(out)
 }
 
 /// The Lua source that fetches the forecast, and the id a scene gives it when it adds one.
@@ -670,6 +700,9 @@ pub fn source_info(name: &str, source: &str, manifest: Option<&str>) -> Value {
         .set("private", parsed.private)
         .set("location", parsed.location)
         .set("push", parsed.push);
+    if let Some(when) = &parsed.hosts_when {
+        item.set("hosts_when", crate::manifest::describe_when(when));
+    }
     if let Some(title) = &parsed.title {
         item.set("title", title.as_str());
     }
@@ -1712,5 +1745,34 @@ mod tests {
         assert!(widgets[2].get("inputs").is_none());
         // Once moved, nothing is left to move.
         assert!(use_forecast_source(&new, &manifests).is_none());
+    }
+
+    #[test]
+    fn typed_in_bin_days_from_before_become_a_mode() {
+        let old = from_json(
+            r#"{"grid":[40,24],"sources":[{"id":"bins","script":"../sources/bin-weeks.lua","settings":{"day":"Tuesday"}},
+                {"id":"b2","script":"../sources/bin-weeks.lua"}],"widgets":[]}"#,
+        )
+        .unwrap();
+        let new = use_current_sources(&old).unwrap();
+        let sources = parse_sources(&new).unwrap();
+        assert!(sources.iter().all(|s| s.script == "../sources/bin-days.lua"));
+        assert_eq!(to_json(&sources[0].settings), r#"{"day":"Tuesday","mode":"Type them in"}"#);
+        assert_eq!(sources[1].settings.get("mode"), None);
+        assert_eq!(use_current_sources(&new), None);
+    }
+
+    #[test]
+    fn a_secret_of_another_mode_is_not_to_do() {
+        let manifests = |_: &str| {
+            Some(include_str!("../../../layouts/sources/bin-days.json").to_string())
+        };
+        let secrets = from_json(r#"[{"id":"bins","key":"address","label":"A","token":true,"set":false}]"#).unwrap();
+        for (mode, missing) in [("", 0), (r#","settings":{"mode":"Type them in"}"#, 0), (r#","settings":{"mode":"Look up my address"}"#, 1)] {
+            let scene = format!(r#"{{"sources":[{{"id":"bins","script":"../sources/bin-days.lua"{mode}}}],"widgets":[]}}"#);
+            let sources = parse_sources(&from_json(&scene).unwrap()).unwrap();
+            let given = Given { wifi: true, location: true, calendar: true };
+            assert_eq!(todo(&sources, &[], &secrets, given, &manifests).len(), missing, "{mode}");
+        }
     }
 }
