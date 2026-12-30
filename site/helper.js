@@ -1,6 +1,7 @@
 // The maintenance helper: talks to the device's USB console (Web Serial) and
 // reads the browser's location. Nothing is sent anywhere except to the device.
 
+import { here } from "./here.js";
 import { Tunnel, showPages } from "./tunnel.js";
 import { startWizard } from "./wizard.js";
 
@@ -175,6 +176,7 @@ async function connect() {
   setConnected(true);
   log("[connected]\n");
   running = [sent, readLoop()];
+  sayHere();
   if (!$("pages-mode").hidden) openPages();
   port.addEventListener("disconnect", () => {
     closePages();
@@ -182,6 +184,19 @@ async function connect() {
     setConnected(false);
     log("\n[device disconnected]\n");
   });
+}
+
+// The time and roughly where this is, for a device that knows neither. Firmware before
+// 30 December 2026 does not know the command, and says so in the log.
+async function sayHere() {
+  const { time, offset, zone, place } = await here();
+  if (!writer) return;
+  // The first line after connecting can be lost.
+  await writer.write("\n");
+  await new Promise((r) => setTimeout(r, 500));
+  if (!writer) return;
+  await send(["here", String(time), String(offset), zone, ...(place ? [String(place.lat), String(place.lon), place.name] : [])],
+    "here (this computer's time and time zone)").catch(() => {});
 }
 
 // The device's own pages, on this page: they go with the connection.

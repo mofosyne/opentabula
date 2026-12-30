@@ -128,6 +128,8 @@
 <p id="note" role="status">Loading...</p>
 <div id="todo" hidden>
   <h2>Still to do</h2>
+  <p id="guess" hidden><span></span> <button type="button" id="guess-right">Yes</button>
+    <a href="#tab=settings">Change it</a> <span role="status" id="guess-result"></span></p>
   <ul id="todo-list"></ul>
 </div>
 <div id="others" hidden>
@@ -958,9 +960,12 @@
   // The first look over the device's own access point, or over USB: no code. Wi-Fi comes first
   // and open, on the settings tab, unless the device is on USB and has a network.
   // What the scene on the screen still needs, as the device lists it.
-  function showTodo(todo) {
+  function showTodo(todo, guess) {
     const TEXT = { wifi: "Wi-Fi", location: "Your location, for the forecast", calendar: "A calendar address" };
-    document.getElementById("todo").hidden = !todo.length;
+    if (guess) todo = todo.filter(t => t.what !== "location");
+    document.getElementById("guess").hidden = !guess;
+    document.querySelector("#guess span").textContent = `Is this near ${guess}? That is a guess from a browser's time zone.`;
+    document.getElementById("todo").hidden = !todo.length && !guess;
     document.getElementById("todo-list").replaceChildren(...todo.map(({ what, id, label }) => {
       const link = make("a", TEXT[what] ?? `${label} (${id})`);
       link.href = what === "setting" ? "editor" : "#tab=settings";
@@ -969,6 +974,14 @@
       return item;
     }));
   }
+  document.getElementById("guess-right").addEventListener("click", async () => {
+    const result = document.getElementById("guess-result");
+    try {
+      const reply = await fetch("/settings/location", { method: "POST", body: new URLSearchParams({ mode: "right" }),
+        headers: codeHeader(), signal: AbortSignal.timeout(15000) });
+      result.textContent = await reply.text();
+    } catch { result.textContent = "No answer from the device. Try again."; }
+  });
   function startSetup(status) {
     // Newer firmware asks one question at a time, unless a link led to a tab.
     if ("todo" in status && !status.ssid) {
@@ -1031,7 +1044,7 @@
       document.getElementById("oem-remove").hidden = !status.oem?.by;
       document.getElementById("oem-now").textContent = [status.oem?.by ? `Kept now: the one by ${status.oem.by}.` : "", status.oem_note].filter(Boolean).join(" ");
       showSchedule(status.schedule ?? "");
-      showTodo(status.todo ?? []);
+      showTodo(status.todo ?? [], status.location_guess);
       syncGroups(status);
       document.querySelector("[name=place]").placeholder = status.place;
       document.getElementById("status").replaceChildren(...ROWS.map(([label, value]) => {

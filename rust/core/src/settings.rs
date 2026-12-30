@@ -202,6 +202,10 @@ pub struct Form {
     pub message: String,
     pub location: String,
     pub details: String,
+    /// What a browser knows by itself: [`Here`].
+    pub time: String,
+    pub offset: String,
+    pub zone: String,
 }
 
 /// When the firmware's status bar shows, as saved: always (the default), on a button press for
@@ -252,6 +256,10 @@ pub enum Change {
         /// Empty keeps the current name.
         place: String,
     },
+    /// The guessed location is right.
+    LocationRight,
+    /// The time, zone and rough place of the browser.
+    Here(Here),
     Wifi {
         ssid: String,
         password: String,
@@ -300,6 +308,53 @@ pub enum Change {
     /// New firmware, written to the unused slot and checked. The host makes this itself after
     /// an upload; [`accept_change`] never does. Starting it is asked on the device.
     Firmware(FirmwareOffer),
+}
+
+/// What a browser knows without asking anyone. Used only where the device has nothing better.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Here {
+    /// Seconds since 1970.
+    pub time: i64,
+    /// Seconds east of UTC, now.
+    pub offset: i64,
+    /// Such as "Australia/Melbourne"; may be empty.
+    pub zone: String,
+    /// Latitude, longitude and name of the zone's main place.
+    pub place: Option<(f64, f64, String)>,
+}
+
+impl Here {
+    /// `None` if the time or the offset cannot be right. A place that does not read is left out.
+    pub fn parse(
+        time: &str,
+        offset: &str,
+        zone: &str,
+        (latitude, longitude, place): (&str, &str, &str),
+    ) -> Option<Here> {
+        // From 2026, when this was written, to 2100.
+        let time = time.parse().ok().filter(|t| (1_767_225_600..4_102_444_800).contains(t))?;
+        let (offset, zone) = parse_zone(&format!("{offset} {zone}"))?;
+        let place = place.trim_matches(' ');
+        let named = (1..=32).contains(&place.len()) && !has_control(place);
+        let place = degrees(latitude, 90.0)
+            .zip(degrees(longitude, 180.0))
+            .filter(|_| named)
+            .map(|(latitude, longitude)| (latitude, longitude, place.to_string()));
+        Some(Here { time, offset, zone, place })
+    }
+
+    /// The zone as it is saved: [`parse_zone`] reads it.
+    pub fn zone_text(&self) -> String {
+        format!("{} {}", self.offset, self.zone)
+    }
+}
+
+/// "39600 Australia/Melbourne": seconds east of UTC, and the name, empty if it is not one.
+pub fn parse_zone(text: &str) -> Option<(i64, String)> {
+    let (offset, zone) = text.split_once(' ').unwrap_or((text, ""));
+    let offset = offset.parse::<i64>().ok().filter(|o| o.abs() <= 14 * 3600 && o % 900 == 0)?;
+    let ok = zone.len() <= 40 && zone.bytes().all(|b| b.is_ascii_alphanumeric() || b"/_+-".contains(&b));
+    Some((offset, if ok { zone.to_string() } else { String::new() }))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -481,6 +536,13 @@ pub fn accept_change(
     // password-protected owner chose to trust their network, so the access-point rule is waived.
     let own_link = own_link || access.used_password();
     match endpoint {
+        Endpoint::Location if form.mode == "right" => Ok((Change::LocationRight, reply(202, "Saved."))),
+        Endpoint::Here => {
+            let place = (form.latitude.as_str(), form.longitude.as_str(), form.place.as_str());
+            let here = Here::parse(&form.time, &form.offset, &form.zone, place)
+                .ok_or(reply(400, "time is in seconds since 1970, offset in seconds east of UTC."))?;
+            Ok((Change::Here(here), reply(202, "Thank you.")))
+        }
         Endpoint::Location => {
             let place = form.place.trim_matches(' ');
             let moved = !form.latitude.trim_matches(' ').is_empty() || !form.longitude.trim_matches(' ').is_empty();

@@ -11,6 +11,15 @@ A new device, or one after a reset, shows a welcome with two choices:
 - **Look around first** shows the ready-made screens with made-up data, marked "Sample data" at the bottom.
   The top and bottom buttons go through them. Set up whenever you like: hold the middle button for 2 seconds.
 
+As soon as a phone or computer opens the setup (over the access point, or the helper page over USB), its browser tells the
+device the time, its time zone and, from that, roughly where it is: the zone's main place, looked up in a list the page
+brings along. No other service is asked. The welcome shows it at once, so the device has a clock before it has Wi-Fi.
+All of it gives way to something better: the internet's time once online, the time zone of a forecast, a location someone
+chose. Until then the place is shown as "near Melbourne", and once on Wi-Fi the forecast is fetched for that position, which
+the weather service then sees; the device's page asks whether the guess is right. Without power the time is lost, and
+without a forecast the change to or from daylight saving is not known. Fire danger never uses a guess: it waits until a
+district is chosen.
+
 On battery the device sleeps under the welcome, which stays on the screen; any button wakes it. What a chosen
 screen still needs is listed under "Still to do" on the Home tab of the device's page. Setting up over
 USB is described on the website's helper page.

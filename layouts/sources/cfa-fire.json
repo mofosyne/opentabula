@@ -6,8 +6,8 @@
   "hosts": ["www.cfa.vic.gov.au"],
   "settings": [
     {
-      "key": "district", "label": "Fire district", "type": "choice", "default": "Central",
-      "options": ["Central", "East Gippsland", "Mallee", "North Central", "North East", "Northern Country", "South West", "West and South Gippsland", "Wimmera"]
+      "key": "district", "label": "Fire district", "type": "choice", "default": "Not set",
+      "options": ["Not set", "Central", "East Gippsland", "Mallee", "North Central", "North East", "Northern Country", "South West", "West and South Gippsland", "Wimmera"]
     }
   ]
 }

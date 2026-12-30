@@ -118,6 +118,10 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     nothing ticked, and look for "oem: Saved" in the log; reset to it: the screens and the welcome with the name are there,
     Wi-Fi, calendar and location are gone; the phone steps; unplug during the reset and start again; reset to the
     defaults and see the setup still offered; one with a feed address ticked must ask for the top button once on Wi-Fi.
+26. **Time and a rough place from the browser** (2026-12-30, host tests, pictures and browsers against a stand-in only).
+    **To try:** on an erased device connect the helper: within seconds the welcome says when it was connected and "near" which
+    city, and the log "here: thank you"; the same from a phone on its access point; restart it on battery and see the clock
+    after a sleep; join Wi-Fi and see the time corrected; set a location, connect again and see it kept ("nothing new").
 
 ## Build next (needs the board)
 

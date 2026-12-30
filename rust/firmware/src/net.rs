@@ -219,6 +219,16 @@ impl Net {
     }
 }
 
+/// Sets the clock from a browser's, if nothing has set it yet. The internet's time replaces it
+/// once online ([`Net::sync_clock`]).
+pub fn set_clock_if_unset(time: i64) -> bool {
+    if unix_time() > CLOCK_SET_AFTER {
+        return false;
+    }
+    let now = sys::timeval { tv_sec: time as _, tv_usec: 0 };
+    unsafe { sys::settimeofday(&now, core::ptr::null()) == 0 }
+}
+
 /// `https_read_within` 90 seconds.
 pub fn https_read(url: &str, limit: usize, sink: impl FnMut(&[u8])) -> Result<(), Error> {
     https_read_within(url, limit, Duration::from_secs(90), sink)

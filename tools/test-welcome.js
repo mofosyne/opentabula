@@ -19,7 +19,9 @@ function reset() {
 const drop = (what) => { status.todo = status.todo.filter((t) => t.what !== what); };
 function apply(at, body) {
   const form = new URLSearchParams(body);
-  if (at === "/settings/location") { drop("location"); status.place = form.get("place"); }
+  if (at === "/settings/here") Object.assign(status, { clock_set: true, location_guess: form.get("place"), place: "near " + form.get("place") });
+  else if (form.get("mode") === "right") { drop("location"); Object.assign(status, { place: status.location_guess, location_guess: null, location_set: true }); }
+  else if (at === "/settings/location") { drop("location"); status.place = form.get("place"); }
   if (at === "/settings/calendar") drop("calendar");
   if (at === "/settings/scene") {
     scene = JSON.parse(body);
@@ -58,6 +60,7 @@ const device = http.createServer((request, response) => {
     if (at === "/welcome") return give("text/html; charset=utf-8", read("firmware/web/welcome.html"));
     if (at === "/status.json") return json(status);
     if (at === "/screens.json") return json(screens);
+    if (at === "/zones.json") return give("application/json", read("firmware/web/zones.json"));
     if (at === "/places.json") return give("application/json", zlib.gunzipSync(read("firmware/web/places.json.gz")));
     if (at === "/scenes.json") return json({ slot: 0, scenes: [scene, null, null, null, null] });
     if (at === "/networks.json") return refused ? (response.statusCode = 403, response.end("no"))
@@ -71,7 +74,7 @@ const device = http.createServer((request, response) => {
   const port = await new Promise((done) => device.listen(0, "127.0.0.1", () => done(device.address().port)));
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2 });
+    const page = await browser.newPage({ timezoneId: "Australia/Melbourne", viewport: { width: 390, height: 780 }, deviceScaleFactor: 2 });
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -152,6 +155,28 @@ const device = http.createServer((request, response) => {
     await page.goto(`http://127.0.0.1:${port}/#tab=screens`);
     await page.locator("#ready-screens article").first().waitFor();
     assert.equal(await page.locator("#ready-screens article").count(), screens.length);
+    // The phone's time and time zone: sent first, and its guess of the place confirmed.
+    reset();
+    Object.assign(status, { clock_set: false, location_set: false, location_guess: null });
+    await page.goto(`http://127.0.0.1:${port}/welcome`);
+    await title("Your Wi-Fi");
+    assert.equal(posts[0][0], "/settings/here");
+    const told = new URLSearchParams(posts[0][1]);
+    assert(Math.abs(told.get("time") - Date.now() / 1000) < 10 && ["36000", "39600"].includes(told.get("offset")), posts[0][1]);
+    assert.deepEqual(["zone", "latitude", "longitude", "place"].map((k) => told.get(k)), ["Australia/Melbourne", "-37.82", "144.97", "Melbourne"]);
+    await page.click("#later");
+    await title("Where is it?");
+    await page.locator("#guess", { hasText: "near Melbourne" }).waitFor();
+    await shot("11-guess");
+    await next();
+    await title("Pick a screen");
+    assert.deepEqual(posts[1], ["/settings/location", "mode=right"]);
+    // Not answered there: the Home tab asks.
+    Object.assign(status, { location_set: false, location_guess: "Melbourne" });
+    await page.goto(`http://127.0.0.1:${port}/#tab=home`);
+    await page.locator("#guess-right").click();
+    await page.locator("#guess-result", { hasText: "Saved" }).waitFor();
+
     // Prepared by someone else: only what is missing is asked.
     reset();
     refused = false;

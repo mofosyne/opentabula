@@ -41,6 +41,9 @@ land, which is public domain. The firmware
 carries a cut-down copy of each for its own location picker: the capital and largest cities per
 country, and a coarse outline (`tools/places.py --device`, in `firmware/web/`).
 
+`firmware/web/zones.json`, the main place of each time zone, is made from the
+[IANA time zone database](https://www.iana.org/time-zones), which is public domain (`tools/zones.py`).
+
 ## QR code encoder
 
 Espressif's `qrcode` component (Apache-2.0 according to its header), linked from

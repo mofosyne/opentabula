@@ -244,7 +244,7 @@ function M.read(ctx, given)
       add("fire", RATINGS[day.rating], day.rating == "CATASTROPHIC")
     end
     if fire and date == today and not (day and day.ban) and not (fire_fresh and day and day.ban ~= nil) then
-      add("fire", "Fire ban unknown")
+      add("fire", fire.district == "Not set" and "Set fire district" or "Fire ban unknown")
     end
     local quality = worst_air(date)
     if quality == "poor" or quality == "harmful" then add("air", "Air: " .. quality) end

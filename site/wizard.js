@@ -3,12 +3,14 @@
 // Nothing is sent anywhere except to the device.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { here } from "./here.js";
 import { needsCalendar, screenPicker, select } from "./screens.js";
 
 const $ = (id) => document.getElementById(id);
 const STEPS = ["start", "wifi", "location", "screen", "extras", "finish"];
 let step = 0;
 let screens = [];
+let guess = null; // the browser's time zone's main place, which the device gets as a guess
 let chosen = null; // the screen: { id, name, scene }
 
 function show(n) {
@@ -72,7 +74,8 @@ function summarize() {
   const lines = [
     ["Wi-Fi", !a.wifi ? "left as it is" : a.wifi.open ? `${a.wifi.ssid} (an open network)` :
       a.wifi.password ? a.wifi.ssid : `${a.wifi.ssid}: left as it is until the password is given below`],
-    ["Location", a.location ? `${a.location.lat}, ${a.location.lon}${a.location.name ? ` (${a.location.name})` : ""}` : "left as it is"],
+    ["Location", a.location ? `${a.location.lat}, ${a.location.lon}${a.location.name ? ` (${a.location.name})` : ""}` :
+      guess ? `left as it is; on a new device, near ${guess.name}, a guess` : "left as it is"],
     ["Screen", chosen ? chosen.name : "left as it is"],
     ["Calendar", a.calendar ? "set" : "left as it is"],
     ["Quiet hours", !a.quiet ? "left as it is" : a.quiet === "off" ? "none" : a.quiet],
@@ -216,6 +219,11 @@ export async function startWizard(connect) {
       { enableHighAccuracy: false, timeout: 15000 },
     );
   });
+  $("guess-right").addEventListener("click", () => {
+    [$("lat").value, $("lon").value, $("place").value] = [guess.lat, guess.lon, guess.name];
+    $("lat").dispatchEvent(new Event("input"));
+    $("locate-state").textContent = "Filled in.";
+  });
   $("copy-location").addEventListener("click", async () => {
     const lat = number("lat", 90), lon = number("lon", 180);
     if (lat === null || lon === null) return ($("locate-state").textContent = "Enter latitude and longitude first.");
@@ -238,4 +246,7 @@ export async function startWizard(connect) {
     $("calendar-row").hidden = !needsCalendar(chosen);
   });
   show(0);
+  guess = (await here()).place;
+  $("guess").hidden = !guess;
+  if (guess) $("guess").firstElementChild.textContent = `Near ${guess.name}? That is a guess from this browser's time zone. A new device gets the weather for it until you choose.`;
 }

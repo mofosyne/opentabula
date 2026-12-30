@@ -396,6 +396,7 @@ mod tests {
             same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "fire:Fire: high, fire:Fire ban unknown")
             fire.days[1] = { date = "2026-11-28", rating = "MODERATE", ban = false }
             same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "")
+            same(words(notices.read(ctx, { fire = { district = "Not set" } }).on("2026-11-28")), "fire:Set fire district")
             fire.checked = "2026-11-27 20:00"
             same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "fire:Fire ban unknown")
             same(words(notices.read(ctx, { fire = {} }).on("2026-11-28")), "fire:Fire ban unknown")

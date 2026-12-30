@@ -35,6 +35,7 @@ const PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/index.html.gz"));
 pub static SCREENS: &str = include_str!("../../../layouts/screens.json");
 // For picking a location without any outside service (tools/places.py --device).
 const PLACES: &[u8] = include_bytes!("../../../firmware/web/places.json.gz");
+const ZONES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/zones.json.gz"));
 const WORLD: &[u8] = include_bytes!("../../../firmware/web/world.svg.gz");
 /// The first setup, one question at a time.
 const WELCOME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/welcome.html.gz"));
@@ -128,6 +129,9 @@ fn parse_form(body: &str) -> Form {
             "message" => form.message = value,
             "location" => form.location = value,
             "details" => form.details = value,
+            "time" => form.time = value,
+            "offset" => form.offset = value,
+            "zone" => form.zone = value,
             _ => {}
         }
     }
@@ -680,6 +684,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             reply(request, 200, route.content_type, json.as_bytes())
         }
         Endpoint::Places => reply_gzipped(request, route.content_type, PLACES, "max-age=86400"),
+        Endpoint::Zones => reply_gzipped(request, route.content_type, ZONES, "max-age=86400"),
         Endpoint::WorldMap => reply_gzipped(request, route.content_type, WORLD, "max-age=86400"),
         Endpoint::Scenes => {
             let (slot, texts) = {
@@ -882,6 +887,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::HomeAfter
         | Endpoint::HomeScene
         | Endpoint::Oem
+        | Endpoint::Here
         | Endpoint::Welcomed
         | Endpoint::Schedule
         | Endpoint::Update

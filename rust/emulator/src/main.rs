@@ -367,6 +367,7 @@ fn draw_live(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>,
                 .unwrap_or_default(),
             code: "ABCD-EFGH".into(),
             no_reset: String::new(),
+            met: "Wed 30 Dec, 09:41".into(),
             oem_by: if options.menu.oem { "Sam" } else { "" }.into(),
             oem_message: "The bins and the weather are on it already. Hold the middle button if you get lost. Call me!".into(),
         };

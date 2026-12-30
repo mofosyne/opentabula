@@ -57,6 +57,11 @@ pub struct Config {
     pub away: bool,
     /// The owner has chosen a location; otherwise it is only the default.
     pub location_set: bool,
+    /// The location is a guess from a browser's time zone, not chosen.
+    pub location_guess: bool,
+    /// A browser's time zone, as `opentabula_core::settings::parse_zone` reads it: until a forecast
+    /// gives the location's own. Empty when not known.
+    pub zone: String,
     /// The welcome was skipped (`Device::welcome_due`).
     pub welcomed: bool,
     /// Started from the OEM setup, and not on a network of its own yet.
@@ -142,6 +147,8 @@ pub fn load() -> Config {
             Some(set) => set == "1",
             None => get(c"ssid").is_some_and(|s| !s.is_empty()),
         },
+        location_guess: get(c"ls").as_deref() == Some("g"),
+        zone: get(c"tz").unwrap_or_default(),
         welcomed: get(c"wl").as_deref() == Some("1"),
         oem: get(c"oe").as_deref() == Some("1"),
     }
@@ -184,7 +191,13 @@ pub fn save(config: &Config) -> Result<(), sys::EspError> {
     text(c"sb", &config.status_bar)?;
     text(c"ha", &config.home_after)?;
     text(c"aw", if config.away { "1" } else { "" })?;
-    text(c"ls", if config.location_set { "1" } else { "0" })?;
+    let location = match (config.location_set, config.location_guess) {
+        (true, _) => "1",
+        (false, true) => "g",
+        (false, false) => "0",
+    };
+    text(c"ls", location)?;
+    text(c"tz", &config.zone)?;
     text(c"wl", if config.welcomed { "1" } else { "" })?;
     text(c"oe", if config.oem { "1" } else { "" })?;
     sys::esp!(unsafe { sys::nvs_commit(handle.0) })

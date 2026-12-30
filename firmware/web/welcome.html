@@ -64,6 +64,7 @@
 <section data-step="location" hidden>
   <h1>Where is it?</h1>
   <p class="muted">For the forecast. Only the position, never the name, goes to the weather service (Open-Meteo) when the device fetches it.</p>
+  <p id="guess" hidden></p>
   <label>Country <select id="country"><option value="">Choose</option></select></label>
   <label>City, or the nearest one <select id="city" disabled></select></label>
   <details><summary>Type a position instead</summary>
@@ -131,6 +132,15 @@
     }
     throw new Error("The device did not take it. Try again.");
   }
+  // The time, the time zone, and from that roughly where this is. It goes only to the device.
+  async function here() {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+    let zones = {};
+    try { zones = await get("/zones.json"); } catch { /* the time alone is worth having */ }
+    const main = typeof zones[zone] === "string" ? zones[zone] : zone, at = zones[main];
+    return new URLSearchParams({ time: Math.floor(Date.now() / 1000), offset: -new Date().getTimezoneOffset() * 60, zone,
+      ...(at ? { latitude: at[0], longitude: at[1], place: main.split("/").pop().replaceAll("_", " ") } : {}) });
+  }
   const has = what => (status.todo ?? []).some(t => t.what === what);
   const asked = () => status.todo.filter(t => t.what === "calendar" || t.what === "secret" || t.what === "setting");
 
@@ -184,6 +194,9 @@
   $("show-password").addEventListener("change", e => { $("password").type = e.target.checked ? "text" : "password"; });
 
   async function showPlaces() {
+    $("guess").hidden = !status.location_guess;
+    $("guess").textContent = `Is it near ${status.location_guess}? That is a guess from this phone's time zone. If so, choose "Next"; if not, choose a place here. `
+      + "Until then the device gets the weather for its guess.";
     if (places) return;
     try {
       places = await get("/places.json");
@@ -247,7 +260,7 @@
   function showSummary() {
     const left = status.todo.filter(t => t.what !== "wifi");
     const NAMES = { location: "your location", calendar: "a calendar" };
-    const rows = [["Wi-Fi", wifi?.ssid ?? (status.ssid || "not now")], ["Location", has("location") ? "not now" : status.place],
+    const rows = [["Wi-Fi", wifi?.ssid ?? (status.ssid || "not now")], ["Location", has("location") ? (status.location_guess ? `near ${status.location_guess}, a guess` : "not now") : status.place],
       ...(status.oem_start ? [["Screens", `by ${status.oem.by}`]] : []), ["Still to do", left.map(t => NAMES[t.what] ?? t.label).join(", ") || "nothing"]];
     $("summary").replaceChildren(...rows.flatMap(([name, value]) => [
       Object.assign(document.createElement("dt"), { textContent: name }), Object.assign(document.createElement("dd"), { textContent: value })]));
@@ -265,6 +278,10 @@
     },
     async location() {
       const pair = $("position").value.match(/^\s*([+-]?[\d.]+)\s*,\s*([+-]?[\d.]+)\s*$/);
+      if (!$("position").value.trim() && status.location_guess) {
+        await send("/settings/location", new URLSearchParams({ mode: "right" }));
+        return settled(s => s.location_set);
+      }
       if (!pair) throw new Error("Choose a city, or choose \"Not now\".");
       const now = [pair[1], pair[2], $("place").value.trim()].join();
       if (now === chosenPlace) return;  // back and forth
@@ -365,6 +382,13 @@
     }
     // Only where changes need no code: the device's own access point, or USB.
     if (!status.setup || !status.todo) return location.replace("./#tab=settings");
+    // What this phone knows by itself, so that the device shows the time at once.
+    if ("clock_set" in status && (!status.clock_set || !(status.location_set || status.location_guess))) {
+      try {
+        await send("/settings/here", await here());
+        await settled(() => true);
+      } catch { /* nothing depends on it */ }
+    }
     // Someone prepared it: the screens are chosen, and perhaps the location.
     if (status.oem_start && status.oem?.by) {
       STEPS = STEPS.filter(s => s !== "screen" && (s !== "location" || has("location")));

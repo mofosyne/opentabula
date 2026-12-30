@@ -554,6 +554,7 @@ fn the_settings_menu_redraws_in_part() {
             code: "WWWW-WWWW".into(),
             oem_by: "W".repeat(40),
             oem_message: "W".repeat(160),
+            met: "W".repeat(40),
             ..SettingsInfo::default()
         };
         for page in [Page::Main, Page::Details, Page::Reset, Page::Welcome] {
@@ -911,4 +912,40 @@ fn an_oem_setup_is_checked() {
     }
     // Like any change, it needs the code away from the device's own link.
     assert!(accept_change(Endpoint::Oem, &mut AccessCode::default(), "setup", &form, false, false).is_err());
+}
+
+#[test]
+fn what_a_browser_says_is_checked() {
+    use opentabula_core::settings::{accept_change, parse_zone, AccessCode, Change, Form, Here};
+    use opentabula_core::webapi::Endpoint;
+    let take = |endpoint, form: &Form| accept_change(endpoint, &mut AccessCode::default(), "setup", form, true, true);
+    let form = Form {
+        time: "1798585260".into(),
+        offset: "39600".into(),
+        zone: "Australia/Melbourne".into(),
+        latitude: "-37.82".into(),
+        longitude: "144.97".into(),
+        place: "Melbourne".into(),
+        ..Form::default()
+    };
+    let here = Here {
+        time: 1_798_585_260,
+        offset: 39_600,
+        zone: "Australia/Melbourne".into(),
+        place: Some((-37.82, 144.97, "Melbourne".into())),
+    };
+    assert_eq!(parse_zone(&here.zone_text()), Some((39_600, "Australia/Melbourne".into())));
+    assert_eq!(take(Endpoint::Here, &form).unwrap().0, Change::Here(here.clone()));
+    // The time alone is worth having.
+    let alone = Form { latitude: String::new(), zone: "<b>".into(), ..form.clone() };
+    assert_eq!(
+        take(Endpoint::Here, &alone).unwrap().0,
+        Change::Here(Here { zone: String::new(), place: None, ..here })
+    );
+    for (time, offset) in [("", "0"), ("0", "0"), ("99999999999", "0"), ("1798585260", "x"), ("1798585260", "90000")] {
+        let bad = Form { time: time.into(), offset: offset.into(), ..form.clone() };
+        assert_eq!(take(Endpoint::Here, &bad).unwrap_err().status, 400, "{time} {offset}");
+    }
+    let right = Form { mode: "right".into(), ..Form::default() };
+    assert_eq!(take(Endpoint::Location, &right).unwrap().0, Change::LocationRight);
 }

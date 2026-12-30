@@ -85,7 +85,7 @@ use opentabula_core::dailylog;
 use opentabula_core::sensorlog::{self, Reading, Why};
 use opentabula_core::servermode;
 use opentabula_core::settings::{
-    normalize_calendar_url, random_text, AccessCode, Change, FirmwareOffer, OemOffer, PackageChange, StatusBar,
+    normalize_calendar_url, random_text, parse_zone, AccessCode, Change, FirmwareOffer, Here, OemOffer, PackageChange, StatusBar,
 };
 use opentabula_core::sleep::{self as rules, Carried, Conditions, Counts, Policy};
 use opentabula_core::slots::Value;
@@ -101,6 +101,8 @@ use opentabula_script::secrets;
 use opentabula_script::{run, run_fetch, Context, Limits, ZoneName};
 
 const LAYOUT: &str = include_str!("../../../firmware/scripts/weather.lua");
+/// Before the name of a place that is only a guess.
+const NEAR: &str = "near ";
 /// The name every device answers to; each also has its own, `opentabula-XXXX`.
 const SHARED_NAME: &str = "opentabula";
 const UPDATE_EVERY: Duration = Duration::from_secs(30 * 60);
@@ -176,6 +178,8 @@ pub struct Shared {
     pub home_after: u64,
     /// The owner has chosen a location.
     pub location_set: bool,
+    /// The place guessed, until someone confirms it or chooses another.
+    pub location_guess: Option<String>,
     /// A change taken from `pending` is being applied.
     pub applying: bool,
     /// Seen just before the access point was opened: name, signal, whether it has a password.
@@ -502,6 +506,9 @@ impl Shared {
             .set("status_bar", self.status_bar.name())
             .set("home_after", if self.home_after == 0 { "never".to_string() } else { self.home_after.to_string() })
             .set("todo", self.todo())
+            .set("location_set", self.location_set)
+            .set("location_guess", self.location_guess.as_deref())
+            .set("clock_set", self.utc_offset.is_some() && wall_clock() > 0)
             .set("oem", self.oem_status())
             .set("oem_note", self.oem_note.as_str())
             .set("oem_start", self.oem_start)
@@ -878,6 +885,11 @@ fn with_battery(mut context: Context, millivolts: Option<i64>) -> Context {
     context
 }
 
+/// The guessed place's name, without the "near" it is shown with.
+fn guessed_place(config: &store::Config) -> Option<String> {
+    config.location_guess.then(|| config.place.strip_prefix(NEAR).unwrap_or(&config.place).to_string())
+}
+
 fn updated_strings(local: i64) -> (String, String) {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1011,6 +1023,8 @@ struct Device {
     menu: Menu,
     /// Screens of an OEM setup whose addresses are still to be asked about.
     oem_ask: Vec<usize>,
+    /// When a browser first said hello, for the welcome; empty before.
+    met: String,
     /// Which sample screen shows before the device is set up; counts on past either end.
     sample: isize,
     /// A fetch asked for on the settings menu: it says "fetching now" there
@@ -1394,7 +1408,8 @@ impl Device {
                 self.draw_sample(&mut frame);
             } else {
                 let (oem_by, oem_message) = self.prepared();
-                let info = SettingsInfo { oem_by, oem_message, ..Default::default() };
+                let place = if self.config.location_guess { self.config.place.clone() } else { String::new() };
+                let info = SettingsInfo { oem_by, oem_message, place, met: self.met.clone(), ..Default::default() };
                 draw_settings(&mut Canvas::planes(&mut frame), &info, &WELCOME);
             }
             self.mark_main(&mut frame);
@@ -1562,6 +1577,7 @@ impl Device {
             no_reset: s.no_reset().into(),
             oem_by,
             oem_message,
+            met: self.met.clone(),
         };
         drop(s);
         draw_settings(&mut Canvas::planes(&mut self.frame), &info, &self.menu);
@@ -2045,16 +2061,66 @@ impl Device {
         s.schedule = self.config.schedule.clone();
         s.scene_texts = scene_texts(&self.config);
         s.place = self.config.place.clone();
+        s.location_guess = guessed_place(&self.config);
         s.ssid = self.config.ssid.clone();
         s.calendar_set = !self.config.calendar.is_empty();
     }
 
+    /// What a browser said of itself fills in only what is not known better, so that a new
+    /// device shows the time, and soon the weather, before anyone answered a question.
+    fn set_here(&mut self, here: Here) {
+        let clock = net::set_clock_if_unset(here.time);
+        // A forecast's zone is the location's own; a browser's is replaced by a later one.
+        let ours = parse_zone(&self.config.zone).map(|(offset, _)| offset);
+        let from_forecast = self.shared().utc_offset.is_some_and(|offset| Some(offset) != ours);
+        let zone = !from_forecast && self.config.zone != here.zone_text();
+        if zone {
+            self.config.zone = here.zone_text();
+            self.zone = here.zone.clone();
+            let mut s = self.shared();
+            (s.utc_offset, s.zone) = (Some(here.offset), here.zone.clone());
+        }
+        let guess = here.place.filter(|(latitude, longitude, _)| {
+            let same = (*latitude, *longitude) == (self.config.latitude, self.config.longitude);
+            !self.config.location_set && !(self.config.location_guess && same)
+        });
+        let new = clock || zone || guess.is_some();
+        println!("here: {}", if new { "thank you" } else { "nothing new" });
+        if !new {
+            return;
+        }
+        if self.welcome_due() {
+            let (time, day) = updated_strings(net::unix_time() as i64 + here.offset);
+            self.met = format!("{day}, {time}");
+        }
+        match guess {
+            Some((latitude, longitude, name)) => {
+                self.place_at(Some((latitude, longitude)), &format!("{NEAR}{name}"), false)
+            }
+            None => self.save(),
+        }
+        if !self.show_settings {
+            self.show_main_if_due(true);
+        } else if self.ap.is_none() && self.approval.is_none() {
+            self.show();
+        }
+    }
+
     fn set_location(&mut self, position: Option<(f64, f64)>, place: &str) {
+        self.place_at(position, place, true);
+        if self.show_settings {
+            self.show();
+        }
+    }
+
+    /// `chosen`: by a person, not guessed.
+    fn place_at(&mut self, position: Option<(f64, f64)>, place: &str, chosen: bool) {
         if let Some((latitude, longitude)) = position {
             self.config.latitude = latitude;
             self.config.longitude = longitude;
-            self.config.location_set = true;
-            self.shared().location_set = true;
+            self.config.location_set = chosen;
+            self.config.location_guess = !chosen;
+            self.shared().location_set = chosen;
         }
         if !place.is_empty() {
             self.config.place = place.into();
@@ -2074,9 +2140,6 @@ impl Device {
         self.forget_sources(&located);
         self.plan_sources();
         self.fetch_all();
-        if self.show_settings {
-            self.show();
-        }
     }
 
     /// A checked scene as JSON; no widgets means the full-screen layout. A
@@ -4302,6 +4365,12 @@ impl Device {
         let waiting_before = self.approval.as_ref().map(|a| a.since);
         match change {
             Change::Location { position, place } => self.set_location(position, &place),
+            Change::LocationRight => {
+                if let Some(place) = guessed_place(&self.config) {
+                    self.set_location(Some((self.config.latitude, self.config.longitude)), &place);
+                }
+            }
+            Change::Here(here) => self.set_here(here),
             Change::Calendar(url) => self.set_calendar(url),
             Change::CalendarKeep(on) => self.set_calendar_keep(on),
             Change::StatusBar(mode) => self.set_status_bar(mode),
@@ -4407,6 +4476,15 @@ impl Device {
                         }
                     }
                     _ => println!("usage: location LATITUDE LONGITUDE [NAME]"),
+                }
+            }
+            // Sent by the website's helper as it connects.
+            "here" => {
+                let mut word = || console::take_word(&mut rest, separator).to_string();
+                let (time, offset, zone, latitude, longitude) = (word(), word(), word(), word(), word());
+                match Here::parse(&time, &offset, &zone, (&latitude, &longitude, rest.trim())) {
+                    Some(here) => self.set_here(here),
+                    None => println!("usage: here TIME OFFSET ZONE [LATITUDE LONGITUDE PLACE], seconds, by tabs"),
                 }
             }
             "calendar" => {
@@ -4896,13 +4974,14 @@ fn main() {
         status_bar: StatusBar::parse(&config.status_bar).unwrap_or_default(),
         home_after: scenesched::home_after(&config.home_after).unwrap_or(10),
         location_set: config.location_set,
+        location_guess: guessed_place(&config),
         applying: false,
         networks: Vec::new(),
         last_refresh: String::new(),
         last_calendar: if config.calendar.is_empty() { "not set" } else { "not yet" }.into(),
         wifi_change: None,
-        utc_offset: None,
-        zone: String::new(),
+        utc_offset: parse_zone(&config.zone).map(|(offset, _)| offset),
+        zone: parse_zone(&config.zone).map(|(_, zone)| zone).unwrap_or_default(),
         hostname: hostname.clone(),
         peers: Vec::new(),
         battery: None,
@@ -4984,7 +5063,7 @@ fn main() {
         battery,
         power: Default::default(),
         power_read_at: Instant::now(),
-        zone: String::new(),
+        zone: parse_zone(&config.zone).map(|(_, zone)| zone).unwrap_or_default(),
         calendar_got: None,
         drawn_stale: false,
         drawn_once: false,
@@ -5022,6 +5101,7 @@ fn main() {
         show_settings: false,
         menu: Menu::default(),
         oem_ask: Vec::new(),
+        met: String::new(),
         sample: 0,
         fetching: false,
         close_at: None,

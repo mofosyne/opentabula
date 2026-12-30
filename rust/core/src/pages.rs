@@ -39,6 +39,9 @@ pub struct SettingsInfo {
     pub oem_by: String,
     /// Its message, for the welcome of a device that starts from it.
     pub oem_message: String,
+    /// For the welcome: when a browser first said hello (local time); empty before. `place` is then
+    /// where it guessed the device is, or empty.
+    pub met: String,
 }
 
 #[derive(Default)]
@@ -240,6 +243,11 @@ fn draw_menu(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
 fn draw_welcome(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
     let edge = WIDTH - MARGIN;
     let prepared = !info.oem_by.is_empty();
+    if !info.met.is_empty() {
+        for (y, line) in [(12, format!("Connected {}", info.met)), (38, info.place.clone())] {
+            canvas.text(font::sans18(), edge, y, &line, Black, Align::Right, 280);
+        }
+    }
     for (i, item) in menu.items().iter().enumerate() {
         let (name, detail) = match item {
             Item::Phone if prepared => ("Set up from a phone", "Your Wi-Fi, and what else it still needs"),

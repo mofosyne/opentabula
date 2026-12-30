@@ -5,8 +5,8 @@
 -- checked ("YYYY-MM-DD HH:MM", the last time the feed was read); credit. error is set when
 -- the last fetch failed (the earlier days stay).
 -- A reminder, not a warning service: it is only as fresh as the last fetch.
--- Setting: district (cfa-fire.json). Try it without a network: opentabula-emu fetch
--- layouts/sources/cfa-fire.lua --http https://www.cfa.vic.gov.au/cfa/rssfeed/central-firedistrict_rss.xml=tests/fixtures/cfa-fire.xml
+-- Setting: district (cfa-fire.json); nothing is fetched until it is chosen. Try it without a network: opentabula-emu fetch
+-- layouts/sources/cfa-fire.lua --set district=Central --http https://www.cfa.vic.gov.au/cfa/rssfeed/central-firedistrict_rss.xml=tests/fixtures/cfa-fire.xml
 
 local xml = require("xml/1")
 
@@ -78,6 +78,11 @@ function fetch(ctx)
     data.set("days", nil)
     data.set("checked", nil)
     data.set("district", district)
+  end
+  if district == "Not set" then
+    -- A guess could tell someone there is no ban where there is one.
+    data.set("error", "set your fire district on the device's page")
+    return
   end
   local url = "https://www.cfa.vic.gov.au/cfa/rssfeed/" .. district:lower():gsub(" ", "") .. "-firedistrict_rss.xml"
   local status, body = http.get(url)

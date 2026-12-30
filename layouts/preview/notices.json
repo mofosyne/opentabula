@@ -19,7 +19,10 @@
     },
     {
       "id": "fire",
-      "script": "../sources/cfa-fire.lua"
+      "script": "../sources/cfa-fire.lua",
+      "settings": {
+        "district": "Central"
+      }
     }
   ],
   "widgets": [

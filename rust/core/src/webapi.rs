@@ -34,6 +34,8 @@ pub enum Endpoint {
     HomeAfter,
     HomeScene,
     Oem,
+    Here,
+    Zones,
     Export,
     Import,
     Firmware,
@@ -61,7 +63,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 48] = [
+pub const ROUTES: [Route; 50] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -182,6 +184,13 @@ pub const ROUTES: [Route; 48] = [
         doc: "For picking a location: `[[country, [[city, latitude, longitude], ...]], ...]`, the capital and largest cities of each country (GeoNames, CC BY 4.0). Sent gzipped.",
     },
     Route {
+        endpoint: Endpoint::Zones,
+        post: false,
+        path: "/zones.json",
+        content_type: "application/json",
+        doc: "The main place of each time zone, for a rough guess of the location: `{\"Area/Place\": [latitude, longitude], \"Other/Name\": \"Area/Place\"}` (IANA time zone database, public domain). Sent gzipped.",
+    },
+    Route {
         endpoint: Endpoint::WorldMap,
         post: false,
         path: "/world.svg",
@@ -292,6 +301,13 @@ pub const ROUTES: [Route; 48] = [
         path: "/settings/home-after",
         content_type: "text/plain; charset=utf-8",
         doc: "Field `mode`: how long after a press of the top or bottom button the home screen (scene 1, or the one the schedule has put up) comes back by itself: `10` (minutes, the default), `60`, or `never`. Read back as `home_after` in `status.json`.",
+    },
+    Route {
+        endpoint: Endpoint::Here,
+        post: true,
+        path: "/settings/here",
+        content_type: "text/plain; charset=utf-8",
+        doc: "What a browser knows by itself, so that a new device shows something at once. Fields: `time` (seconds since 1970), `offset` (seconds east of UTC), `zone` (such as `Australia/Melbourne`), and as a rough guess `latitude`, `longitude` and `place`. Each is used only while the device has nothing better: the internet's time, a forecast's time zone and a location someone chose always win. A guess shows as \"near PLACE\", and as `location_guess` in `status.json` until someone confirms it (`/settings/location` with `mode` `right`) or sets a location.",
     },
     Route {
         endpoint: Endpoint::HomeScene,

@@ -39,6 +39,7 @@ fn pages(out: &Path) {
     ] {
         std::fs::write(out.join(format!("{name}.html.gz")), gzip(&html)).unwrap();
     }
+    std::fs::write(out.join("zones.json.gz"), gzip(&read("firmware/web/zones.json"))).unwrap();
 }
 
 fn table(dir: &Path, extension: &str, name: &str, out: &mut String) {

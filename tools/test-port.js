@@ -22,6 +22,7 @@ const server = http.createServer((request, response) => {
   response.setHeader("Content-Type", TYPES[path.extname(at)] ?? "application/octet-stream");
   if (at === "/firmware/manifest.json") return response.end('{"name":"OpenTabula","version":"test","new_install_improv_wait_time":0,"new_install_prompt_erase":true,"builds":[{"chipFamily":"ESP32-S3","parts":[]}]}');
   if (at === "/esp-web-tools/install-button.js" && !tools) return response.end(BUTTON);
+  if (at === "/zones.json") return response.end(fs.readFileSync(path.join(site, "..", "firmware", "web", "zones.json")));
   const file = at.startsWith("/esp-web-tools/") && tools ? path.join(tools, path.basename(at)) : path.join(site, at);
   try { response.end(fs.readFileSync(file)); } catch { response.statusCode = 404; response.end(); }
 });
@@ -37,6 +38,7 @@ function fakeSerial() {
       port.opened++;
       port.readable = new ReadableStream({ start(c) { controller = c; } });
       port.writable = new WritableStream({ write(bytes) {
+        port.said = (port.said ?? "") + new TextDecoder().decode(bytes);
         if (new TextDecoder().decode(bytes).includes("networks")) {
           controller.enqueue(new TextEncoder().encode("network: -50\tsecured\tHome\r\nnetworks: end\r\n"));
         }
@@ -67,7 +69,7 @@ function fakeSerial() {
   const browser = await chromium.launch();
   try {
     const open = async (name) => {
-      const page = await browser.newPage(), alerts = [], errors = [];
+      const page = await browser.newPage({ timezoneId: "Asia/Calcutta" }), alerts = [], errors = [];
       page.on("dialog", (d) => { alerts.push(d.message()); d.dismiss(); });
       page.on("pageerror", (e) => errors.push(e.message));
       await page.addInitScript(fakeSerial);
@@ -140,6 +142,11 @@ function fakeSerial() {
       assert.deepEqual(await state(helper.page), { open: false, opened: turn }, "Disconnect closes the port");
     }
     assert(!(await helper.page.locator("#log").textContent()).includes("error"));
+    // Connecting tells the device the time and roughly where it is, by an older name of the zone.
+    await helper.page.click("#connect");
+    await helper.page.waitForFunction(() => /\nhere\t\d{10}\t19800\tAsia\/(Calcutta|Kolkata)\t22.53\t88.37\tKolkata\n/.test(thePort.said));
+    await helper.page.click("#disconnect");
+    await helper.page.locator("#usb-state", { hasText: "Not connected" }).waitFor();
     // The made-up device answers nothing to this: the page says so.
     await helper.page.click("#mode-console");
     await helper.page.click("#connect");
@@ -149,7 +156,7 @@ function fakeSerial() {
     const quick = await open("helper.html#setup");
     assert(!(await quick.page.locator("#forward").isVisible()), "nothing to go on to before the start");
     await helper.page.click("#mode-setup");
-    for (const [one, opened] of [[helper, 3], [quick, 1]]) {
+    for (const [one, opened] of [[helper, 4], [quick, 1]]) {
       await one.page.click("#begin");
       await look(one.page);
       await one.page.locator("#networks button").click();
@@ -162,6 +169,12 @@ function fakeSerial() {
       assert(said.includes("> wifi") && !said.includes("secret-password"), said);
       assert.deepEqual(one.errors, []);
     }
+    // The guess is used only when someone says so.
+    await quick.page.locator("#summary td", { hasText: "near Kolkata, a guess" }).waitFor();
+    for (let i = 0; i < 3; i++) await quick.page.click("#back");
+    await quick.page.click("#guess-right");
+    await quick.page.click("#to-end");
+    await quick.page.locator("#summary td", { hasText: "22.53, 88.37 (Kolkata)" }).waitFor();
     console.log("ok");
   } finally {
     await browser.close();
