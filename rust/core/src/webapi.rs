@@ -52,6 +52,7 @@ pub enum Endpoint {
     WorldMap,
     Welcome,
     Networks,
+    FindNetworks,
     Welcomed,
 }
 
@@ -63,7 +64,7 @@ pub struct Route {
     pub doc: &'static str,
 }
 
-pub const ROUTES: [Route; 50] = [
+pub const ROUTES: [Route; 51] = [
     Route {
         endpoint: Endpoint::Page,
         post: false,
@@ -279,7 +280,14 @@ pub const ROUTES: [Route; 50] = [
         post: false,
         path: "/networks.json",
         content_type: "application/json",
-        doc: "The Wi-Fi networks seen just before the access point was opened, strongest first: `[{name, signal, open}]`. Only over the device's own access point and over USB, as they tell where the device is.",
+        doc: "The Wi-Fi networks last looked for, strongest first: `[{name, signal, open}]`. Only over the device's own access point and over USB, as they tell where the device is.",
+    },
+    Route {
+        endpoint: Endpoint::FindNetworks,
+        post: true,
+        path: "/settings/networks",
+        content_type: "text/plain; charset=utf-8",
+        doc: "Looks for Wi-Fi networks, a few seconds; `/networks.json` has them once `busy` in `status.json` is false. No fields. The device also looks just before it opens its own access point, and cannot while that is open: the earlier list stays.",
     },
     Route {
         endpoint: Endpoint::Welcomed,

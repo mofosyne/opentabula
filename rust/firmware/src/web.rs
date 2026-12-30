@@ -889,6 +889,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
         | Endpoint::Oem
         | Endpoint::Here
         | Endpoint::Welcomed
+        | Endpoint::FindNetworks
         | Endpoint::Schedule
         | Endpoint::Update
         | Endpoint::Package

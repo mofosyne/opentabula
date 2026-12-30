@@ -99,7 +99,7 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     if (process.argv[2]) await page.screenshot({ path: process.argv[2], fullPage: true });
     await pages.locator("#wifi-form [name=ssid]").fill("Café & Co");
     await pages.locator("#wifi-form [name=password]").fill("12345678");
-    await pages.locator("#wifi-form button").click();
+    await pages.locator("#wifi-form button:not([type=button])").click();
     await pages.locator("#wifi-form .result", { hasText: "Saved." }).waitFor();
     assert.deepEqual([posts.at(-1).at, posts.at(-1).code, new URLSearchParams(posts.at(-1).body.toString()).get("ssid")], ["/settings/wifi", "setup", "Café & Co"]);
     // A larger body, whole.

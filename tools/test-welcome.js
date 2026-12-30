@@ -7,7 +7,7 @@ const read = (file) => fs.readFileSync(path.join(root, file));
 const screens = JSON.parse(read("layouts/screens.json"));
 
 const posts = [];
-let status, scene, refused = false, over = false, overtaken = false;
+let status, scene, unseen = false, refused = false, over = false, overtaken = false;
 function reset() {
   posts.length = 0;
   scene = null;
@@ -22,6 +22,7 @@ function apply(at, body) {
   if (at === "/settings/here") Object.assign(status, { clock_set: true, location_guess: form.get("place"), place: "near " + form.get("place") });
   else if (form.get("mode") === "right") { drop("location"); Object.assign(status, { place: status.location_guess, location_guess: null, location_set: true }); }
   else if (at === "/settings/location") { drop("location"); status.place = form.get("place"); }
+  if (at === "/settings/networks") unseen = false;
   if (at === "/settings/calendar") drop("calendar");
   if (at === "/settings/scene") {
     scene = JSON.parse(body);
@@ -63,7 +64,7 @@ const device = http.createServer((request, response) => {
     if (at === "/zones.json") return give("application/json", read("firmware/web/zones.json"));
     if (at === "/places.json") return give("application/json", zlib.gunzipSync(read("firmware/web/places.json.gz")));
     if (at === "/scenes.json") return json({ slot: 0, scenes: [scene, null, null, null, null] });
-    if (at === "/networks.json") return refused ? (response.statusCode = 403, response.end("no"))
+    if (at === "/networks.json") return unseen ? json([]) : refused ? (response.statusCode = 403, response.end("no"))
       : json([{ name: "Home & Garden", signal: -48, open: false }, { name: "Cafe", signal: -80, open: true }]);
     if (at === "/screen.png") return give("image/png", read("docs/screens/indoors.png"));
     response.statusCode = 404; response.end("no");
@@ -176,6 +177,24 @@ const device = http.createServer((request, response) => {
     await page.goto(`http://127.0.0.1:${port}/#tab=home`);
     await page.locator("#guess-right").click();
     await page.locator("#guess-result", { hasText: "Saved" }).waitFor();
+
+    // Over USB the device has not looked for networks yet: it does so at once, and again when asked.
+    reset();
+    [unseen, refused] = [true, false];
+    Object.assign(status, { clock_set: true, location_set: true, access_point: false, usb: true });
+    await page.goto(`http://127.0.0.1:${port}/welcome`);
+    await page.locator("#networks button", { hasText: "Home & Garden" }).waitFor();
+    assert.deepEqual(posts, [["/settings/networks", ""]]);
+    assert(!(await page.locator("#closes").isVisible()));
+    await shot("12-networks");
+    await page.click("#find");
+    await page.locator("#found", { hasText: "Pick one" }).waitFor();
+    // The settings page can too.
+    await page.goto(`http://127.0.0.1:${port}/#tab=settings`);
+    await page.click("#find");
+    await page.locator("#found-networks button", { hasText: "Home & Garden" }).click();
+    assert.equal(await page.locator("#wifi-form [name=ssid]").inputValue(), "Home & Garden");
+    await shot("13-networks");
 
     // Prepared by someone else: only what is missing is asked.
     reset();

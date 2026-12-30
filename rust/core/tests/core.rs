@@ -948,4 +948,5 @@ fn what_a_browser_says_is_checked() {
     }
     let right = Form { mode: "right".into(), ..Form::default() };
     assert_eq!(take(Endpoint::Location, &right).unwrap().0, Change::LocationRight);
+    assert_eq!(take(Endpoint::FindNetworks, &Form::default()).unwrap().0, Change::FindNetworks);
 }

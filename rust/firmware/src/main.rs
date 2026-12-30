@@ -2017,6 +2017,19 @@ impl Device {
         true
     }
 
+    /// For the pages over USB: the access point looks before it opens. The list of an earlier look
+    /// stays if this one fails.
+    fn find_networks(&mut self) {
+        match self.net.as_mut().map(|net| net.scan()) {
+            Some(Ok(networks)) => {
+                println!("networks: {} found", networks.len());
+                self.shared().networks = networks;
+            }
+            Some(Err(e)) => println!("networks: {e}"),
+            None => println!("networks: no radio"),
+        }
+    }
+
     fn open_access_point(&mut self) {
         if self.ap.is_some() {
             return;
@@ -4381,6 +4394,7 @@ impl Device {
                 self.skip_welcome();
                 self.show_main_if_due(true);
             }
+            Change::FindNetworks => self.find_networks(),
             Change::Secret { source, key, address } => self.set_secret(&source, &key, address),
             Change::Relink { source, key } => self.ask_relink(&source, &key),
             Change::Password(password) => self.set_admin_password(password),

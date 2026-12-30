@@ -290,6 +290,8 @@ pub enum Change {
     Oem(Option<OemOffer>),
     /// The first setup was skipped.
     Welcomed,
+    /// Look which Wi-Fi networks are in reach.
+    FindNetworks,
     /// A scene, as checked and formatted JSON; no widgets means the full-screen
     /// layout. Checked by the caller, which knows the widgets.
     Scene(String),
@@ -738,6 +740,7 @@ pub fn accept_change(
             };
             Ok((Change::Oem(Some(offer)), reply(202, "Saving the OEM setup.")))
         }
+        Endpoint::FindNetworks => Ok((Change::FindNetworks, reply(202, "Looking..."))),
         Endpoint::Welcomed => {
             Ok((Change::Welcomed, reply(202, "Skipped. The device shows sample screens until it is set up.")))
         }

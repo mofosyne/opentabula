@@ -122,6 +122,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     **To try:** on an erased device connect the helper: within seconds the welcome says when it was connected and "near" which
     city, and the log "here: thank you"; the same from a phone on its access point; restart it on battery and see the clock
     after a sleep; join Wi-Fi and see the time corrected; set a location, connect again and see it kept ("nothing new").
+27. **Finding networks from the pages over USB** (2026-12-30, browsers against a stand-in only). **To try:** helper, the
+    device's pages, setup: the networks appear within some seconds; "Find networks" again, also from the Wi-Fi form in the
+    settings, once with the device already on Wi-Fi (it must stay connected).
 
 ## Build next (needs the board)
 

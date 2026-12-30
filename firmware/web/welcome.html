@@ -55,7 +55,8 @@
 <p id="count"></p>
 <section data-step="wifi" hidden>
   <h1>Your Wi-Fi</h1>
-  <p class="muted">The device joins it at the end, after the other questions: that closes the one your phone is on now.</p>
+  <p class="muted">The device joins it at the end, after the other questions<span id="closes">: that closes the one your phone is on now</span>.</p>
+  <p id="find-row" hidden><button type="button" id="find">Find networks</button> <span id="found" class="muted" role="status"></span></p>
   <ul id="networks"></ul>
   <label>Network name <input id="ssid" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
   <label id="password-row">Password <input id="password" type="password" maxlength="64" autocomplete="off"></label>
@@ -167,7 +168,26 @@
   };
 
   async function showNetworks() {
+    // Over USB the device can look now; its own access point looked before it opened.
+    const can = !status.access_point && "clock_set" in status;
+    $("closes").hidden = !status.access_point;
+    $("find-row").hidden = !can;
     if ($("networks").childElementCount) return;
+    if (!await listNetworks() && can) await findNetworks();
+  }
+  async function findNetworks() {
+    $("find").disabled = true;
+    $("found").textContent = "Looking, a few seconds...";
+    try {
+      await send("/settings/networks", "");
+      await settled(() => true);
+      $("found").textContent = await listNetworks() ? "Pick one, or type the name." : "None found. Type the name, or look again.";
+    } catch { $("found").textContent = "The device could not look. Type the name."; }
+    $("find").disabled = false;
+  }
+  $("find").addEventListener("click", findNetworks);
+  // How many there are.
+  async function listNetworks() {
     let list = [];
     try { list = await get("/networks.json"); } catch { /* typed instead */ }
     $("networks").replaceChildren(...list.slice(0, 12).map(({ name, signal, open }) => {
@@ -185,6 +205,7 @@
       item.append(button);
       return item;
     }));
+    return list.length;
   }
   $("ssid").addEventListener("input", () => {
     $("password-row").hidden = false;
@@ -195,7 +216,7 @@
 
   async function showPlaces() {
     $("guess").hidden = !status.location_guess;
-    $("guess").textContent = `Is it near ${status.location_guess}? That is a guess from this phone's time zone. If so, choose "Next"; if not, choose a place here. `
+    $("guess").textContent = `Is it near ${status.location_guess}? That is a guess from this browser's time zone. If so, choose "Next"; if not, choose a place here. `
       + "Until then the device gets the weather for its guess.";
     if (places) return;
     try {
@@ -264,7 +285,7 @@
       ...(status.oem_start ? [["Screens", `by ${status.oem.by}`]] : []), ["Still to do", left.map(t => NAMES[t.what] ?? t.label).join(", ") || "nothing"]];
     $("summary").replaceChildren(...rows.flatMap(([name, value]) => [
       Object.assign(document.createElement("dt"), { textContent: name }), Object.assign(document.createElement("dd"), { textContent: value })]));
-    $("finish-note").textContent = wifi ? "The device now joins your Wi-Fi. This connection closes."
+    $("finish-note").textContent = wifi ? "The device now joins your Wi-Fi." + (status.access_point ? " This connection closes." : "")
       : status.ssid ? "" : "Without Wi-Fi the device cannot fetch anything. Set it later: hold the middle button for 2 seconds.";
   }
 

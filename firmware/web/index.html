@@ -242,6 +242,8 @@
   <form data-path="/settings/wifi" id="wifi-form">
     <fieldset><legend>Wi-Fi</legend>
       <p id="wifi-warning">This page is not encrypted: others on your current network could read what you send.</p>
+      <p id="find-row" hidden><button type="button" id="find">Find networks</button> <span id="found" role="status"></span></p>
+      <p id="found-networks"></p>
       <label>Network name <input name="ssid" maxlength="32" autocomplete="off" autocapitalize="none" required></label>
       <label>Password <input name="password" type="password" maxlength="64" autocomplete="off"></label>
       <button>Change Wi-Fi</button>
@@ -974,6 +976,36 @@
       return item;
     }));
   }
+  // Over USB the device can look for networks; its own access point looked before it opened.
+  async function listNetworks() {
+    const reply = await fetch("/networks.json", { headers: codeHeader(), signal: AbortSignal.timeout(15000) });
+    const list = reply.ok ? await reply.json() : [];
+    document.getElementById("found-networks").replaceChildren(...list.slice(0, 12).flatMap(({ name, open }) => {
+      const pick = Object.assign(document.createElement("button"), { type: "button", textContent: name + (open ? " (open)" : "") });
+      pick.addEventListener("click", () => {
+        const form = document.getElementById("wifi-form");
+        form.elements.ssid.value = name;
+        form.elements.password.focus();
+      });
+      return [pick, " "];
+    }));
+    return list.length;
+  }
+  document.getElementById("find").addEventListener("click", async event => {
+    const found = document.getElementById("found"), button = event.target;
+    button.disabled = true;
+    found.textContent = "Looking, a few seconds...";
+    try {
+      const reply = await fetch("/settings/networks", { method: "POST", headers: codeHeader(), signal: AbortSignal.timeout(15000) });
+      if (!reply.ok) throw new Error(await reply.text());
+      for (let i = 0, busy = true; busy && i < 20; i++) {
+        await new Promise(done => setTimeout(done, 700));
+        busy = await fetch("/status.json", { headers: codeHeader() }).then(r => r.json()).then(s => s.busy, () => true);
+      }
+      found.textContent = await listNetworks() ? "Pick one, or type the name." : "None found.";
+    } catch (e) { found.textContent = e.message; }
+    button.disabled = false;
+  });
   document.getElementById("guess-right").addEventListener("click", async () => {
     const result = document.getElementById("guess-result");
     try {
@@ -983,6 +1015,8 @@
     } catch { result.textContent = "No answer from the device. Try again."; }
   });
   function startSetup(status) {
+    document.getElementById("find-row").hidden = status.access_point;
+    if (status.access_point) listNetworks().catch(() => {});
     // Newer firmware asks one question at a time, unless a link led to a tab.
     if ("todo" in status && !status.ssid) {
       if (!location.hash) return location.replace("welcome");
