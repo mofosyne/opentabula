@@ -1,5 +1,5 @@
 // The website gives the USB port back: the installer can connect again after an install that
-// failed, and the helper's Disconnect closes it. The quick setup and the console share one connection. A made-up port keeps the browser's rules: it
+// failed, and the helper's Disconnect closes it. The setup form and the console share one connection. A made-up port keeps the browser's rules: it
 // opens once, and does not close while something reads or writes it.
 // Needs Playwright: node tools/test-port.js [DIRECTORY with the published esp-web-tools files]
 const assert = require("assert"), fs = require("fs"), http = require("http"), path = require("path");
@@ -152,10 +152,10 @@ function fakeSerial() {
     await helper.page.click("#connect");
     await helper.page.locator("button[data-command=status]").click();
     await helper.page.locator("#log", { hasText: "nothing from the device" }).waitFor({ timeout: 8000 });
-    // The quick setup uses that connection, or opens one. The log never shows the password.
-    const quick = await open("helper.html#setup");
+    // The setup form uses that connection, or opens one. The log never shows the password.
+    const quick = await open("helper.html#device");
     assert(!(await quick.page.locator("#forward").isVisible()), "nothing to go on to before the start");
-    await helper.page.click("#mode-setup");
+    await helper.page.click("#mode-device");
     for (const [one, opened] of [[helper, 4], [quick, 1]]) {
       await one.page.click("#by-form summary");
       await one.page.locator("#pages").waitFor({ state: "hidden" });  // the form does without the device's pages

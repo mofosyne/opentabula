@@ -32,19 +32,18 @@ OpenTabula, not in download mode.</p>
 or set up from a phone with the device's access point instead (hold the middle button for 2 seconds).</p>
 
 <div class="modes" role="group" aria-label="What to do over USB">
-  <button class="pick" id="mode-setup" aria-pressed="true" aria-controls="setup-mode"><strong>Quick setup</strong>
-  <span>Wi-Fi, location, screen, bin days: a question at a time. For a new device.</span></button>
-  <button class="pick" id="mode-pages" aria-pressed="false" aria-controls="pages-mode"><strong>The device's pages</strong>
-  <span>What the device shows on your network: screens, editor, settings. For everyday use.</span></button>
+  <button class="pick" id="mode-device" aria-pressed="true" aria-controls="device-mode"><strong>Set up and change your device</strong>
+  <span>The device's own pages: a new one asks a few questions first. Then screens, editor and settings.</span></button>
   <button class="pick" id="mode-console" aria-pressed="false" aria-controls="console-mode"><strong>USB console</strong>
   <span>Direct commands, secrets, packages and the device's log. For when something does not work.</span></button>
 </div>
 
-<section id="setup-mode">
-<h2>Quick setup</h2>
-<p class="muted">The device asks, over the cable: no Wi-Fi and no code needed. Your answers go only to the device.</p>
-<p class="row"><button data-needs-port id="open-setup" class="secondary" disabled>Start again</button>
-<span id="setup-frame-state" class="muted" role="status">Connect above, and the first question opens here.</span></p>
+<section id="device-mode">
+<h2>Your device</h2>
+<p class="muted">These pages come from the device itself, over the cable: no Wi-Fi and no code needed. What the device asks
+on its screen is still answered with its button. Needs firmware from 27 December 2026 or later.</p>
+<p class="row"><button data-needs-port id="open-pages" class="secondary" disabled>Load them again</button>
+<span id="pages-state" class="muted" role="status">Connect above, and they open here.</span></p>
 <details id="by-form">
 <summary>Use a setup file, or a form without the device's own pages</summary>
 <p>For setting up several devices alike, for firmware from before 27 December 2026, or if nothing opens above.
@@ -133,15 +132,7 @@ A few questions, then one button sends the answers to the device over USB. Quest
 </details>
 </section>
 
-<section id="pages-mode" hidden>
-<h2>The device's pages</h2>
-<p class="muted">They come from the device itself, over the cable: no Wi-Fi and no code needed. What the device asks
-on its screen is still answered with its button. Needs firmware from 27 December 2026 or later.</p>
-<p class="row"><button data-needs-port id="open-pages" class="secondary" disabled>Load them again</button>
-<span id="pages-state" class="muted" role="status">Connect above, and they open here.</span></p>
-</section>
-
-<!-- Under the setup or the pages, whichever is chosen: one connection carries one page at a time. -->
+<!-- Under the section above, and hidden while the form is open. -->
 <iframe id="pages" title="The device's own pages" hidden></iframe>
 
 <section id="console-mode" hidden>

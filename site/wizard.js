@@ -1,4 +1,4 @@
-// The helper's quick setup: a few questions, then one button sends the answers to the device over
+// The helper's setup form, for a setup file or older firmware: a few questions, then one button sends the answers to the device over
 // USB. The answers can be saved as a setup file and loaded next time, to skip the questions.
 // Nothing is sent anywhere except to the device.
 // SPDX-License-Identifier: GPL-3.0-or-later

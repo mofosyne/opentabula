@@ -126,7 +126,7 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     device's pages, setup: the networks appear within some seconds; "Find networks" again, also from the Wi-Fi form in the
     settings, once with the device already on Wi-Fi (it must stay connected).
 28. **One Bin days source, and the setup over the cable** (2026-12-30, host tests, pictures and browsers against a stand-in
-    only). **To try:** the helper's Quick setup from start to end, with the city already chosen; its bin days step both ways;
+    only). **To try:** the helper's setup from start to end, with the city already chosen; its bin days step both ways;
     a real address at bindays.au against the council's own calendar; Settings, Bin days, with several saved screens; a screen
     saved with bin days before this version (`bin-weeks`), on display and not, whose Bin days source must open in the editor; the mode changed in the editor.
 29. **Fetch now on the web pages** (2026-12-31, browsers against a stand-in only). **To try:** on Wi-Fi; with the router's
@@ -138,7 +138,7 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     real address under Settings, Bin days: the matched address and next day, against the council's website; one mistyped
     (does bindays.au send similar ones?); "Fetch now" with a calendar set, working and with a wrong link.
 32. **The setup over USB joins Wi-Fi at its first step** (2026-12-31, a browser against a stand-in only). **To try:** the helper's
-    Quick setup on an erased device: a wrong password, then the right one; the steps after it, while the device is fetching
+    setup on an erased device: a wrong password, then the right one; the steps after it, while the device is fetching
     (each "Next" must be taken); the bin days step with an address. From a phone it must still join at the end.
 33. **The button at the top right without Wi-Fi** (2026-12-31, a browser against a stand-in only). **To try:** skip the setup: it
     says "Finish setup" and opens the setup again, also in the helper; what was set before must stay with "Next" and "Not now".

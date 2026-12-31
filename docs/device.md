@@ -23,7 +23,7 @@ district is chosen.
 On battery the device sleeps under the welcome, which stays on the screen; any button wakes it. What a chosen
 screen still needs is listed at the top of every page of the device, after "Still to set", each a link to where it is
 set. The display itself does not ask: a widget only says that it has no data. The same
-questions come over a USB cable: connect on the website's helper page and stay on **Quick setup**.
+questions come over a USB cable: connect on the website's helper page, and a device without Wi-Fi asks them.
 
 ## Fire district
 

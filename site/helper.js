@@ -199,44 +199,41 @@ async function sayHere() {
     "here (this computer's time and time zone)").catch(() => {});
 }
 
-// The device's own pages, on this page: they go with the connection. The quick setup is one of
-// them; both are shown in the same frame, as the connection carries one page at a time.
-let shown = null;  // "setup" or "pages": what the frame was opened for
-const START = { setup: "welcome", pages: "" };
-const stateOf = { setup: $("setup-frame-state"), pages: $("pages-state") };
-async function openPages(what) {
-  const state = stateOf[what];
-  shown = what;
+// The device's own pages, on this page: they go with the connection. A device without Wi-Fi leads
+// from its first page to its setup by itself.
+let shown = false;  // whether the frame was opened
+async function openPages() {
+  const state = $("pages-state");
+  shown = true;
   state.textContent = "Loading from the device...";
   try {
-    await showPages($("pages"), () => tunnel, START[what]);
+    await showPages($("pages"), () => tunnel);
     syncFrame();
     $("pages").addEventListener("load", () => { if (tunnel) state.textContent = ""; }, { once: true });
   } catch (e) {
-    shown = null;
-    state.textContent = `Could not open ${what === "setup" ? "it: use the form below" : "them"}. ${e.message}`;
+    shown = false;
+    state.textContent = `Could not open them: use the form below. ${e.message}`;
   }
 }
-// The frame shows under the setup and the pages, not beside the form that does without it.
-let mode = "setup";
-const framed = () => mode === "pages" || (mode === "setup" && !$("by-form").open);
+// The frame is not shown beside the form that does without it.
+let mode = "device";
+const framed = () => mode === "device" && !$("by-form").open;
 function syncFrame() { $("pages").hidden = !shown || !framed(); }
 function wantPages() {
-  if (tunnel && framed() && shown !== mode) openPages(mode);
+  if (tunnel && framed() && !shown) openPages();
   syncFrame();
 }
 function closePages() {
   tunnel?.close();
   tunnel = null;
-  shown = null;
+  shown = false;
   syncFrame();
   $("pages").removeAttribute("src");
-  $("setup-frame-state").textContent = "Connect above, and the first question opens here.";
   $("pages-state").textContent = "Connect above, and they open here.";
 }
 
 // The modes share the connection. The console keeps what the frame shows as it was.
-const MODES = ["setup", "pages", "console"];
+const MODES = ["device", "console"];
 function choose(next) {
   mode = next;
   for (const name of MODES) {
@@ -246,10 +243,10 @@ function choose(next) {
   if (location.hash.slice(1) !== mode) history.replaceState(null, "", `#${mode}`);
   wantPages();
 }
-// "#setup", "#pages" or "#console".
+// "#device" or "#console"; "#setup" and "#pages" are from earlier links.
 function chooseFromAddress() {
-  const id = location.hash.slice(1);
-  if (MODES.includes(id)) choose(id);
+  const id = location.hash.slice(1), now = { setup: "device", pages: "device" }[id] ?? id;
+  if (MODES.includes(now)) choose(now);
 }
 
 // The same connection for the form: `heard` is what the device said since `waitFor` began.
@@ -327,8 +324,7 @@ function init() {
   }
   $("connect").addEventListener("click", connect);
   $("disconnect").addEventListener("click", disconnect);
-  $("open-pages").addEventListener("click", () => openPages("pages"));
-  $("open-setup").addEventListener("click", () => openPages("setup"));
+  $("open-pages").addEventListener("click", openPages);
   $("by-form").addEventListener("toggle", wantPages);
   for (const name of MODES) $(`mode-${name}`).addEventListener("click", () => choose(name));
   addEventListener("hashchange", chooseFromAddress);

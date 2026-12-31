@@ -83,7 +83,8 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
       page.evaluate((t) => window.fromDevice(t), text).catch(() => {});
     });
     await page.goto(`http://127.0.0.1:${sitePort}/opentabula/helper.html`);
-    // The quick setup opens as the device is connected; its pages are the same frame.
+    // The pages open as the device is connected; one without Wi-Fi leads to its setup, from the start.
+    const started = Date.now();
     await page.click("#connect");
     const pages = page.frameLocator("#pages");
     await pages.locator("h1:visible", { hasText: "Your Wi-Fi" }).waitFor({ timeout: 30000 });
@@ -92,12 +93,7 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     await page.locator("#pages").waitFor({ state: "hidden" });  // not beside the form
     await page.click("#by-form summary");
     await page.locator("#pages").waitFor();
-    const started = Date.now();
-    await page.click("#mode-pages");
-    await page.waitForFunction(() => document.querySelector("#pages").src.endsWith("device/"));
-    await page.waitForTimeout(500);  // it leads back to the setup, from the start
-    // The first setup, and out of it to the device page.
-    await pages.locator("h1:visible", { hasText: "Your Wi-Fi" }).waitFor({ timeout: 30000 });
+    // Out of the setup, to the device page.
     // What the device keeps gzipped arrives unpacked: the list of cities too.
     const countries = await pages.locator("body").evaluate(async () => (await (await fetch("/places.json")).json()).length);
     assert(countries > 100, "the list of cities is readable");
@@ -136,12 +132,15 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     // To the console and back: one connection, and the pages stay as they were.
     await page.click("#mode-console");
     assert(await page.locator("#log").isVisible() && !(await page.locator("#pages").isVisible()));
-    await page.click("#mode-pages");
+    await page.click("#mode-device");
     assert(await pages.locator("#copy-note").isVisible(), "the editor is still open");
     await pages.locator("nav >> text=Home").click();
     await pages.locator("#screen").waitFor({ timeout: 30000 });
     const log = await page.locator("#log").textContent();
     assert(log.includes("a log line") && !log.includes("~web"), "the log has the device's lines, not the tunnel's");
+    // A link from before there was one choice.
+    await page.evaluate(() => { location.hash = "#setup"; });
+    await page.waitForFunction(() => location.hash === "#device");
     await page.click("#disconnect");
     assert(!(await page.locator("#pages").isVisible()));
     assert(damaged > 0, "nothing was damaged: the test tested less");

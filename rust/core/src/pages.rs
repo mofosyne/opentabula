@@ -411,7 +411,7 @@ fn draw_welcome(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
     put(canvas, font::bold24(), MARGIN, y, "To set up, you need:", edge);
     let lines = [
         "a phone or a computer with Wi-Fi, and your Wi-Fi password.",
-        "Or a USB cable, and Quick setup on the website's helper page.",
+        "Or a USB cable, and the helper page on the website.",
         "Until then this device connects to nothing.",
     ];
     for (i, line) in lines.into_iter().enumerate() {
