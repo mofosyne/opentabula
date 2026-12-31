@@ -546,6 +546,11 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 return refuse(request, Reply { status: 429, message: "Fetched less than a minute ago: try again shortly." });
             }
             s.fetch_asked_at = Some(Instant::now());
+            if id.is_empty() && !s.sources.is_empty() {
+                // So that whoever asks how it went is not told of the run before.
+                s.last_update = "waiting to fetch".into();
+                s.source_times = Value::map();
+            }
             s.fetch_asked = Some(id);
             drop(s);
             reply(request, 202, route.content_type, b"Fetching now. The page shows the result in a moment.")

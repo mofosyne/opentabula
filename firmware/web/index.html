@@ -98,6 +98,9 @@
   .bar nav a { color: inherit; text-decoration: none; padding: 8px 10px 5px; border-bottom: 3px solid transparent; }
   .bar nav a:hover { background: rgba(136, 136, 136, 0.15); }
   .bar nav a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
+  .bar #fetch-now { margin: 0 0 0 auto; }
+  .bar #fetch-result { flex-basis: 100%; order: 2; margin: 0; font-size: 14px; }
+  @media (max-width: 760px) { .bar nav { order: 1; flex-basis: 100%; } }
   @media (max-width: 440px) { .bar nav { gap: 0; } .bar nav a { padding-left: 5px; padding-right: 5px; } }
 </style>
 <header class="bar">
@@ -106,13 +109,52 @@
     <a href="/#tab=home" data-link="home">Home</a>
     <a href="/#tab=screens" data-link="screens" data-rust>Screens</a>
     <a href="/editor">Editor</a>
-    <a href="/#tab=schedule" data-link="schedule">Schedule</a>
     <a href="/#tab=sensors" data-link="sensors">Sensors</a>
     <a href="/#tab=data" data-link="data">Data</a>
     <a href="/#tab=log" data-link="log" data-rust>Log</a>
     <a href="/code" data-rust>Code</a>
     <a href="/#tab=settings" data-link="settings" title="Settings"><span aria-hidden="true">&#9881;&#65038;</span> Settings</a>
   </nav>
+  <button type="button" id="fetch-now" data-rust title="Fetches everything the screen shows, and says whether Wi-Fi works">Fetch now</button>
+  <p id="fetch-result" role="status" hidden></p>
+  <script>
+  // On every page: fetches what the screen shows and says how it went, which is also the test of the Wi-Fi.
+  (() => {
+    const button = document.getElementById("fetch-now"), result = document.getElementById("fetch-result");
+    const get = async path => (await fetch(path, { signal: AbortSignal.timeout(8000) })).json();
+    const say = text => { result.hidden = false; result.textContent = text; };
+    async function run() {
+      const before = await get("/status.json");
+      if (before.access_point) return say("The device is its own access point now. It fetches once it is on your Wi-Fi.");
+      if (!before.ssid) return say("No Wi-Fi is set yet: see Settings, Wi-Fi.");
+      say(`Joining ${before.ssid} and fetching...`);
+      const reply = await fetch("/settings/fetch", { method: "POST", body: "{}", signal: AbortSignal.timeout(15000) });
+      if (!reply.ok) return say((await reply.text()).trim());
+      const end = Date.now() + 90000;
+      while (Date.now() < end) {
+        await new Promise(done => setTimeout(done, 1500));
+        try {
+          const status = await get("/status.json"), last = status.last_update ?? "";
+          if (last === "waiting to fetch") continue;
+          if (last.startsWith("failed: no network")) return say(`Wi-Fi does not work: could not get online over ${status.ssid}. ${last.slice(8)}`);
+          const wifi = `Wi-Fi works (${status.ssid}, ${status.rssi} dBm${status.rssi < -80 ? ", weak" : ""})`;
+          const sets = (await get("/data.json")).sets.filter(set => set.fetches);
+          if (!sets.length) return say("This screen has no sources to fetch. A calendar is fetched if one is set.");
+          const done = sets.filter(set => set.last_try), bad = done.filter(set => set.status !== "ok");
+          if (done.length < sets.length) { say(`${wifi}. Fetched ${done.length} of ${sets.length}...`); continue; }
+          return say(bad.length ? `${wifi}. ${sets.length - bad.length} of ${sets.length} fetched. Without: ${bad.map(set => `${set.id} (${set.status})`).join(", ")}.`
+            : `${wifi}. All ${sets.length} fetched.`);
+        } catch { /* busy: asked again */ }
+      }
+      say("No result yet. The Data tab shows each source, and the Log what happened.");
+    }
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try { await run(); } catch { say("The device did not answer."); }
+      button.disabled = false;
+    });
+  })();
+  </script>
 </header>
 <!--/header-->
 <noscript><p>This page needs JavaScript. The picture on the panel is at <a href="/screen.png">screen.png</a>.</p></noscript>
@@ -153,9 +195,8 @@
 <p>To change one, make a copy in the editor: the ready-made one stays as it is.</p>
 <div id="ready-screens" class="cards"></div>
 <p><small>Pictures of ready-made screens may show made-up events and data.</small></p>
-</section>
-<section data-tab="schedule" aria-label="Schedule" hidden>
-<h2>Schedule</h2>
+<details id="schedule">
+<summary><b>Show screens by time</b></summary>
 <p>Which scene shows when. A scene stays until the next rule. The top and bottom buttons still switch by hand,
   until then. Make the scenes in the <a href="/editor">editor</a>.</p>
 <p id="schedule-none">No rules: the scene changes only by the buttons.</p>
@@ -164,6 +205,7 @@
   <p><button type="button" id="schedule-add">Add a rule</button> <button type="button" id="schedule-save" class="primary">Save schedule</button></p>
   <p class="result" role="status" id="schedule-result"></p>
 </div>
+</details>
 </section>
 <section data-tab="settings" aria-label="Settings" hidden>
 <h2>Settings</h2>
@@ -364,7 +406,7 @@
   let shown;
   // The tabs are '#tab=NAME'. Anything else after '#' is the access code, which the QR code
   // puts there: it moves into the field, out of the address, and the settings open.
-  const TABS = ["home", "screens", "schedule", "sensors", "data", "log", "settings"];
+  const TABS = ["home", "screens", "sensors", "data", "log", "settings"];
   let tab = "home", usable, dataNeedsCode = false;
   // Over the device's own access point changes need no code.
   let setup = false, hasPassword = false, scheduled = false;
@@ -378,7 +420,7 @@
     // has answered.
     // The data tab asks for the code only when something there is private.
     document.getElementById("access").hidden = usable === undefined ||
-      setup || !(tab === "settings" || tab === "schedule" || tab === "screens" || (tab === "data" && dataNeedsCode));
+      setup || !(tab === "settings" || tab === "screens" || (tab === "data" && dataNeedsCode));
     document.getElementById("closed").hidden = usable === true;
     document.getElementById("code-box").hidden = usable !== true;
     if (usable !== true) document.getElementById("code-need").hidden = true;
@@ -393,6 +435,7 @@
     const asked = location.hash.slice(5);
     // The scenes are in the editor now.
     if (asked === "scenes") return location.replace("editor");
+    if (asked === "schedule") { document.getElementById("schedule").open = true; return location.replace("#tab=screens"); }
     tab = TABS.includes(asked) ? asked : "home";
     showTab();
     if (tab === "data") loadData();

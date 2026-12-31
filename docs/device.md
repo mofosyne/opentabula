@@ -54,6 +54,9 @@ bottom button moves down and the middle button chooses:
 "Fetch now" is the first row, so pressing the middle button twice goes home and fetches. Without a saved
 network the menu opens on "Set up from a phone".
 
+The device's web page has the same **Fetch now** at the top right. It is also the test of the Wi-Fi: it says whether the
+device got online, how strong the signal is, and which sources did not answer and why (at most once a minute).
+
 The top and bottom buttons go through your saved screens, five at most, with home in the middle:
 4, 5, **1 (home)**, 2, 3. The boxes in the status bar show where you are. After 10 minutes the home screen
 comes back by itself; choose an hour or never under Settings, Buttons. Home is screen 1, or the one the
