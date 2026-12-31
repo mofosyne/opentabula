@@ -753,10 +753,22 @@ function settingRow(setting, values, source = null) {
 // the scene is saved: the device keeps a secret for a source it has.
 const typedSecrets = new Map();  // "id key" -> { id, key, value }
 
+// Marks a field for something personal that is no password, such as a street address: it is
+// shown as it is typed, with an icon, a word and a tint. (Secrets are dots.) As in firmware/web/bins.js.
+function markSensitive(input) {
+  const tag = document.createElement("span");
+  tag.className = "sensitive";
+  tag.style.cssText = "display: flex; align-items: center; gap: 5px; margin: 4px 0; font-size: 13px; color: var(--muted)";
+  tag.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="flex: none"><circle cx="8" cy="4.5" r="3.5"/><path d="M1 16a7 6.5 0 0 1 14 0z"/></svg><span>Sensitive: not shown again once saved</span>`;
+  input.style.background = "rgba(222, 150, 0, 0.14)";
+  input.style.borderColor = "#b57a00";
+  input.after(tag);
+}
+
 function secretField(setting, source) {
   const box = document.createElement("span"), input = document.createElement("input"), about = document.createElement("span");
   const name = `${source.id} ${setting.key}`;
-  Object.assign(input, { type: setting.visible ? "text" : "password", autocomplete: "off", maxLength: 1000, value: typedSecrets.get(name)?.value ?? "" });
+  Object.assign(input, { type: setting.sensitive ? "text" : "password", autocomplete: "off", maxLength: 1000, value: typedSecrets.get(name)?.value ?? "" });
   if (setting.type === "secret_site") input.placeholder = "https://…";
   about.className = "range";
   about.textContent = "Sent to the device when you press Save. Kept there, not in the scene.";
@@ -766,6 +778,7 @@ function secretField(setting, source) {
     changed();
   });
   box.append(input, about);
+  if (setting.sensitive) markSensitive(input);
   secretList().then(list => {
     if (list.find(s => s.id === source.id && s.key === setting.key)?.set) about.textContent = "One is saved. Type here to replace it when you press Save.";
   }).catch(() => {});

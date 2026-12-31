@@ -64,7 +64,10 @@ Any setting may also have `"when": { "KEY": "OPTION" }`: it is asked for only wh
 before it, is `OPTION` (the script still gets its value). A source's `"hosts_when"`, written the same way, opens the
 manifest's `hosts` only then: with any other choice the device refuses to contact them.
 
-A `secret_text` or `secret_site` setting is hidden as it is typed, unless it has `"visible": true`, as a street address does.
+A `secret_text` or `secret_site` setting is for a **secret** (a token, a private link): dots as it is typed. With
+`"sensitive": true` it is **sensitive** instead, personal but no key, such as a street address: shown as it is typed, so it
+can be checked, and marked as sensitive. The device keeps both the same way: never in the scene, a backup of it or the log,
+and never shown again.
 
 At most 12 settings. A scene gives values in the widget's entry, and keeps only
 those that differ from the default:

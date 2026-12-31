@@ -8,7 +8,7 @@
   "settings": [
     { "key": "mode", "label": "How to get them", "type": "choice", "default": "Not chosen",
       "options": ["Not chosen", "Look up my address", "Type them in"] },
-    { "key": "address", "label": "Address in Australia, for bindays.au", "type": "secret_text", "visible": true, "when": { "mode": "Look up my address" } },
+    { "key": "address", "label": "Address in Australia, for bindays.au", "type": "secret_text", "sensitive": true, "when": { "mode": "Look up my address" } },
     { "key": "day", "label": "Collection day", "type": "choice", "default": "Not set",
       "options": ["Not set", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], "when": { "mode": "Type them in" } },
     { "key": "weekly", "label": "Every week", "type": "text", "max_len": 24, "default": "Rubbish", "when": { "mode": "Type them in" } },

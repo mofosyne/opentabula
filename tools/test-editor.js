@@ -93,6 +93,7 @@ const device = http.createServer((request, response) => {
     await page.selectOption("#add-source", "bin-days");
     await page.click("#add-source-button");
     await page.selectOption("#settings [data-key=mode]", "Look up my address");
+    await page.locator("#settings .sensitive").waitFor();
     await page.locator("#settings label.setting", { hasText: "Address in Australia" }).locator("input[type=text]").fill("1 Example St, Exampleton VIC");
     if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
     assert(!(await page.evaluate(() => sessionStorage.getItem("draft"))).includes("Example St"), "a secret is in the draft");

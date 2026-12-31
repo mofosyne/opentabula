@@ -27,11 +27,23 @@ window.OpenTabulaBins = (() => {
         <label>Any day in a week with that one <input name="date_fourth" type="date"></label>
         <p class="muted">Leave blank what you do not have. A collection moved for a public holiday is not known.</p>
       </div>`;
+    markSensitive(field(box, "address"));
     box.addEventListener("change", event => {
       if (event.target.name === "how") choose(box, event.target.value);
     });
   }
   const field = (box, name) => box.querySelector(`[name=${name}]`);
+  // Marks a field for something personal that is no password, such as a street address: it is
+  // shown as it is typed, with an icon, a word and a tint. (Secrets are dots.)
+  function markSensitive(input) {
+    const tag = document.createElement("span");
+    tag.className = "sensitive";
+    tag.style.cssText = "display: flex; align-items: center; gap: 5px; margin: 4px 0; font-size: 13px; color: var(--muted)";
+    tag.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="flex: none"><circle cx="8" cy="4.5" r="3.5"/><path d="M1 16a7 6.5 0 0 1 14 0z"/></svg><span>Sensitive: not shown again once saved</span>`;
+    input.style.background = "rgba(222, 150, 0, 0.14)";
+    input.style.borderColor = "#b57a00";
+    input.after(tag);
+  }
   function choose(box, how) {
     for (const radio of box.querySelectorAll("[name=how]")) radio.checked = radio.value === how;
     for (const part of box.querySelectorAll("[data-how]")) part.hidden = part.dataset.how !== how;
@@ -115,5 +127,5 @@ window.OpenTabulaBins = (() => {
     return changes.length;
   }
 
-  return { build, fill, read, save, withBins, shown: scenes => scenes.some(sourceOf) };
+  return { build, fill, read, save, withBins, shown: scenes => scenes.some(sourceOf), markSensitive };
 })();
