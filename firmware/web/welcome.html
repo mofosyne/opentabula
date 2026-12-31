@@ -55,7 +55,7 @@
 <p id="count"></p>
 <section data-step="wifi" hidden>
   <h1>Your Wi-Fi</h1>
-  <p class="muted">The device joins it at the end, after the other questions<span id="closes">: that closes the one your phone is on now</span>.</p>
+  <p class="muted"><span id="closes">The device joins it at the end, after the other questions: that closes the one your phone is on now.</span><span id="joins" hidden>The device joins it as you choose "Next", and can then look things up for the other questions.</span></p>
   <p id="find-row" hidden><button type="button" id="find">Find networks</button> <span id="found" class="muted" role="status"></span></p>
   <ul id="networks"></ul>
   <label>Network name <input id="ssid" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
@@ -117,7 +117,7 @@
   // The same words as the device page's list.
   const NEEDS = { location: "your location", calendar: "a calendar", feed: "a feed address", "home assistant": "Home Assistant",
     ntfy: "an ntfy topic", "server mode": "mains power" };
-  let step = "wifi", status = null, places = null, screens = null, wifi = null, chosenPlace = null, sentScreen = null, sentBins = null;
+  let step = "wifi", status = null, places = null, screens = null, wifi = null, chosenPlace = null, sentScreen = null, sentBins = null, joined = null;
   let working = false;
 
   const headers = { "X-Code": "setup" };
@@ -133,7 +133,8 @@
   }
   const pause = ms => new Promise(done => setTimeout(done, ms));
   async function settled(applied) {
-    for (let i = 0; i < 20; i++) {
+    // A device that is online may first finish what it is fetching.
+    for (let i = 0; i < (status?.ssid ? 70 : 20); i++) {
       await pause(700);
       try { status = await get("/status.json"); } catch { continue; }
       if (!status.busy && applied(status)) return;
@@ -173,6 +174,7 @@
     // Over USB the device can look now; its own access point looked before it opened.
     const can = !status.access_point && "clock_set" in status;
     $("closes").hidden = !status.access_point;
+    $("joins").hidden = status.access_point;
     $("find-row").hidden = !can;
     if ($("networks").childElementCount) return;
     if (!await listNetworks() && can) await findNetworks();
@@ -323,6 +325,24 @@
     if (binsShown) OpenTabulaBins.fill($("bins"), saved.scenes);
   }
 
+  async function join() {
+    const now = JSON.stringify(wifi), { ssid } = wifi;
+    if (now !== joined) {
+      $("busy").textContent = `Joining ${ssid}...`;
+      await send("/settings/wifi", new URLSearchParams(wifi));
+      for (const end = Date.now() + 90000; ;) {
+        await pause(1500);
+        let is = {};
+        try { is = await get("/status.json"); } catch { /* busy joining */ }
+        if (!is.busy && is.wifi_change === `could not join ${ssid}`) throw new Error(`The device could not join ${ssid}. Check the name and password.`);
+        if (!is.busy && is.wifi_change === `joined ${ssid}`) { status = is; break; }
+        if (Date.now() > end) throw new Error("The device has not joined yet. Try again.");
+      }
+      joined = now;
+    }
+    wifi = null;  // nothing left to do at the end
+  }
+
   // What leaving a step with "Next" does.
   const leave = {
     async wifi() {
@@ -330,6 +350,8 @@
       if (!ssid) throw new Error("Pick or type a network, or choose \"Not now\".");
       if (!$("password-row").hidden && password && password.length < 8) throw new Error("A Wi-Fi password has at least 8 characters.");
       wifi = { ssid, password };
+      // Over USB nothing closes, so the device joins now: a wrong password shows at once.
+      if (!status.access_point && "clock_set" in status) await join();
     },
     async location() {
       const pair = $("position").value.match(/^\s*([+-]?[\d.]+)\s*,\s*([+-]?[\d.]+)\s*$/);
@@ -358,9 +380,16 @@
     async bins() {
       const answer = OpenTabulaBins.read($("bins"));
       if (JSON.stringify(answer) === sentBins) return;  // back and forth
-      await OpenTabulaBins.checkFirst($("bins"), answer, { press: "Press Next", confirm: true });
+      OpenTabulaBins.found($("bins"), null);
       await OpenTabulaBins.save(answer, { get, send, settled: () => settled(() => true) });
       sentBins = JSON.stringify(answer);
+      if (!answer.address || status.access_point || !status.ssid) return;
+      // Already on Wi-Fi: what the device finds is shown before going on. The same again goes on.
+      $("busy").textContent = "The device is looking up the address...";
+      const result = await OpenTabulaFetch.result(OpenTabulaBins.id, headers);
+      OpenTabulaBins.found($("bins"), result);
+      if (result.state === "ok") throw new Error("Is that your address and usual bin day? Then press Next again.");
+      if (result.state === "bad") throw new Error("Look at the address, or press Next again to go on with it.");
     },
     async needs() {
       for (const input of document.querySelectorAll("#needs input")) {
@@ -384,7 +413,7 @@
   async function finish() {
     if (!wifi) {
       if (!status.ssid) await send("/settings/welcome", "");
-      return done("Done", "Press the middle button on the device to close this connection.", true);
+      return done("Done", status.ssid && !status.access_point ? `The device is on ${status.ssid}, at http://${status.ip}/` : "Press the middle button on the device to close this connection.", true);
     }
     await send("/settings/wifi", new URLSearchParams(wifi));
     const { ssid } = wifi;

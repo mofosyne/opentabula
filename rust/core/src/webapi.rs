@@ -120,7 +120,7 @@ pub const ROUTES: [Route; 52] = [
         post: false,
         path: "/data.json",
         content_type: "application/json",
-        doc: "The data sets the scene's sources hold, one per source, and the device's own slots: `{sets: [{id, script, kind, private, locked, fetches, every_s, status, last_try, last_ok, due, bytes, data, hidden, widgets}], builtin: [{name, private, locked, bytes, data}]}`. `data` is what widgets see; `hidden` names the source's own `_` values, without them. `last_try`, `last_ok` and `due` are Unix seconds, null when not known (or the clock is not set); `widgets` are the shown ones that read the set. Private sets (a private source's, the calendar) come `locked`, without their data, unless the code is in `X-Code`; a wrong code is refused.",
+        doc: "The data sets the scene's sources hold, one per source, and the device's own slots: `{sets: [{id, script, kind, private, locked, fetches, every_s, status, last_try, last_ok, due, bytes, data, hidden, widgets}], builtin: [{name, private, locked, bytes, data}]}`. `data` is what widgets see; `hidden` names the source's own `_` values, without them. `last_try`, `last_ok` and `due` are Unix seconds, null when not known (or the clock is not set); `widgets` are the shown ones that read the set. With the code (or over the access point or USB) also `check`, what the source says its settings were taken for, such as the address found, and `near`, similar ones it offers: its `_check` and `_near`. Private sets (a private source's, the calendar) come `locked`, without their data, unless the code is in `X-Code`; a wrong code is refused.",
     },
     Route {
         endpoint: Endpoint::FetchNow,

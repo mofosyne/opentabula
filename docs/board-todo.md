@@ -134,9 +134,12 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     at its time, awake and asleep on battery.
 30. **Sensors in the settings menu** (2026-12-31, emulator pictures only). **To try:** both spans with the board's own
     readings, on mains and after a day on battery; the menu's lower rows, whether they read well and still move quickly.
-31. **The check of a bin days address** (2026-12-31, browsers against a stand-in; bindays.au itself asked only with its own
-    example address). **To try:** a real address, in the settings over Wi-Fi, in the helper over USB, and over the device's
-    own access point, where the page cannot reach bindays.au and must still save.
+31. **What a bin days address was taken for** (2026-12-31, host tests and a browser against a stand-in only). **To try:** a
+    real address under Settings, Bin days: the matched address and next day, against the council's website; one mistyped
+    (does bindays.au send similar ones?); "Fetch now" with a calendar set, working and with a wrong link.
+32. **The setup over USB joins Wi-Fi at its first step** (2026-12-31, a browser against a stand-in only). **To try:** the helper's
+    Quick setup on an erased device: a wrong password, then the right one; the steps after it, while the device is fetching
+    (each "Next" must be taken); the bin days step with an address. From a phone it must still join at the end.
 
 ## Build next (needs the board)
 

@@ -26,8 +26,39 @@ local function escape(s)
   return (s:gsub("[^%w%-_.~]", function(c) return string.format("%%%02X", c:byte()) end))
 end
 
-local function short(v)
-  return type(v) == "string" and utf8.len(v) and v:sub(1, (utf8.offset(v, 25) or #v + 1) - 1) or nil
+local function short(v, letters)
+  return type(v) == "string" and utf8.len(v) and v:sub(1, (utf8.offset(v, (letters or 24) + 1) or #v + 1) - 1) or nil
+end
+
+-- A place alone is "found" too, as some address there: a number typed must be in the answer.
+local function same_number(typed, matched)
+  local wanted = {}
+  for n in typed:gsub("%f[%w]%d%d%d%d%s*$", ""):gmatch("%d+") do wanted[n] = true end
+  for n in matched:gmatch("%d+") do
+    if wanted[n] then return true end
+  end
+  return false
+end
+
+-- What the address was taken for, for the settings page. `_` values never reach a widget.
+local function check(address, answer)
+  local place = type(answer.address) == "table" and short(answer.address.matched, 100)
+  if not place then return nil end
+  local council = type(answer.council) == "table" and short(answer.council.name, 60)
+  local said = (same_number(address, place) and "Recognised: " or "Is this yours? ") .. place
+    .. (council and " (" .. council .. ")." or ".")
+  if not same_number(address, place) then
+    said = said .. " It does not have the number you typed. If it is another address, give the number, street, suburb and state."
+  end
+  local next = answer.next
+  local at = type(next) == "table" and type(next.date) == "string" and time.parse(next.date)
+  if not at then return said .. " No collection days are known for it." end
+  local bins = {}
+  for _, bin in ipairs(type(next.bins) == "table" and next.bins or {}) do
+    if type(bin) == "table" and short(bin.name) and #bins < 6 then bins[#bins + 1] = short(bin.name) end
+  end
+  return said .. " Next: " .. time.weekday(next.date:sub(1, 10), "long") .. " " .. next.date:sub(1, 10)
+    .. (#bins > 0 and ", " .. table.concat(bins, " and ") or "") .. "."
 end
 
 local function look_up(ctx)
@@ -47,6 +78,15 @@ local function look_up(ctx)
   if not ok or type(answer) ~= "table" then answer = {} end
   if status ~= 200 then
     local code = type(answer.error) == "table" and answer.error.code
+    if REASONS[code] then
+      -- Similar addresses, to choose from on the settings page.
+      local near = {}
+      for _, other in ipairs(type(answer.error.suggestions) == "table" and answer.error.suggestions or {}) do
+        if short(other, 100) and #near < 5 then near[#near + 1] = short(other, 100) end
+      end
+      data.set("_check", nil)
+      data.set("_near", near)
+    end
     data.set("error", REASONS[code] or (status and ("HTTP " .. status)) or "no answer from bindays.au")
     return
   end
@@ -70,6 +110,8 @@ local function look_up(ctx)
   data.set("council", type(answer.council) == "table" and short(answer.council.name) or nil)
   data.set("checked", today)
   data.set("credit", "bindays.au")
+  data.set("_check", check(address, answer))
+  data.set("_near", nil)
   data.set("error", nil)
 end
 

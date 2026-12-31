@@ -81,7 +81,9 @@ page app request ───┘    (in flash)   (draw runs; write nothing)
   whose names start with `_` stay with the source: widgets never get them (the
   admin page still shows them). For working data: a feed's last item seen, a
   booking app's names and contact details behind the "busy until 14:00" it
-  shows.
+  shows. Two have a meaning on the settings page, for who may change settings:
+  `_check`, a sentence on what a setting was taken for (the address found), and
+  `_near`, a list of similar values to choose from.
 - **One way:** sources never read another source's data set, and widgets write
   nothing. So private data (a `cal` data set) reaches widgets only, never a run
   that can send.

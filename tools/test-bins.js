@@ -52,6 +52,13 @@ const device = http.createServer((request, response) => {
     if (at === "/welcome") return give("text/html; charset=utf-8", read("firmware/web/welcome.html"));
     if (at === "/bins.js") return give("text/javascript", read("firmware/web/bins.js"));
     if (at === "/status.json") return json(status);
+    // What the bin days source came to with the address it has.
+    if (at === "/data.json") {
+      const set = { id: "bins", fetches: true, status: "ok", last_try: 1, widgets: [], hidden: [] }, address = secrets.bins ?? "";
+      if (address.startsWith("9 ")) Object.assign(set, { status: "address not found", near: ["1 Example Street, Exampleton", "<img src=x onerror=boom()>"] });
+      else if (address) set.check = "Recognised: 1 EXAMPLE STREET (Sampleton City Council). Next: Tuesday 2027-01-05, Rubbish.";
+      return json({ sets: [set], builtin: [] });
+    }
     if (at === "/screens.json") return json(screens);
     if (at === "/widgets.json") return json(widgets);
     if (at === "/networks.json") return json([{ name: "home", signal: -50, open: false }]);
@@ -80,23 +87,6 @@ function draw(scene, name) {
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    // bindays.au, as it answered on 2026-12-31, with made-up addresses; `online` false: not reached.
-    let online = false;
-    const asked = [];
-    await page.context().route("https://bindays.au/**", (route) => {
-      if (!online) return route.abort();
-      const address = new URL(route.request().url()).searchParams.get("address");
-      asked.push(address);
-      const reply = (status, body) => route.fulfill({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(body) });
-      const found = (matched) => reply(200, { address: { input: address, matched }, council: { name: "Sampleton City Council" },
-        next: { date: "2027-01-05", bins: [{ name: "Rubbish" }, { name: "Recycling" }] } });
-      if (/^1 Example S/.test(address)) return found("1 EXAMPLE STREET, EXAMPLETON 3999");
-      if (address === "Exampleton 3999") return found("266 EXAMPLETON CREEK ROAD, EXAMPLETON 3999");
-      if (/^9 /.test(address)) return reply(404, { error: { code: "ADDRESS_NOT_FOUND", message: "", suggestions: ["1 Example Street, Exampleton", "<img src=x onerror=boom()>"] } });
-      if (/^8 /.test(address)) return reply(404, { error: { code: "COUNCIL_NOT_SUPPORTED", message: "" } });
-      return reply(502, { error: { code: "UPSTREAM_ERROR", message: "" } });
-    });
-    const verdict = (text) => page.locator("#bins [data-check]", { hasText: text }).waitFor();
     const shot = async (name) => { if (process.argv[2]) await page.screenshot({ path: path.join(process.argv[2], `${name}.png`), fullPage: true }); };
     const title = (text) => page.locator("h1:visible", { hasText: text }).waitFor({ timeout: 15000 });
     const bins = (scene) => scene.sources.find((s) => s.id === "bins");
@@ -131,22 +121,27 @@ function draw(scene, name) {
     await title("Ready");
     assert.equal(posts.length, 2);
     draw(scenes[0], "bins-notices");
-    // An address: shown as it was understood, before the step is left; not reached, it is saved.
-    online = true;
+    // An address, with the device on Wi-Fi already: what it finds is shown before going on.
     await page.click("#back");
     await title("Bin days");
     await page.locator("#bins input[value=lookup]").check();
-    await page.fill("#bins [name=address]", "1 Example St, Exampleton");
+    await page.fill("#bins [name=address]", "1 Example St");
     await page.click("#next");
-    await verdict("Recognised: 1 EXAMPLE STREET, EXAMPLETON 3999 (Sampleton City Council)");
-    await page.locator("#problem", { hasText: "Then press Next again" }).waitFor();
-    assert.equal(posts.length, 2);
-    await shot("bins-setup-address");
-    online = false;
-    await page.fill("#bins [name=address]", "2 Example St, Exampleton");
+    await page.locator("#problem", { hasText: "usual bin day? Then press Next again" }).waitFor({ timeout: 20000 });
+    await page.locator("#bins [data-found]", { hasText: "Recognised:" }).waitFor();
+    await shot("bins-setup-found");
     await page.click("#next");
     await title("Ready");
-    assert.deepEqual(secrets, { bins: "2 Example St, Exampleton" });
+    // Without Wi-Fi there is nothing to look it up with, so no waiting.
+    Object.assign(status, { ssid: "", access_point: true });
+    await page.click("#back");
+    await title("Bin days");
+    await page.locator("#bins input[value=lookup]").check();
+    await page.fill("#bins [name=address]", "2 Example St");
+    await shot("bins-setup-address");
+    await page.click("#next");
+    await title("Ready");
+    assert.equal(secrets.bins, "2 Example St");
 
     // The settings: every screen that can show them, the one on the display last. The device's own
     // data that a widget read stays, and so does a screen with no such widget.
@@ -155,30 +150,11 @@ function draw(scene, name) {
     await page.goto(`http://127.0.0.1:${port}/#tab=settings`);
     await page.locator("summary", { hasText: "Bin days" }).click();
     await page.locator("#bins input[value=lookup]").check();
-    online = true;
-    asked.length = 0;
-    const check = async (address, text) => { await page.fill("#bins [name=address]", address); await page.click("#bins [name=check]"); await verdict(text); };
-    await check("8 Example St", "Not covered.");
-    await check("7 Example St", "Not checked. bindays.au cannot say right now");
-    await check("Exampleton 3999", "Is this yours? 266 EXAMPLETON CREEK ROAD");
-    await check("9 Example St", "Not recognised. Did you mean:");
-    await shot("bins-did-you-mean");
-    assert.equal(await page.locator("#bins [data-check] img").count(), 0);
-    // Saving stops once at an address not known.
-    await page.fill("#bins [name=address]", "9 Example Rd");
-    assert.equal(await page.textContent("#bins [data-check]"), "");
-    await page.click("#bins-form fieldset > button");
-    await page.locator("#bins-form .result", { hasText: "Save again to save it as it is" }).waitFor();
-    assert.deepEqual(posts, []);
-    await page.click("#bins [data-check] button");
-    await verdict("Recognised:");
-    assert.equal(await page.inputValue("#bins [name=address]"), "1 Example Street, Exampleton");
     await page.fill("#bins [name=address]", "1  Example St, Exampleton VIC ");
-    await page.click("#bins-form fieldset > button");
-    await verdict("Next: Tuesday");
-    assert.equal(asked.at(-1), "1 Example St, Exampleton VIC");
     await shot("bins-settings");
+    await page.click("#bins-form fieldset > button");
     await page.locator("#bins-form .result", { hasText: "Saved, on 3 of your screens." }).waitFor({ timeout: 20000 });
+    await page.locator("#bins [data-found]", { hasText: "Recognised: 1 EXAMPLE STREET" }).waitFor();
     assert.deepEqual(posts.map(([at, body]) => at === "/settings/scene" ? JSON.parse(body).slot : at), [2, 3, 0, "/settings/secret"]);
     assert.equal(slot, 0);
     assert.deepEqual(scenes[1], month);
@@ -188,6 +164,20 @@ function draw(scene, name) {
     for (const i of [0, 2]) assert.deepEqual([bins(scenes[i]).settings, scenes[i].sources.filter((s) => /bin-/.test(s.script)).length], [{ mode: "Look up my address" }, 1]);
     assert(scenes[0].widgets.filter((w) => w.inputs?.bins === "bins").length >= 2, "the clock and the days");
     for (const i of [0, 2, 3]) draw(scenes[i], `bins-screen-${i}`);
+
+    // One not known: similar ones to choose from, as text. What was found shows again later.
+    await page.fill("#bins [name=address]", "9 Example St");
+    await page.click("#bins-form fieldset > button");
+    await page.locator("#bins [data-found]", { hasText: "It does not work: address not found. Did you mean:" }).waitFor({ timeout: 20000 });
+    await shot("bins-did-you-mean");
+    assert.equal(await page.locator("#bins [data-found] img").count(), 0);
+    await page.locator("#bins [data-found] button").first().click();
+    assert.equal(await page.inputValue("#bins [name=address]"), "1 Example Street, Exampleton");
+    await page.click("#bins-form fieldset > button");
+    await page.locator("#bins [data-found]", { hasText: "Recognised:" }).waitFor({ timeout: 20000 });
+    await page.reload();
+    await page.locator("summary", { hasText: "Bin days" }).click();
+    await page.locator("#bins [data-found]", { hasText: "Recognised:" }).waitFor();
 
     // Over the network with only the code, an address is not taken, and nothing is changed.
     reset(sceneOf("notices"));

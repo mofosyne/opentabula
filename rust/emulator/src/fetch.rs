@@ -448,6 +448,41 @@ mod tests {
     }
 
     #[test]
+    fn a_bin_days_address_says_what_it_was_taken_for() {
+        let dir = std::env::temp_dir().join(format!("ot-address-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/sources/bin-days.lua");
+        // The source's own `_` values, with one address after another in the same data set.
+        let looked = |address: &str, status: &str, answer: &str| -> Value {
+            let (file, data) = (dir.join("answer.json"), dir.join("data.json"));
+            std::fs::write(&file, answer).unwrap();
+            let url = format!(
+                "https://bindays.au/v1/collections?address={}&to=2026-12-25",
+                address.replace(' ', "%20").replace('/', "%2F")
+            );
+            let (http, set) = (format!("{url}={status}{}", file.display()), format!("address={address}"));
+            let args = [source, "--set", "mode=Look up my address", "--secret", &set, "--time", "2026-11-28T09:00", "--http", &http, "--data", data.to_str().unwrap()];
+            let _ = fetch(&options(&args));
+            from_json(&std::fs::read_to_string(&data).unwrap()).unwrap()
+        };
+        let found = r#"{"address":{"matched":"35 PEEL STREET, SAMPLETON 3999"},"council":{"name":"Sampleton City Council"},"days":[],
+            "next":{"date":"2026-12-01","bins":[{"name":"Rubbish"},{"name":"Recycling"}]}}"#;
+        let check = |set: &Value| set.get("_check").and_then(Value::as_str).unwrap_or("").to_string();
+        let good = "Recognised: 35 PEEL STREET, SAMPLETON 3999 (Sampleton City Council). Next: Tuesday 2026-12-01, Rubbish and Recycling.";
+        assert_eq!(check(&looked("201/35 Peel St Sampleton 3999", "", found)), good);
+        // A place alone, or another number, is found too: the postcode does not count.
+        for other in ["Sampleton 3999", "36 Peel St Sampleton 3999"] {
+            assert!(check(&looked(other, "", found)).starts_with("Is this yours? 35 PEEL STREET"), "{other}");
+        }
+        let missing = r#"{"error":{"code":"ADDRESS_NOT_FOUND","suggestions":["1 Peel Street",5,"2 Peel Street"]}}"#;
+        let set = looked("9 Peel St", "404:", missing);
+        assert_eq!((set.get("error").and_then(Value::as_str), check(&set)), (Some("address not found"), String::new()));
+        assert_eq!(to_json(set.get("_near").unwrap()), r#"["1 Peel Street","2 Peel Street"]"#);
+        assert!(looked("35 Peel St", "", found).get("_near").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_fire_ban_counts_only_in_the_districts_named() {
         let dir = std::env::temp_dir().join(format!("ot-fire-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

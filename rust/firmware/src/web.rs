@@ -526,7 +526,11 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 drop(s);
                 return refuse(request, refusal);
             }
-            let json = to_json(&data_sets(&s, unlocked));
+            // What a source says of its settings may name an address: only for who may change them.
+            let says = |set: &Value| set.get("_check").is_some() || set.get("_near").is_some();
+            let checks = s.sources.iter().any(|spec| s.data.get(&spec.id).is_some_and(says));
+            let trusted = setup || (checks && !code.is_empty() && allow_reading(true, &mut s.access, &code).is_ok());
+            let json = to_json(&data_sets(&s, unlocked, trusted));
             drop(s);
             reply(request, 200, route.content_type, json.as_bytes())
         }
@@ -546,10 +550,18 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 return refuse(request, Reply { status: 429, message: "Fetched less than a minute ago: try again shortly." });
             }
             s.fetch_asked_at = Some(Instant::now());
-            if id.is_empty() && !s.sources.is_empty() {
-                // So that whoever asks how it went is not told of the run before.
+            // So that whoever asks how it went is not told of the run before.
+            if id.is_empty() {
+                if !s.sources.is_empty() {
+                    s.last_update = "waiting to fetch".into();
+                    s.source_times = Value::map();
+                }
+                if s.calendar_set && !s.access_point {
+                    s.last_calendar = "not yet".into();
+                }
+            } else if s.source_times.get(&id).is_some() {
                 s.last_update = "waiting to fetch".into();
-                s.source_times = Value::map();
+                s.source_times.set(&id, Value::map());
             }
             s.fetch_asked = Some(id);
             drop(s);
@@ -1028,8 +1040,9 @@ pub fn start(shared: Arc<Mutex<Shared>>) -> Result<EspHttpServer<'static>, Error
     Ok(server)
 }
 
-/// What `/data.json` lists: each source of the scene with its data set and schedule.
-fn data_sets(s: &Shared, unlocked: bool) -> Value {
+/// What `/data.json` lists: each source of the scene with its data set and schedule. `trusted`: with
+/// what a source says of its settings, its `_check` and `_near`.
+fn data_sets(s: &Shared, unlocked: bool, trusted: bool) -> Value {
     let mut sets = Vec::new();
     for spec in &s.sources {
         let manifest = crate::builtin::manifest(&spec.script).and_then(|text| opentabula_script::manifest::Manifest::parse(&text).ok());
@@ -1080,6 +1093,11 @@ fn data_sets(s: &Shared, unlocked: bool) -> Value {
             .set("data", if set == Value::Nil { Value::Nil } else { shown })
             .set("hidden", hidden)
             .set("widgets", widgets);
+        if trusted {
+            for (name, key) in [("check", "_check"), ("near", "_near")] {
+                entry.set(name, set.get(key).cloned().unwrap_or(Value::Nil));
+            }
+        }
         sets.push(entry);
     }
     // The device's own slots, as widgets read them: the calendar is private.

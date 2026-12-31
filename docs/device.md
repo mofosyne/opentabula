@@ -31,8 +31,9 @@ the Bin days source in the editor. There are two ways:
 
 - **Look up my address** (Australia): the device sends the address to <https://bindays.au> each time it looks, twice a day.
   That service passes it on to OpenStreetMap's address search and to your council. The address is kept as a secret, not in
-  the screen. Not every council is covered. "Check the address" on the page, and saving a new one, asks bindays.au from
-  your browser (not the device) and shows the address and council it was taken for, or similar addresses if it is not known.
+  the screen. Not every council is covered. Once the device has looked, the page shows which address and council it was
+  taken for, or similar addresses to choose from. Compare the next bin day once with your council's website or your usual
+  day: a wrong address gives believable dates too.
 - **Type them in**: the collection day, what goes out every week, and which bins take turns. Nothing is sent, and the
   device lets the source contact nobody. A collection moved for a public holiday is not known.
 
@@ -88,6 +89,9 @@ logs. It lies in a part of the flash that a reset leaves alone.
 - **Only when ticked:** the location; and what was typed into the screens (bin days, a fire district, feed addresses,
   titles). A source's name in the scene is kept, so do not put anything private in one.
 - **Not yet:** packages. A screen that uses one is refused.
+
+While you prepare it, the device can be on your own Wi-Fi, so that everything can be tried with real data: the reset
+below erases it. Bin days by address can be tried with yours, but the new owner types in their own.
 
 To hand the device over, open Settings, Reset on it: with an OEM setup there is a second row, "Reset to the setup by
 ...". Mark it and hold the middle button for 2 seconds. Everything of yours is erased and the welcome shows who

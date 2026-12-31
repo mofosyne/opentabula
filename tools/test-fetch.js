@@ -27,6 +27,7 @@ const device = http.createServer((request, response) => {
     answer(); response.statusCode = 202; return give("text/plain", "Fetching now.");
   }
   if (at === "/") return give("text/html; charset=utf-8", index);
+  if (at === "/bins.js") return give("text/javascript", read("firmware/web/bins.js"));
   if (at === "/editor") return give("text/html; charset=utf-8", editor);
   if (at === "/status.json") return json(status);
   if (at === "/data.json") return json({ sets, builtin: [] });
@@ -56,6 +57,10 @@ const device = http.createServer((request, response) => {
     reset({}, { forecast: "ok" }, "timeout");
     await page.click("#fetch-now");
     await says("Wi-Fi does not work: could not get online over home. no network (timeout)");
+    // The calendar counts too.
+    reset({ calendar_set: true, calendar: "HTTP 404" }, { forecast: "ok" });
+    await page.click("#fetch-now");
+    await says("1 of 2 fetched. Without: calendar (HTTP 404).");
     reset({ ssid: "" }, { forecast: "ok" });
     await page.click("#fetch-now");
     await says("No Wi-Fi is set yet");

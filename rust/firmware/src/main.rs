@@ -1114,7 +1114,7 @@ impl Device {
     fn fetch_now(&mut self, id: &str) {
         if id.is_empty() {
             info!("web: fetch everything now");
-            return self.fetch_soon();
+            return self.fetch_all();
         }
         info!("web: fetch {id} now");
         // Due at once; when it last worked is kept.
@@ -4170,6 +4170,8 @@ impl Device {
     fn refetch(&mut self, source: &str) {
         self.shared().data.set(source, Value::map());
         keep::remove(&schedule::store_key(source));
+        // Until it has run, for the page that waits for the result.
+        self.shared().last_update = "waiting to fetch".into();
         self.plan_sources();
     }
 

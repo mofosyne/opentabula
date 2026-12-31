@@ -193,6 +193,26 @@ const device = http.createServer((request, response) => {
     await shot("12-networks");
     await page.click("#find");
     await page.locator("#found", { hasText: "Pick one" }).waitFor();
+    // Nothing closes, so it joins at once: a wrong password shows there and then.
+    posts.length = 0;
+    await page.locator("#networks button", { hasText: "Home & Garden" }).click();
+    await page.fill("#password", "wrong password");
+    await next();
+    await page.locator("#problem", { hasText: "could not join Home & Garden" }).waitFor();
+    await page.fill("#password", "right password");
+    status.setup = true;
+    await next();
+    await title("Where is it?");
+    await page.click("#back");
+    await title("Your Wi-Fi");
+    await next();  // the same: not joined again
+    await title("Where is it?");
+    await page.click("#later"); await page.click("#later");
+    await title("Ready");
+    await next();
+    await page.locator("#done-text", { hasText: "The device is on Home & Garden, at http://10.0.0.7/" }).waitFor();
+    assert.deepEqual(posts.map(([at]) => at), ["/settings/wifi", "/settings/wifi"]);
+    Object.assign(status, { ssid: "", setup: true });
     // The settings page can too.
     await page.goto(`http://127.0.0.1:${port}/#tab=settings`);
     await page.click("#find");

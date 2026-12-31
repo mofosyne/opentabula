@@ -117,6 +117,7 @@
   </nav>
   <button type="button" id="fetch-now" data-rust title="Fetches everything the screen shows, and says whether Wi-Fi works">Fetch now</button>
   <p id="fetch-result" role="status" hidden></p>
+  <script src="bins.js"></script>
   <script>
   // On every page: fetches what the screen shows and says how it went, which is also the test of the Wi-Fi.
   (() => {
@@ -139,7 +140,12 @@
           if (last.startsWith("failed: no network")) return say(`Wi-Fi does not work: could not get online over ${status.ssid}. ${last.slice(8)}`);
           const wifi = `Wi-Fi works (${status.ssid}, ${status.rssi} dBm${status.rssi < -80 ? ", weak" : ""})`;
           const sets = (await get("/data.json")).sets.filter(set => set.fetches);
-          if (!sets.length) return say("This screen has no sources to fetch. A calendar is fetched if one is set.");
+          // The calendar is the device's own, not a source.
+          if (status.calendar_set) {
+            const text = status.calendar;
+            sets.push({ id: "calendar", status: text, last_try: text === "not yet" ? null : 1 });
+          }
+          if (!sets.length) return say("This screen has no sources to fetch, and no calendar is set.");
           const done = sets.filter(set => set.last_try), bad = done.filter(set => set.status !== "ok");
           if (done.length < sets.length) { say(`${wifi}. Fetched ${done.length} of ${sets.length}...`); continue; }
           return say(bad.length ? `${wifi}. ${sets.length - bad.length} of ${sets.length} fetched. Without: ${bad.map(set => `${set.id} (${set.status})`).join(", ")}.`
@@ -381,7 +387,6 @@
   <p><a href="/sensors.csv">Download the log (sensors.csv)</a>, or <a href="/sensors-daily.csv">the daily summary (sensors-daily.csv)</a></p>
 </div>
 </section>
-<script src="bins.js"></script>
 <script>
   const ROWS = [
     ["Page", s => s.page], ["IP address", s => s.ip], ["Name", s => {
@@ -582,7 +587,11 @@
     binsFilled = true;
     try {
       const { scenes } = await (await fetch("/scenes.json", { signal: AbortSignal.timeout(15000) })).json();
-      OpenTabulaBins.fill(document.getElementById("bins"), scenes);
+      const box = document.getElementById("bins");
+      OpenTabulaBins.fill(box, scenes);
+      // What the address saved before was taken for.
+      const set = (await (await fetch("/data.json", { headers: codeHeader(), signal: AbortSignal.timeout(15000) })).json()).sets.find(s => s.id === OpenTabulaBins.id);
+      if (set?.check || set?.near?.length) OpenTabulaBins.found(box, { text: set.check || `The saved address: ${set.status}.`, near: set.near });
     } catch { binsFilled = false; }
   }
   binsForm.addEventListener("submit", async event => {
@@ -600,9 +609,9 @@
       const answer = OpenTabulaBins.read(document.getElementById("bins"));
       if (answer.address && !setup && !hasPassword)
         throw new Error("An address can be sent only over USB, over the device's own Wi-Fi, or with an admin password set.");
-      if (answer.address) result.textContent = "Checking the address...";
-      await OpenTabulaBins.checkFirst(document.getElementById("bins"), answer, { press: "Save" });
       result.textContent = "Saving...";
+      const box = document.getElementById("bins");
+      OpenTabulaBins.found(box, null);
       const screens = await OpenTabulaBins.save(answer, { all: true, get, send: (path, body) => ask(path, { method: "POST", body }),
         settled: async () => {
           for (let i = 0; i < 25; i++) {
@@ -613,6 +622,10 @@
         } });
       result.textContent = `Saved, on ${screens} of your screens.`;
       if (places) loadScreens();
+      if (answer.address) {
+        OpenTabulaBins.found(box, { text: "The device is looking up the address..." });
+        OpenTabulaBins.found(box, await OpenTabulaFetch.result(OpenTabulaBins.id, codeHeader()));
+      }
     } catch (error) {
       result.textContent = error.name === "TimeoutError" || error instanceof TypeError ? "No answer from the device. Try again." : error.message;
     }
