@@ -64,6 +64,8 @@ Any setting may also have `"when": { "KEY": "OPTION" }`: it is asked for only wh
 before it, is `OPTION` (the script still gets its value). A source's `"hosts_when"`, written the same way, opens the
 manifest's `hosts` only then: with any other choice the device refuses to contact them.
 
+A `secret_text` or `secret_site` setting is hidden as it is typed, unless it has `"visible": true`, as a street address does.
+
 At most 12 settings. A scene gives values in the widget's entry, and keeps only
 those that differ from the default:
 

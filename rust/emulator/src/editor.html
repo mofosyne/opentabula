@@ -756,7 +756,7 @@ const typedSecrets = new Map();  // "id key" -> { id, key, value }
 function secretField(setting, source) {
   const box = document.createElement("span"), input = document.createElement("input"), about = document.createElement("span");
   const name = `${source.id} ${setting.key}`;
-  Object.assign(input, { type: "password", autocomplete: "off", maxLength: 1000, value: typedSecrets.get(name)?.value ?? "" });
+  Object.assign(input, { type: setting.visible ? "text" : "password", autocomplete: "off", maxLength: 1000, value: typedSecrets.get(name)?.value ?? "" });
   if (setting.type === "secret_site") input.placeholder = "https://…";
   about.className = "range";
   about.textContent = "Sent to the device when you press Save. Kept there, not in the scene.";

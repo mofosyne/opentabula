@@ -94,6 +94,8 @@ pub struct Setting {
     pub kind: Kind,
     /// Matters only while the choice setting of this key has this value.
     pub when: Option<(String, String)>,
+    /// For a secret: a form may show it as it is typed, such as a street address.
+    pub visible: bool,
 }
 
 /// A data set a widget draws; the scene links it to a source.
@@ -289,6 +291,9 @@ impl Setting {
                 item.set("type", "secret_text").set("max_len", MAX_SITE as i64);
             }
         }
+        if self.visible {
+            item.set("visible", true);
+        }
         if let Some(when) = &self.when {
             item.set("when", describe_when(when));
         }
@@ -401,7 +406,12 @@ fn read_setting(item: &Value) -> Result<Setting, String> {
             ))
         }
     };
-    Ok(Setting { key: key.to_string(), label: label.to_string(), kind, when: None })
+    let visible = match item.get("visible") {
+        None => false,
+        Some(Value::Bool(on)) if matches!(kind, Kind::Secret | Kind::SecretText) => *on,
+        Some(_) => return Err(format!("{key}: \"visible\" is true or false, for a secret")),
+    };
+    Ok(Setting { key: key.to_string(), label: label.to_string(), kind, when: None, visible })
 }
 
 impl Manifest {
@@ -631,6 +641,11 @@ impl Manifest {
             .filter(|s| matches!(s.kind, Kind::Secret | Kind::SecretText))
             .map(|s| s.key.as_str())
             .collect()
+    }
+
+    /// Whether a form may show the secret setting `key` as it is typed.
+    pub fn secret_is_visible(&self, key: &str) -> bool {
+        self.settings.iter().any(|s| s.key == key && s.visible)
     }
 
     /// Whether the secret setting `key` holds a token and not an address.
@@ -1097,6 +1112,8 @@ mod tests {
         for closed in ["{}", r#"{"mode":"Type them in"}"#, r#"{"mode":"nonsense"}"#] {
             assert!(hosts(closed).is_empty(), "{closed}");
         }
+        assert!(bins.secret_is_visible("address") && !bins.secret_is_visible("day"));
+        assert!(Manifest::parse(r#"{"settings":[{"key":"a","label":"A","type":"bool","default":true,"visible":true}]}"#).is_err());
         assert!(bins.applies("day", &map(r#"{"mode":"Type them in"}"#)) && !bins.applies("day", &map("{}")));
         assert_eq!(Manifest::parse(r#"{"hosts":["a.example.com"]}"#).unwrap().open_hosts(&Value::map()), ["a.example.com"]);
         for wrong in [r#"{"mode":"Fly"}"#, r#"{"other":"A"}"#, "{}", "true"] {

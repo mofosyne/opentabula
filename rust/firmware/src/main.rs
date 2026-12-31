@@ -4210,6 +4210,7 @@ impl Device {
                     .set("key", key)
                     .set("label", label)
                     .set("token", manifest.secret_is_text(key))
+                    .set("visible", manifest.secret_is_visible(key))
                     .set("set", set)
                     .set("reuse", reuse.map(|b| secrets::describe(&b)));
                 settings.push(item);

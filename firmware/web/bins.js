@@ -14,8 +14,7 @@ window.OpenTabulaBins = (() => {
       <div data-how="lookup" hidden>
         <p class="muted">The device sends the address to bindays.au each time it looks. That service passes it on to
           OpenStreetMap's address search and to your council. Not every council is covered.</p>
-        <label>Number, street, suburb and state <input name="address" type="password" maxlength="200" autocomplete="off"></label>
-        <label><input type="checkbox" name="show"> Show the address</label>
+        <label>Number, street, suburb and state <input name="address" maxlength="200" autocomplete="off"></label>
       </div>
       <label><input type="radio" name="how" value="typed"> I'll type them in. Nothing is sent anywhere.</label>
       <div data-how="typed" hidden>
@@ -30,7 +29,6 @@ window.OpenTabulaBins = (() => {
       </div>`;
     box.addEventListener("change", event => {
       if (event.target.name === "how") choose(box, event.target.value);
-      if (event.target.name === "show") field(box, "address").type = event.target.checked ? "text" : "password";
     });
   }
   const field = (box, name) => box.querySelector(`[name=${name}]`);

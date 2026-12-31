@@ -297,7 +297,7 @@
         return line;
       }
       const label = document.createElement("label");
-      const input = Object.assign(document.createElement("input"), { type: "password", autocomplete: "off", maxLength: 1000,
+      const input = Object.assign(document.createElement("input"), { type: need.visible ? "text" : "password", autocomplete: "off", maxLength: 1000,
         placeholder: token ? "" : "https://" });
       Object.assign(input.dataset, { what, id: id ?? "", key: key ?? "" });
       label.append(what === "calendar" ? "The private iCalendar address of your calendar" : `${need.label} (${id})`, input);

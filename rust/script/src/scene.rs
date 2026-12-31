@@ -471,6 +471,9 @@ pub fn todo(sources: &[SourceSpec], placed: &[Placed], secrets: &Value, given: G
         for key in ["id", "key", "label", "token"] {
             missing.set(key, secret.get(key).cloned().unwrap_or(Value::Nil));
         }
+        if secret.get("visible") == Some(&Value::Bool(true)) {
+            missing.set("visible", true);
+        }
         out.push(missing);
     }
     out

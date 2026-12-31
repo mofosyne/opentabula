@@ -894,10 +894,10 @@
     const form = make("form");
     const label = make("label", `${setting.id}: ${setting.label} (${setting.set ? "set" : "not set"})`);
     const input = make("input");
-    input.type = "password";
+    input.type = setting.visible ? "text" : "password";
     input.autocomplete = "off";
     input.maxLength = 1000;
-    input.placeholder = setting.token ? "token" : "https://...";
+    input.placeholder = setting.visible ? "" : setting.token ? "token" : "https://...";
     label.append(input);
     form.append(label);
     const save = make("button", setting.set ? "Replace" : "Save");
