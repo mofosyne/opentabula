@@ -28,6 +28,13 @@ const todo = () => scenes.flatMap((scene) => scene?.sources ?? []).flatMap((s) =
   s.script.endsWith("cfa-fire.lua") && !s.settings?.district ? [{ what: "choice", id: s.id, key: "district", label: "Fire district", kind: "fire-danger/1" }]
     : s.script.endsWith("bin-days.lua") && !s.settings?.mode ? [{ what: "choice", id: s.id, key: "mode", label: "How to get them", kind: "bin-days/1" }] : [])
   .filter((t, i, all) => all.findIndex((o) => o.id === t.id) === i);
+const has = (name) => scenes.flatMap((scene) => scene?.sources ?? []).filter((s) => s.script.endsWith(name));
+const binDays = () => {
+  const mode = has("bin-days.lua")[0]?.settings?.mode;
+  if (!has("bin-days.lua").length) return null;
+  return mode === "Look up my address" ? (secrets.bins ? "address saved" : "no address yet") : mode ? "typed in" : "not set";
+};
+const fireDistrict = () => has("cfa-fire.lua").length ? has("cfa-fire.lua")[0].settings?.district ?? "not set" : null;
 const shown = () => scenes[slot] ?? sceneOf("indoors");
 function apply(at, body) {
   if (at === "/settings/scene") {
@@ -63,7 +70,7 @@ const device = http.createServer((request, response) => {
     if (at === "/") return give("text/html; charset=utf-8", read("firmware/web/index.html"));
     if (at === "/welcome") return give("text/html; charset=utf-8", read("firmware/web/welcome.html"));
     if (at === "/bins.js") return give("text/javascript", read("firmware/web/bins.js"));
-    if (at === "/status.json") return json({ ...status, todo: [...status.todo, ...todo()] });
+    if (at === "/status.json") return json({ ...status, todo: [...status.todo, ...todo()], bin_days: binDays(), fire_district: fireDistrict() });
     // What the bin days source came to with the address it has.
     if (at === "/data.json") {
       const set = { id: "bins", fetches: true, status: "ok", last_try: 1, widgets: [], hidden: [] }, address = secrets.bins ?? "";
@@ -197,6 +204,15 @@ function draw(scene, name) {
     await page.reload();
     await page.locator("summary", { hasText: "Bin days" }).click();
     await page.locator("#bins [data-found]", { hasText: "Recognised:" }).waitFor();
+    // That there is an address can be seen, though not which; left blank, it is kept.
+    await page.locator("summary", { hasText: "Bin days" }).locator("text=address saved").waitFor();
+    await page.locator("#bins [data-kept-note]", { hasText: "An address is saved." }).waitFor();
+    assert.equal(await page.inputValue("#bins [name=address]"), "");
+    await shot("bins-address-saved");
+    const kept = secrets.bins, before = posts.length;
+    await page.click("#bins-form fieldset > button");
+    await page.locator("#bins-form .result", { hasText: "Saved, on" }).waitFor({ timeout: 20000 });
+    assert(!posts.slice(before).some(([at]) => at === "/settings/secret") && secrets.bins === kept);
 
     // The fire district: said to be missing on every page, not on the display; then for both screens that
     // show it, though saved screens must agree. Another ready-made screen takes what is set already.

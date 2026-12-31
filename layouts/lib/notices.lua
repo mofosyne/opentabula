@@ -3,7 +3,7 @@
 -- matters most; the now widget has the air in a word.
 --   local notices = require("notices")
 --   local found = notices.read(ctx, { bins = slot("bins"), fire = slot("fire"), air = slot("air") })
---   found.on(date)                 --> list of { kind, words, first }, the most pressing first
+--   found.on(date)                 --> list of { kind, words, short, first }, the most pressing first
 --   found.alert()                  --> words, how many other alerts there are; or nil
 --   notices.air_now(air, index)    --> "good", "moderate", ... or nil
 --   notices.icon(kind, x, y [, color])   -- 20 x 20
@@ -180,6 +180,25 @@ function M.bin_kind(name)
   return "general"
 end
 
+-- A bin's name for where the whole one does not fit: without "waste" and the like, or the usual
+-- word for household rubbish. Nil for a name it does not know, which could mean something else.
+local function short_bin(name)
+  local n = name:lower()
+  if n:find("hard", 1, true) or n:find("bulk", 1, true) then return nil end
+  if M.bin_kind(name) == "general" then
+    for _, word in ipairs({ "household", "general", "rubbish", "landfill", "garbage", "refuse" }) do
+      if n:find(word, 1, true) then return "Rubbish" end
+    end
+    return nil
+  end
+  local words = {}
+  for word in name:gmatch("%S+") do
+    local w = word:lower()
+    if w ~= "waste" and w ~= "bin" and w ~= "bins" and w ~= "collection" and w ~= "organics" then words[#words + 1] = word end
+  end
+  return #words > 0 and table.concat(words, " ") or nil
+end
+
 local function step(value, index)
   for _, s in ipairs(AIR[index] or AIR.US) do if value <= s[1] then return s[2] end end
 end
@@ -252,7 +271,10 @@ function M.read(ctx, given)
     local collection = collections[date]
     if collection then
       local soon = time.days_between(today, date) <= 1
-      for _, name in ipairs(collection.bins) do add(M.bin_kind(name), name, soon) end
+      for _, name in ipairs(collection.bins) do
+        add(M.bin_kind(name), name, soon)
+        out[#out].short = short_bin(name)
+      end
       if collection.holiday then add("general", "Day may move", false) end
     end
     if bins and bins.error and not bins.error:find("^set ") and not next(collections) and date == today then add("general", "No bin days") end

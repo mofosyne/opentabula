@@ -333,7 +333,7 @@
     saved ??= await get("/scenes.json");
     binsShown = !!window.OpenTabulaBins && OpenTabulaBins.shown(saved.scenes);
     if (binsShown) {
-      OpenTabulaBins.fill($("bins"), saved.scenes);
+      OpenTabulaBins.fill($("bins"), saved.scenes, (await get("/status.json")).bin_days);
       await OpenTabulaBins.tip($("bins"), get);
     }
     fireShown = !!window.OpenTabulaFire && OpenTabulaFire.shown(saved.scenes);

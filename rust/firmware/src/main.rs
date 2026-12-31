@@ -322,6 +322,39 @@ impl Shared {
         todo
     }
 
+    /// A source of the saved scenes, by the name of its script; if several, one with `key` chosen.
+    fn saved_source(&self, script: &str, key: &str) -> Option<SourceSpec> {
+        let texts = self.scene_texts.iter().filter(|text| text.contains(script));
+        let mut found: Vec<_> = texts.flat_map(|text| sources_of(text)).filter(|s| s.script.ends_with(script)).collect();
+        let at = found.iter().position(|s| s.settings.get(key).is_some()).unwrap_or(0);
+        (at < found.len()).then(|| found.swap_remove(at))
+    }
+
+    /// How the bin days are set, never the address itself; None if no screen shows them.
+    fn bin_days(&self) -> Option<&'static str> {
+        let source = self.saved_source("/bin-days.lua", "mode")?;
+        let is = |item: &&Value| {
+            item.get("id").and_then(Value::as_str) == Some(source.id.as_str())
+                && item.get("key").and_then(Value::as_str) == Some("address")
+                && item.get("set") != Some(&Value::Bool(false))
+        };
+        let lists = ["settings", "saved"].iter().filter_map(|name| self.secrets_info.get(name));
+        let kept = lists.flat_map(|list| list.items()).any(|item| is(&item));
+        Some(match source.settings.get("mode").and_then(Value::as_str) {
+            Some("Look up my address") if kept => "address saved",
+            Some("Look up my address") => "no address yet",
+            Some("Type them in") => "typed in",
+            _ => "not set",
+        })
+    }
+
+    /// The one chosen, or "not set"; None if no screen shows fire danger.
+    fn fire_district(&self) -> Option<String> {
+        let source = self.saved_source("/cfa-fire.lua", "district")?;
+        let district = source.settings.get("district").and_then(Value::as_str).filter(|d| *d != "Not set");
+        Some(district.unwrap_or("not set").to_string())
+    }
+
     /// Nil without room for one; `by` is Nil without a setup.
     fn oem_status(&self) -> Value {
         if !self.oem_room {
@@ -508,6 +541,8 @@ impl Shared {
             .set("status_bar", self.status_bar.name())
             .set("home_after", if self.home_after == 0 { "never".to_string() } else { self.home_after.to_string() })
             .set("todo", self.todo())
+            .set("bin_days", self.bin_days())
+            .set("fire_district", self.fire_district())
             .set("location_set", self.location_set)
             .set("location_guess", self.location_guess.as_deref())
             .set("clock_set", self.utc_offset.is_some() && wall_clock() > 0)

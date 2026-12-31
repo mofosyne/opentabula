@@ -149,6 +149,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     of each page; Settings, Fire district, with **two** screens that show fire danger: both change, the one on the display is
     fetched again at once. The same with bin days on two screens (was refused before). In the editor, changing a source that
     another screen has asks whether to change it there too.
+35. **Whether a bin address is saved** (2026-12-31, a browser against a stand-in only; the firmware side compiled by CI). **To try:** save
+    one: Settings says "Bin days · address saved", the form "An address is saved", also after a restart and with another screen
+    on the display; saving with the box left blank keeps it.
 
 ## Build next (needs the board)
 

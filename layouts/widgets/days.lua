@@ -17,11 +17,17 @@ local text_ = require("text/1")
 
 local LINE, GAP = 20, 5
 
+-- Whether `words` fit two lines with no word broken.
+local function fits(words, width)
+  for word in words:gmatch("%S+") do if text_width(word, "sans18") > width then return false end end
+  return #text_.wrap(words, width, { font = "sans18", lines = 3 }) <= 2
+end
+
 -- A day's notices in a column, from y down to `bottom`.
 local function list(found, left, width, y, bottom)
   local rows, height = {}, 0
   for i, n in ipairs(found) do
-    local lines = text_.wrap(n.words, width - 27, { font = "sans18", lines = 2 })
+    local lines = text_.wrap(n.short and not fits(n.words, width - 27) and n.short or n.words, width - 27, { font = "sans18", lines = 2 })
     rows[i] = { note = n, lines = lines, h = #lines * LINE + GAP }
     height = height + rows[i].h
   end

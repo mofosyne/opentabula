@@ -649,8 +649,9 @@
     binsFilled = true;
     try {
       const { scenes } = await (await fetch("/scenes.json", { signal: AbortSignal.timeout(15000) })).json();
+      const status = await (await fetch("/status.json", { signal: AbortSignal.timeout(15000) })).json();
       const box = document.getElementById("bins");
-      OpenTabulaBins.fill(box, scenes);
+      OpenTabulaBins.fill(box, scenes, status.bin_days);
       await OpenTabulaBins.tip(box, async path => (await fetch(path, { signal: AbortSignal.timeout(15000) })).json());
       // What the address saved before was taken for.
       const set = (await (await fetch("/data.json", { headers: codeHeader(), signal: AbortSignal.timeout(15000) })).json()).sets.find(s => s.id === OpenTabulaBins.id);
@@ -684,6 +685,7 @@
           throw new Error("The device is still busy. Try again.");
         } });
       result.textContent = `Saved, on ${screens} of your screens.`;
+      if (answer.address) OpenTabulaBins.kept(box, true);
       if (places) loadScreens();
       if (answer.address) {
         OpenTabulaBins.found(box, { text: "The device is looking up the address..." });
@@ -767,6 +769,8 @@
     const NOW = {
       "Location": s => s.place,
       "Calendar": s => s.calendar_set ? "set" : "none",
+      "Bin days": s => s.bin_days,
+      "Fire district": s => s.fire_district,
       "Device name": s => s.name ? s.name + ".local" : s.hostname + ".local",
       "Status bar": s => ({ press: "after a press", always: "always", off: "off" })[s.status_bar],
       "Buttons": s => ({ never: "stay on the screen chosen", 10: "home after 10 minutes", 60: "home after an hour" })[s.home_after],

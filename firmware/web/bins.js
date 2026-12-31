@@ -112,6 +112,7 @@ window.OpenTabulaBins = (() => {
         <p class="muted">The device sends the address to bindays.au each time it looks. That service passes it on to
           OpenStreetMap's address search and to your council. Not every council is covered.</p>
         <label>Number, street, suburb and state <input name="address" maxlength="200" autocomplete="off"></label>
+        <p data-kept-note hidden><strong>&#10003; An address is saved.</strong> The device does not show it again.</p>
         <div data-found role="status"></div>
         <p class="muted"><strong>Check it once.</strong> When the device is on Wi-Fi, compare the next bin day on its display, or here under Settings, Bin days, with
           your council's website or your usual day. If they differ, correct the address, or type the days in below.</p>
@@ -166,8 +167,17 @@ window.OpenTabulaBins = (() => {
     box.querySelector("[data-found]").replaceChildren(...said);
   }
 
-  // What the screens have now.
-  function fill(box, scenes) {
+  // Says that the device has an address, which it does not show again; then a blank one keeps it.
+  function kept(box, yes) {
+    const input = field(box, "address");
+    box.toggleAttribute("data-kept", yes);
+    input.placeholder = yes ? "Saved. Type here only to change it" : "";
+    box.querySelector("[data-kept-note]").hidden = !yes;
+  }
+
+  // What the screens have now; `state` is the device's `bin_days`.
+  function fill(box, scenes, state) {
+    kept(box, state === "address saved");
     const source = scenes.map(sourceOf).find(s => Object.values(MODES).includes(s?.settings?.mode));
     if (!source) return;
     choose(box, source.settings.mode === MODES.lookup ? "lookup" : "typed");
@@ -183,6 +193,7 @@ window.OpenTabulaBins = (() => {
     if (!how) throw new Error("Choose how the device gets your bin days.");
     if (how === "lookup") {
       const address = field(box, "address").value.trim().replace(/\s+/g, " ");
+      if (!address && box.hasAttribute("data-kept")) return { how, settings: { mode: MODES.lookup } };
       if (!address) throw new Error("Type the address.");
       return { how, address, settings: { mode: MODES.lookup } };
     }
@@ -250,5 +261,5 @@ window.OpenTabulaBins = (() => {
     return changes.length;
   }
 
-  return { build, fill, tip, read, save, found, id: ID, withBins, shown: scenes => scenes.some(sourceOf), markSensitive };
+  return { build, fill, kept, tip, read, save, found, id: ID, withBins, shown: scenes => scenes.some(sourceOf), markSensitive };
 })();

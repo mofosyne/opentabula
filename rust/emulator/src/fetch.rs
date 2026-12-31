@@ -402,6 +402,12 @@ mod tests {
             same(words(notices.read(ctx, { fire = {} }).on("2026-11-28")), "fire:Fire ban unknown")
             same(words(notices.read(ctx, { bins = { error = "HTTP 500" } }).on("2026-11-28")), "general:No bin days")
             same(words(notices.read(ctx, { bins = { error = "set the dates" } }).on("2026-11-28")), "")
+            -- A shorter name for a narrow column; none for what is not the usual bins.
+            local named = { ["Household waste"] = "Rubbish", ["Food and garden waste"] = "Food and garden", ["Recycling bin"] = "Recycling",
+              ["Hard waste"] = false, ["Bulk garden waste"] = false, ["Christmas trees"] = false }
+            for name, short in pairs(named) do
+              same(notices.read(ctx, { bins = { days = { { date = "2026-11-28", bins = { name } } } } }).on("2026-11-28")[1].short or false, short)
+            end
             same(notices.read(ctx, { bins = {}, air = {}, fire = {} }).alert(), nil)"#,
         );
         run(
