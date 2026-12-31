@@ -1478,7 +1478,10 @@ function showScene(scene) {
     name: nameOf(w.script), at: w.at.map(v => v * k), size: w.size.map(v => v * k), settings: w.settings || {}, inputs: w.inputs || {}, border: w.border || "",
   }));
   // every_minutes, if the scene sets it, is kept as it is.
-  sources = (scene.sources || []).map(s => ({ id: s.id, script: s.script, settings: s.settings || {}, ...(s.every_minutes ? { every_minutes: s.every_minutes } : {}) }));
+  // A draft or a file from before: typed-in bin days are now a mode of bin-days (scene::use_current_sources).
+  const today = s => s.script !== "../sources/bin-weeks.lua" ? s
+    : { ...s, script: "../sources/bin-days.lua", settings: s.settings?.day ? { ...s.settings, mode: "Type them in" } : s.settings };
+  sources = (scene.sources || []).map(today).map(s => ({ id: s.id, script: s.script, settings: s.settings || {}, ...(s.every_minutes ? { every_minutes: s.every_minutes } : {}) }));
   selected = -1;
   selectedSource = -1;
   renderSources();

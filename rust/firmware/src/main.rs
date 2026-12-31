@@ -2590,6 +2590,7 @@ impl Device {
         allow: Vec<String>,
         (slot, show): (usize, bool),
     ) {
+        let text = store::current(text);
         // What was kept for a source that is gone, new, or now another script or
         // another server's: its data and its secrets go.
         let after = match self.saved_sources(Some((slot, &sources))) {

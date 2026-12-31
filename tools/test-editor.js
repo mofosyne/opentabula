@@ -107,6 +107,12 @@ const device = http.createServer((request, response) => {
     assert.equal(new URLSearchParams(posts.at(-1)[1]).get("url"), "1 Example St, Exampleton VIC");
     await page.getByText("One is saved.").waitFor();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("draft")), null);
+    // A screen from before, with the source typed-in bin days had then.
+    const before = await page.evaluate(() => {
+      showScene({ grid: [40, 24], widgets: [], sources: [{ id: "bins", script: "../sources/bin-weeks.lua", settings: { day: "Tuesday" } }, { id: "b2", script: "../sources/bin-weeks.lua" }] });
+      return sources.map((s) => [s.script, s.settings]);
+    });
+    assert.deepEqual(before, [["../sources/bin-days.lua", { day: "Tuesday", mode: "Type them in" }], ["../sources/bin-days.lua", {}]]);
     assert.deepEqual(errors, []);
     console.log("ok");
   } finally {

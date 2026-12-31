@@ -114,7 +114,7 @@ fn double(handle: &Handle, key: &CStr) -> Option<f64> {
 const SCENE_KEYS: [&CStr; SCENE_SLOTS] = [c"sc0", c"sc1", c"sc2", c"sc3", c"sc4"];
 
 /// A saved scene with its sources under the names they have now.
-fn current(text: String) -> String {
+pub fn current(text: String) -> String {
     let renewed = opentabula_core::json::from_json(&text).and_then(|scene| scene::use_current_sources(&scene));
     renewed.map_or(text, |scene| opentabula_core::json::to_json(&scene))
 }
@@ -131,7 +131,7 @@ pub fn load() -> Config {
         longitude: number(c"lon").unwrap_or(144.96),
         calendar: get(c"cal").unwrap_or_default(),
         name: get(c"name").unwrap_or_default(),
-        scene: get(c"scene").unwrap_or_default(),
+        scene: current(get(c"scene").unwrap_or_default()),
         slot: get(c"slot").and_then(|s| s.parse().ok()).filter(|&s| s < SCENE_SLOTS).unwrap_or(0),
         schedule: get(c"sch").unwrap_or_default(),
         schedule_done: get(c"schd").and_then(|s| s.parse().ok()).unwrap_or(0),

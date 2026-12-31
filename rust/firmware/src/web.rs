@@ -1,7 +1,7 @@
 //! The web server: routes come from `opentabula_core::webapi::ROUTES`, so the
 //! server and the API document cannot drift apart.
 
-use opentabula_script::scene::SCENE_SLOTS;
+use opentabula_script::scene::{self, SCENE_SLOTS};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -699,7 +699,8 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                 .map(|(i, text)| match text.is_empty() {
                     // Slot 0 with no text is the built-in default scene.
                     true if i == 0 => crate::builtin::scene(crate::builtin::DEFAULT_SCENE).and_then(from_json).unwrap_or(Value::Nil),
-                    _ => from_json(text).unwrap_or(Value::Nil),
+                    // The names of today, whichever way the text got here.
+                    _ => from_json(text).map_or(Value::Nil, |v| scene::use_current_sources(&v).unwrap_or(v)),
                 })
                 .collect();
             let mut out = Value::map();
