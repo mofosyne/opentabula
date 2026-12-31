@@ -23,7 +23,7 @@ end
 function render(ctx)
   local fire = slot("fire")
   if not fire or not fire.days then
-    return message(fire and fire.error and ("Fire danger: " .. fire.error) or "No fire danger yet")
+    return message(require("problem").say(fire, "Fire danger", "Fire danger not known"))
   end
   local today = time.today()
   local days = {}

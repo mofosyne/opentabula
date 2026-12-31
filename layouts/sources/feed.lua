@@ -15,7 +15,7 @@ local json = require("json/1")
 function fetch(ctx)
   local url = ctx.settings.url
   if url == "" then
-    data.set("error", "no feed address set")
+    data.set("error", "set the feed address")
     return
   end
   local headers = { Accept = "application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml" }

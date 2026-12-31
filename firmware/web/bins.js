@@ -30,6 +30,70 @@ window.OpenTabulaFetch = (() => {
   return { result };
 })();
 
+// Fills `element` with a source's tip on where to find a setting, from its manifest.
+window.OpenTabulaTip = (element, widgets, source, key) => {
+  const setting = widgets.sources.find(s => s.name === source)?.settings.find(s => s.key === key);
+  element.replaceChildren(setting?.help ? setting.help + " " : "");
+  if (setting?.help_url) element.append(Object.assign(document.createElement("a"), { href: setting.help_url, target: "_blank", rel: "noreferrer", textContent: new URL(setting.help_url).hostname }));
+  return setting;
+};
+
+// A ready-made scene with what the saved ones already have set for the same sources, which must agree.
+window.OpenTabulaAgree = (scene, saved) => {
+  scene = structuredClone(scene);
+  for (const source of scene.sources ?? []) {
+    const same = saved.flatMap(s => s?.sources ?? []).find(s => s.id === source.id && s.script === source.script);
+    if (same) source.settings = { ...same.settings };
+  }
+  return scene;
+};
+
+// The fire district in one form, for the first setup and the settings: for every screen that shows fire danger.
+window.OpenTabulaFire = (() => {
+  const SCRIPT = "../sources/cfa-fire.lua", UNSET = "Not set";
+  const of = scene => (scene?.sources ?? []).filter(s => s.script === SCRIPT);
+  const district = source => source.settings?.district ?? UNSET;
+  const shown = scenes => scenes.some(scene => of(scene).length);
+  // What is shown now: the first one chosen.
+  const now = scenes => scenes.flatMap(of).map(district).find(d => d !== UNSET) ?? UNSET;
+
+  // Builds the form in `box`; `get(path)` gives JSON.
+  async function build(box, scenes, get) {
+    const label = document.createElement("label"), select = document.createElement("select"), tip = document.createElement("p");
+    select.name = "district";
+    tip.className = "muted";
+    const setting = OpenTabulaTip(tip, await get("/widgets.json"), "cfa-fire", "district");
+    for (const option of setting.options) select.add(new Option(option === UNSET ? "Choose" : option, option));
+    select.value = now(scenes);
+    label.append("Fire district ", select);
+    box.replaceChildren(label, tip);
+  }
+  function read(box) {
+    const value = box.querySelector("[name=district]")?.value ?? UNSET;
+    if (value === UNSET) throw new Error("Choose your fire district.");
+    return value;
+  }
+  // Sets it where none is chosen and where the one shown was; another chosen on purpose stays.
+  // Returns how many screens show it. The functions are as for the bin days.
+  async function save(value, { get, send, settled }) {
+    const { scenes } = await get("/scenes.json"), old = now(scenes);
+    if (!shown(scenes)) throw new Error("None of your screens shows fire danger. Add one that does, such as Weather and notices (Victoria).");
+    const stale = source => district(source) !== value && [UNSET, old].includes(district(source));
+    let held = scenes;
+    for (let i = 0; i < held.length; i++) {
+      if (!of(held[i]).some(stale)) continue;
+      const scene = structuredClone(held[i]);
+      for (const source of of(scene).filter(stale)) source.settings = { ...source.settings, district: value };
+      await send("/settings/scene", JSON.stringify({ slot: i, share: true, show: false, ...scene }));
+      await settled();
+      held = (await get("/scenes.json")).scenes;
+      if (of(held[i]).some(stale)) throw new Error(`The device did not take the change to screen ${i + 1}. Look at its display, or try again.`);
+    }
+    return held.filter(scene => of(scene).some(s => district(s) === value)).length;
+  }
+  return { build, read, save, shown };
+})();
+
 // Bin days in one form, for the first setup and the settings: worked out from what is typed in, or
 // looked up from an address. It sets the bin days source of the screens, as the editor would.
 window.OpenTabulaBins = (() => {
@@ -42,6 +106,7 @@ window.OpenTabulaBins = (() => {
 
   function build(box) {
     box.innerHTML = `
+      <p class="muted" data-tip></p>
       <label><input type="radio" name="how" value="lookup"> Look them up from my address (Australia)</label>
       <div data-how="lookup" hidden>
         <p class="muted">The device sends the address to bindays.au each time it looks. That service passes it on to
@@ -129,6 +194,11 @@ window.OpenTabulaBins = (() => {
     return { how, settings };
   }
 
+  // Shows the source's own tip on where to find them.
+  async function tip(box, get) {
+    OpenTabulaTip(box.querySelector("[data-tip]"), await get("/widgets.json"), "bin-days", "mode");
+  }
+
   // The scene with these bin days for each widget that can show some; null if none can.
   function withBins(scene, answer, { widgets, builtin }) {
     scene = structuredClone(scene);
@@ -163,10 +233,11 @@ window.OpenTabulaBins = (() => {
     held[0] ??= (await get("/screens.json")).find(s => s.id === "indoors").scene;
     const changes = held.map((scene, i) => scene && (all || sourceOf(scene)) ? [i, withBins(scene, answer, info)] : [i, null]).filter(([, scene]) => scene);
     if (!changes.length) throw new Error("None of your screens can show bin days. Add one that can, such as Weather and notices.");
-    // The address is taken for a source of the screen on the display, so one with bins goes there, last.
+    // The address is taken for a source of the screen on the display, so one with bins goes there. Saved
+    // screens must agree on a source's settings: each change goes for all that have it.
     const front = (changes.find(([i]) => i === slot) ?? changes[0])[0];
-    for (const [i, scene] of [...changes.filter(([i]) => i !== front), changes.find(([i]) => i === front)]) {
-      await send("/settings/scene", JSON.stringify({ slot: i, ...(i === front ? {} : { show: false }), ...scene }));
+    for (const [i, scene] of [changes.find(([i]) => i === front), ...changes.filter(([i]) => i !== front)]) {
+      await send("/settings/scene", JSON.stringify({ slot: i, share: true, ...(i === front ? {} : { show: false }), ...scene }));
       await settled();
       const now = sourceOf((await get("/scenes.json")).scenes[i]);
       if (now?.settings?.mode !== MODES[answer.how]) throw new Error(`The device did not take the change to screen ${i + 1}. Look at its display, or try again.`);
@@ -179,5 +250,5 @@ window.OpenTabulaBins = (() => {
     return changes.length;
   }
 
-  return { build, fill, read, save, found, id: ID, withBins, shown: scenes => scenes.some(sourceOf), markSensitive };
+  return { build, fill, tip, read, save, found, id: ID, withBins, shown: scenes => scenes.some(sourceOf), markSensitive };
 })();

@@ -3,7 +3,9 @@
   "every_minutes": 30,
   "tolerance_minutes": 10,
   "settings": [
-    { "key": "url", "label": "Topic address", "type": "site", "default": "" },
+    { "key": "url", "label": "Topic address", "type": "site", "default": "",
+      "help": "https://ntfy.sh/ and then your topic. Anyone who knows a topic can read it, so choose one that is hard to guess.",
+      "help_url": "https://docs.ntfy.sh" },
     { "key": "count", "label": "Messages kept", "type": "number", "min": 1, "max": 20, "default": 10 }
   ]
 }

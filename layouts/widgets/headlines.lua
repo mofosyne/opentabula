@@ -17,7 +17,7 @@ end
 function render(ctx)
   local news = slot("news")
   if not news or not news.items then
-    local why = news and news.error and ("Feed: " .. news.error) or "No headlines yet"
+    local why = require("problem").say(news, "Feed", "No headlines yet")
     local lines = text_.wrap(why, WIDTH - 2 * MARGIN, { lines = math.max(1, HEIGHT // 24 - 1) })
     local y = (HEIGHT - #lines * 24) // 2
     for i, l in ipairs(lines) do text(WIDTH // 2, y + (i - 1) * 24, l, { align = "center" }) end

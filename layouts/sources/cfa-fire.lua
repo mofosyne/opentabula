@@ -81,7 +81,7 @@ function fetch(ctx)
   end
   if district == "Not set" then
     -- A guess could tell someone there is no ban where there is one.
-    data.set("error", "set your fire district on the device's page")
+    data.set("error", "set your fire district")
     return
   end
   local url = "https://www.cfa.vic.gov.au/cfa/rssfeed/" .. district:lower():gsub(" ", "") .. "-firedistrict_rss.xml"

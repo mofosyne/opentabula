@@ -102,7 +102,7 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     const countries = await pages.locator("body").evaluate(async () => (await (await fetch("/places.json")).json()).length);
     assert(countries > 100, "the list of cities is readable");
     await pages.locator("#skip-all").click();
-    await pages.locator("#todo-list a", { hasText: "Wi-Fi" }).click({ timeout: 30000 });
+    await pages.locator("nav a", { hasText: "Settings" }).click({ timeout: 30000 });
     await pages.locator("#wifi-form [name=ssid]").waitFor({ timeout: 30000 });
     console.log(`the device page came in ${Date.now() - started} ms`);
     assert(!(await pages.locator("#code").isVisible()), "no code is asked for");

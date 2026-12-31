@@ -11,7 +11,7 @@ function render(ctx)
   local stock = slot("stock")
   local roomy = HEIGHT >= 200
   if not stock or not stock.items then
-    local why = stock and stock.error and ("Stock: " .. stock.error) or "No stock data yet"
+    local why = require("problem").say(stock, "Stock", "No stock data yet")
     local lines = text_.wrap(why, WIDTH - 2 * MARGIN, { lines = math.max(1, HEIGHT // 24 - 1) })
     local y = (HEIGHT - #lines * 24) // 2
     for i, l in ipairs(lines) do text(WIDTH // 2, y + (i - 1) * 24, l, { align = "center" }) end

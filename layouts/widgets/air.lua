@@ -21,7 +21,7 @@ function render(ctx)
   local steps = STEPS[ctx.settings.index]
   local value = air and air.now and air.now[steps.key]
   if not value then
-    local why = air and air.error and ("Air quality: " .. air.error) or "No air quality yet"
+    local why = require("problem").say(air, "Air quality", "No air quality yet")
     local lines = text_.wrap(why, WIDTH - 16, { font = "sans24", lines = math.max(1, HEIGHT // 24 - 1) })
     local y = (HEIGHT - #lines * 24) // 2
     for i, l in ipairs(lines) do text(WIDTH // 2, y + (i - 1) * 24, l, { align = "center" }) end

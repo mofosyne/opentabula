@@ -21,8 +21,16 @@ without a forecast the change to or from daylight saving is not known. Fire dang
 district is chosen.
 
 On battery the device sleeps under the welcome, which stays on the screen; any button wakes it. What a chosen
-screen still needs is listed under "Still to do" on the Home tab of the device's page. The same
+screen still needs is listed at the top of every page of the device, after "Still to set", each a link to where it is
+set. The display itself does not ask: a widget only says that it has no data. The same
 questions come over a USB cable: connect on the website's helper page and stay on **Quick setup**.
+
+## Fire district
+
+For fire danger and total fire bans in Victoria, Australia: **Settings, Fire district**, or the setup if the chosen screen
+shows them. It goes for every screen that shows fire danger. The CFA's
+[list of districts](https://www.cfa.vic.gov.au/warnings-restrictions/find-your-fire-district) says which councils are in
+which. **Until one is chosen, the calendar widgets say nothing of fire danger**, which is not the same as no ban.
 
 ## Bin days
 

@@ -285,9 +285,10 @@ mod tests {
             let mut expected = vec!["wifi"];
             expected.extend(needs.iter().filter(|n| ["location", "calendar"].contains(n)));
             expected.extend(needs.iter().filter(|n| ["feed", "home assistant", "ntfy"].contains(n)).map(|_| "setting"));
+            expected.extend(needs.iter().filter(|n| ["bin days", "fire district"].contains(n)).map(|_| "choice"));
             assert_eq!(todo(scene::Given::default()), expected, "{id}");
             let left = todo(scene::Given { wifi: true, location: true, calendar: true });
-            assert!(left.iter().all(|what| what == "setting"), "{id}: {left:?}");
+            assert!(left.iter().all(|what| what == "setting" || what == "choice"), "{id}: {left:?}");
         }
         let secrets = from_json(r#"[{"id":"a","key":"token","label":"Token","token":true,"set":false},
             {"id":"b","key":"url","label":"Address","token":false,"set":true}]"#).unwrap();

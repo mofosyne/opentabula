@@ -53,6 +53,7 @@ const MAX_LABEL: usize = 40;
 const MAX_OPTION: usize = 24;
 const MAX_TEXT: usize = 80;
 const MAX_SITE: usize = 200;
+const MAX_HELP: usize = 240;
 const DEFAULT_TEXT: usize = 40;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -96,6 +97,11 @@ pub struct Setting {
     pub when: Option<(String, String)>,
     /// For a kept secret that is personal and no key, such as a street address: a form shows it as it is typed, and marks it.
     pub sensitive: bool,
+    /// Where to find the value, in a sentence or two, and a page about it: for the forms, never on the display.
+    pub help: String,
+    pub help_url: String,
+    /// For a choice: its default means that the owner has not chosen, so it is still to do.
+    pub ask: bool,
 }
 
 /// A data set a widget draws; the scene links it to a source.
@@ -294,6 +300,14 @@ impl Setting {
         if self.sensitive {
             item.set("sensitive", true);
         }
+        if self.ask {
+            item.set("ask", true);
+        }
+        for (name, text) in [("help", &self.help), ("help_url", &self.help_url)] {
+            if !text.is_empty() {
+                item.set(name, text.as_str());
+            }
+        }
         if let Some(when) = &self.when {
             item.set("when", describe_when(when));
         }
@@ -411,7 +425,32 @@ fn read_setting(item: &Value) -> Result<Setting, String> {
         Some(Value::Bool(on)) if matches!(kind, Kind::Secret | Kind::SecretText) => *on,
         Some(_) => return Err(format!("{key}: \"sensitive\" is true or false, for a secret")),
     };
-    Ok(Setting { key: key.to_string(), label: label.to_string(), kind, when: None, sensitive })
+    let ask = match item.get("ask") {
+        None => false,
+        Some(Value::Bool(on)) if matches!(kind, Kind::Choice { .. }) => *on,
+        Some(_) => return Err(format!("{key}: \"ask\" is true or false, for a choice")),
+    };
+    let help = match item.get("help") {
+        None => "",
+        Some(h) => h.as_str().filter(|h| plain(h, MAX_HELP)).ok_or(format!("{key}: \"help\" is up to {MAX_HELP} plain characters"))?,
+    };
+    let help_url = match item.get("help_url") {
+        None => "",
+        Some(u) => u
+            .as_str()
+            .filter(|u| site_host(u).is_ok_and(|host| address::is_public(&host)))
+            .ok_or(format!("{key}: \"help_url\" is an https:// address"))?,
+    };
+    Ok(Setting {
+        key: key.to_string(),
+        label: label.to_string(),
+        kind,
+        when: None,
+        sensitive,
+        help: help.to_string(),
+        help_url: help_url.to_string(),
+        ask,
+    })
 }
 
 impl Manifest {
@@ -1114,6 +1153,14 @@ mod tests {
         }
         assert!(bins.secret_is_sensitive("address") && !bins.secret_is_sensitive("day"));
         assert!(Manifest::parse(r#"{"settings":[{"key":"a","label":"A","type":"bool","default":true,"sensitive":true}]}"#).is_err());
+        // Where to find a value, for the forms, and a choice that has to be made.
+        let described = bins.describe();
+        assert_eq!(described[0].get("ask"), Some(&Value::Bool(true)));
+        assert_eq!(described[0].get("help_url").and_then(Value::as_str), Some("https://bindays.au"));
+        for wrong in [r#""ask":true"#, r#""help":4"#, r#""help":"a\nb""#, r#""help_url":"http://example.com""#, r#""help_url":"https://192.168.1.1/""#] {
+            let text = format!(r#"{{"settings":[{{"key":"a","label":"A","type":"bool","default":true,{wrong}}}]}}"#);
+            assert!(Manifest::parse(&text).is_err(), "{wrong}");
+        }
         assert!(bins.applies("day", &map(r#"{"mode":"Type them in"}"#)) && !bins.applies("day", &map("{}")));
         assert_eq!(Manifest::parse(r#"{"hosts":["a.example.com"]}"#).unwrap().open_hosts(&Value::map()), ["a.example.com"]);
         for wrong in [r#"{"mode":"Fly"}"#, r#"{"other":"A"}"#, "{}", "true"] {

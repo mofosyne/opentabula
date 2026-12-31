@@ -1,4 +1,4 @@
-// The bin days form (firmware/web/bins.js) in the first setup and in the settings, against a
+// The bin days and fire district forms (firmware/web/bins.js) in the first setup and in the settings, against a
 // made-up device that keeps scenes and secrets as the firmware does; the scenes it makes are drawn
 // by the emulator, if it is built. No board. Needs Playwright: node tools/test-bins.js [folder for pictures]
 const assert = require("assert"), fs = require("fs"), http = require("http"), os = require("os"), path = require("path");
@@ -14,6 +14,7 @@ const widgets = { widgets: manifests("layouts/widgets"), sources: manifests("lay
 
 const posts = [];
 let scenes, slot, secrets, status, overtaken = false;
+const refused = [];
 function reset(...held) {
   posts.length = 0;
   scenes = [0, 1, 2, 3, 4].map((i) => held[i] ?? null);
@@ -23,10 +24,21 @@ function reset(...held) {
     clock_set: true, location_set: true, location_guess: null, busy: false, uptime_s: 1, screen_version: 1, schedule: "", status_bar: "always", home_after: "10",
     page: "main", name_state: "", password_set: false, calendar_set: false, calendar_keep: false, firmware_version: "test", firmware_note: "", rssi: 0 };
 }
+const todo = () => scenes.flatMap((scene) => scene?.sources ?? []).flatMap((s) =>
+  s.script.endsWith("cfa-fire.lua") && !s.settings?.district ? [{ what: "choice", id: s.id, key: "district", label: "Fire district", kind: "fire-danger/1" }]
+    : s.script.endsWith("bin-days.lua") && !s.settings?.mode ? [{ what: "choice", id: s.id, key: "mode", label: "How to get them", kind: "bin-days/1" }] : [])
+  .filter((t, i, all) => all.findIndex((o) => o.id === t.id) === i);
 const shown = () => scenes[slot] ?? sceneOf("indoors");
 function apply(at, body) {
   if (at === "/settings/scene") {
-    const { slot: into = slot, show, ...scene } = JSON.parse(body);
+    const { slot: into = slot, show, share, ...scene } = JSON.parse(body);
+    // Saved scenes must agree on a source's settings, as in the firmware.
+    for (const [i, other] of scenes.entries()) for (const old of (i !== into && other?.sources) || []) {
+      const now = scene.sources.find((s) => s.id === old.id);
+      if (!now || JSON.stringify([now.script, now.settings ?? {}]) === JSON.stringify([old.script, old.settings ?? {}])) continue;
+      if (!share || now.script !== old.script) return refused.push(old.id);
+      old.settings = structuredClone(now.settings);
+    }
     scenes[into] = scene;
     if (show !== false) slot = into;
   } else if (at === "/settings/secret") {
@@ -51,7 +63,7 @@ const device = http.createServer((request, response) => {
     if (at === "/") return give("text/html; charset=utf-8", read("firmware/web/index.html"));
     if (at === "/welcome") return give("text/html; charset=utf-8", read("firmware/web/welcome.html"));
     if (at === "/bins.js") return give("text/javascript", read("firmware/web/bins.js"));
-    if (at === "/status.json") return json(status);
+    if (at === "/status.json") return json({ ...status, todo: [...status.todo, ...todo()] });
     // What the bin days source came to with the address it has.
     if (at === "/data.json") {
       const set = { id: "bins", fetches: true, status: "ok", last_try: 1, widgets: [], hidden: [] }, address = secrets.bins ?? "";
@@ -97,10 +109,10 @@ function draw(scene, name) {
     await title("Your Wi-Fi");
     assert.equal(await page.locator("#count").textContent(), "Step 1 of 4");
     await page.click("#later"); await page.click("#later");
-    await page.locator("#screens input[value=notices]").check();
+    await page.locator("#screens input[value=notices-victoria]").check();
     await page.click("#next");
     await title("Bin days");
-    assert.equal(await page.locator("#count").textContent(), "Step 4 of 5");
+    assert.equal(await page.locator("#count").textContent(), "Step 4 of 6");
     await page.click("#next");
     await page.locator("#problem", { hasText: "Choose how" }).waitFor();
     await page.locator("#bins input[value=typed]").check();
@@ -108,22 +120,30 @@ function draw(scene, name) {
     await page.click("#next");
     await page.locator("#problem", { hasText: "every second week" }).waitFor();
     await page.fill("#bins [name=date_a]", "2026-12-29");
+    await page.locator("#bins [data-tip] a", { hasText: "bindays.au" }).waitFor();
     await shot("bins-setup");
+    await page.click("#next");
+    await title("Fire district");
+    await page.click("#next");
+    await page.locator("#problem", { hasText: "Choose your fire district" }).waitFor();
+    await page.selectOption("#fire select", "Central");
+    await shot("fire-setup");
     await page.click("#next");
     await title("Ready");
     assert.deepEqual(bins(scenes[0]).settings, { mode: "Type them in", day: "Tuesday", weekly: "Rubbish", turn_a: "Recycling", date_a: "2026-12-29", turn_b: "Garden", fourth: "", date_fourth: "" });
-    assert.equal(posts.length, 2);
+    assert.equal(posts.length, 3);
+    assert.equal(scenes[0].sources.find((s) => s.id === "fire").settings.district, "Central");
     // Back and forth sends nothing; what was typed is still there.
-    await page.click("#back");
-    await title("Bin days");
+    const back = async () => { await page.click("#back"); await title("Fire district"); await page.click("#back"); await title("Bin days"); };
+    const on = async () => { await title("Fire district"); await page.click("#next"); await title("Ready"); };
+    await back();
     assert.equal(await page.locator("#bins [name=day]").inputValue(), "Tuesday");
     await page.click("#next");
-    await title("Ready");
-    assert.equal(posts.length, 2);
+    await on();
+    assert.equal(posts.length, 3);
     draw(scenes[0], "bins-notices");
     // An address, with the device on Wi-Fi already: what it finds is shown before going on.
-    await page.click("#back");
-    await title("Bin days");
+    await back();
     await page.locator("#bins input[value=lookup]").check();
     await page.fill("#bins [name=address]", "1 Example St");
     await page.click("#next");
@@ -131,19 +151,18 @@ function draw(scene, name) {
     await page.locator("#bins [data-found]", { hasText: "Recognised:" }).waitFor();
     await shot("bins-setup-found");
     await page.click("#next");
-    await title("Ready");
+    await on();
     // Without Wi-Fi there is nothing to look it up with, so no waiting.
     Object.assign(status, { ssid: "", access_point: true });
-    await page.click("#back");
-    await title("Bin days");
+    await back();
     await page.locator("#bins input[value=lookup]").check();
     await page.fill("#bins [name=address]", "2 Example St");
     await shot("bins-setup-address");
     await page.click("#next");
-    await title("Ready");
+    await on();
     assert.equal(secrets.bins, "2 Example St");
 
-    // The settings: every screen that can show them, the one on the display last. The device's own
+    // The settings: every screen that can show them, the one on the display first. The device's own
     // data that a widget read stays, and so does a screen with no such widget.
     reset(null, sceneOf("month"), sceneOf("notices"), { grid: [40, 24], sources: [], widgets: [{ script: "../widgets/days.lua", at: [0, 0], size: [20, 10] }] });
     const month = structuredClone(scenes[1]);
@@ -155,7 +174,7 @@ function draw(scene, name) {
     await page.click("#bins-form fieldset > button");
     await page.locator("#bins-form .result", { hasText: "Saved, on 3 of your screens." }).waitFor({ timeout: 20000 });
     await page.locator("#bins [data-found]", { hasText: "Recognised: 1 EXAMPLE STREET" }).waitFor();
-    assert.deepEqual(posts.map(([at, body]) => at === "/settings/scene" ? JSON.parse(body).slot : at), [2, 3, 0, "/settings/secret"]);
+    assert.deepEqual(posts.map(([at, body]) => at === "/settings/scene" ? JSON.parse(body).slot : at), [0, 2, 3, "/settings/secret"]);
     assert.equal(slot, 0);
     assert.deepEqual(scenes[1], month);
     assert.deepEqual(secrets, { bins: "1 Example St, Exampleton VIC" });
@@ -178,6 +197,27 @@ function draw(scene, name) {
     await page.reload();
     await page.locator("summary", { hasText: "Bin days" }).click();
     await page.locator("#bins [data-found]", { hasText: "Recognised:" }).waitFor();
+
+    // The fire district: said to be missing on every page, not on the display; then for both screens that
+    // show it, though saved screens must agree. Another ready-made screen takes what is set already.
+    reset(sceneOf("notices-victoria"), sceneOf("month"), sceneOf("notices-victoria"));
+    await page.goto("about:blank");
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.locator("#todo-list", { hasText: "Still to set: " }).waitFor();
+    assert.match(await page.locator("#todo-list").textContent(), /bin days/);
+    await shot("todo");
+    await page.locator("#todo-list a", { hasText: "fire district" }).click();
+    await page.locator("#fire a", { hasText: "www.cfa.vic.gov.au" }).waitFor();
+    await page.selectOption("#fire select", "North Central");
+    await shot("fire-settings");
+    await page.click("#fire-form fieldset > button");
+    await page.locator("#fire-form .result", { hasText: "Saved: North Central, on 2 of your screens." }).waitFor({ timeout: 20000 });
+    assert.equal(slot, 0);
+    for (const i of [0, 2]) assert.equal(scenes[i].sources.find((s) => s.id === "fire").settings.district, "North Central");
+    draw(scenes[0], "fire-screen");
+    const added = await page.evaluate(([scene, saved]) => OpenTabulaAgree(scene, saved), [sceneOf("notices-victoria"), scenes]);
+    assert.equal(added.sources.find((s) => s.id === "fire").settings.district, "North Central");
+    assert.deepEqual(refused, []);
 
     // Over the network with only the code, an address is not taken, and nothing is changed.
     reset(sceneOf("notices"));

@@ -43,6 +43,7 @@ const device = http.createServer((request, response) => {
       return give("text/plain", "Saved.\n");
     }
     if (at === "/") return give("text/html; charset=utf-8", read("firmware/web/index.html"));
+    if (at === "/bins.js") return give("text/javascript", read("firmware/web/bins.js"));
     if (at === "/status.json") return json(status);
     if (at === "/screens.json") return json(screens);
     if (at === "/scenes.json") return json({ slot, scenes });
@@ -126,7 +127,7 @@ const device = http.createServer((request, response) => {
     await open();
     await page.waitForFunction(() => !document.querySelector("#own-screens").textContent.includes("Make home"));
     assert.equal(await page.getByRole("button", { name: "Make this home" }).count(), 0);
-    assert.deepEqual(await page.locator("#suggested button").allTextContents(), ["Weather", "Weather and notices..."]);
+    assert.deepEqual(await page.locator("#suggested button").allTextContents(), ["Weather", "Weather and notices"]);
 
     assert(!overtaken, "a change was sent while another was being applied");
     assert.deepEqual(errors, []);

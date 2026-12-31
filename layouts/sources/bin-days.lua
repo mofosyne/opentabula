@@ -144,5 +144,5 @@ function fetch(ctx)
   if mode == "Look up my address" then return look_up(ctx) end
   if mode == "Type them in" then return work_out(ctx) end
   data.set("days", nil)
-  data.set("error", "set your bin days on the device's page")
+  data.set("error", "set your bin days")
 end

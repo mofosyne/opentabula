@@ -7,7 +7,10 @@
   "settings": [
     {
       "key": "district", "label": "Fire district", "type": "choice", "default": "Not set",
-      "options": ["Not set", "Central", "East Gippsland", "Mallee", "North Central", "North East", "Northern Country", "South West", "West and South Gippsland", "Wimmera"]
+      "options": ["Not set", "Central", "East Gippsland", "Mallee", "North Central", "North East", "Northern Country", "South West", "West and South Gippsland", "Wimmera"],
+      "help": "Districts follow council areas; Central includes Melbourne. The CFA lists the councils of each. Do not guess: bans differ between districts.",
+      "help_url": "https://www.cfa.vic.gov.au/warnings-restrictions/find-your-fire-district",
+      "ask": true
     }
   ]
 }

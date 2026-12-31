@@ -99,7 +99,7 @@
   .bar nav a:hover { background: rgba(136, 136, 136, 0.15); }
   .bar nav a[aria-current] { border-bottom-color: var(--accent); font-weight: bold; }
   .bar #fetch-now { margin: 0 0 0 auto; }
-  .bar #fetch-result { flex-basis: 100%; order: 2; margin: 0; font-size: 14px; }
+  .bar #fetch-result, .bar #todo-list { flex-basis: 100%; order: 2; margin: 0; font-size: 14px; }
   @media (max-width: 760px) { .bar nav { order: 1; flex-basis: 100%; } }
   @media (max-width: 440px) { .bar nav { gap: 0; } .bar nav a { padding-left: 5px; padding-right: 5px; } }
 </style>
@@ -117,6 +117,7 @@
   </nav>
   <button type="button" id="fetch-now" data-rust title="Fetches everything the screen shows, and says whether Wi-Fi works">Fetch now</button>
   <p id="fetch-result" role="status" hidden></p>
+  <p id="todo-list" hidden></p>
   <script src="bins.js"></script>
   <script>
   // On every page: fetches what the screen shows and says how it went, which is also the test of the Wi-Fi.
@@ -124,10 +125,27 @@
     const button = document.getElementById("fetch-now"), result = document.getElementById("fetch-result");
     const get = async path => (await fetch(path, { signal: AbortSignal.timeout(8000) })).json();
     const say = (...parts) => { result.hidden = false; result.replaceChildren(...parts); };
+    const FORMS = { "bin-days/1": "/#tab=bins", "fire-danger/1": "/#tab=fire" };
+    // What the screens still need from the owner: said here, and not on the display.
+    const TODO = { location: ["your location", "/#tab=location"], calendar: ["a calendar address", "/#tab=calendar"],
+      "bin-days/1": ["bin days"], "fire-danger/1": ["fire district"] };
+    function showTodo(status) {
+      const list = document.getElementById("todo-list");
+      const left = (status.todo ?? []).filter(t => t.what !== "wifi" && !(t.what === "location" && status.location_guess));
+      list.hidden = !left.length;
+      list.replaceChildren("Still to set: ", ...left.flatMap(({ what, kind, id, label, sensitive }, i) => {
+        const [text, at] = TODO[what] ?? TODO[kind] ?? [`${label} (${id})`];
+        const link = document.createElement("a");
+        link.href = at ?? FORMS[kind] ?? (sensitive ? FORMS["bin-days/1"] : what === "secret" ? "/#tab=secrets" : "/editor");
+        link.textContent = text;
+        return [...(i ? [", "] : []), link];
+      }), ".");
+      return left.length > 0;
+    }
     // A source that failed, leading to where it is set.
     const failed = set => {
       const link = document.createElement("a");
-      link.href = set.id === "calendar" ? "/#tab=calendar" : set.kind === "bin-days/1" ? "/#tab=bins" : "/editor";
+      link.href = set.id === "calendar" ? "/#tab=calendar" : (FORMS[set.kind] ?? "/editor");
       link.textContent = set.id;
       return [link, ` (${set.status})`];
     };
@@ -175,9 +193,12 @@
     let watching;
     async function watch() {
       clearTimeout(watching);
-      let unset = true;
-      try { unset = label(await get("/status.json")); } catch { /* busy: asked again */ }
-      if (unset) watching = setTimeout(watch, 5000);
+      let wait = 5000;
+      try {
+        const status = await get("/status.json"), left = showTodo(status);
+        wait = label(status) ? 5000 : left ? 15000 : 0;
+      } catch { /* busy: asked again */ }
+      if (wait) watching = setTimeout(watch, wait);
     }
     watch();
     button.addEventListener("click", async () => {
@@ -201,10 +222,8 @@
 <img id="screen" alt="The image currently on the e-paper panel">
 <p id="note" role="status">Loading...</p>
 <div id="todo" hidden>
-  <h2>Still to do</h2>
   <p id="guess" hidden><span></span> <button type="button" id="guess-right">Yes</button>
     <a href="#tab=settings">Change it</a> <span role="status" id="guess-result"></span></p>
-  <ul id="todo-list"></ul>
 </div>
 <div id="others" hidden>
   <h2>Other OpenTabula devices</h2>
@@ -282,6 +301,14 @@
       <p>For every screen of yours that can show them: the bins go under their day, and "Bins out tonight" the evening before.</p>
       <div id="bins"></div>
       <button>Save bin days</button>
+      <p class="result" role="status"></p>
+    </fieldset>
+  </form>
+  <form id="fire-form" hidden>
+    <fieldset><legend>Fire district</legend>
+      <p>For every screen of yours that shows fire danger. Victoria, Australia.</p>
+      <div id="fire"></div>
+      <button>Save fire district</button>
       <p class="result" role="status"></p>
     </fieldset>
   </form>
@@ -468,9 +495,10 @@
     if (asked === "scenes") return location.replace("editor");
     if (asked === "schedule") { document.getElementById("schedule").open = true; return location.replace("#tab=screens"); }
     // A group of the settings, opened. The groups are made further down, so on a first look later.
-    if (asked === "bins" || asked === "calendar") {
+    const GROUPS = { bins: "bins-form", fire: "fire-form", calendar: "calendar-form", location: "location-form", secrets: "secrets" };
+    if (GROUPS[asked]) {
       setTimeout(() => {
-        const group = document.getElementById(`${asked}-form`).closest("details");
+        const group = document.getElementById(GROUPS[asked]).closest("details");
         if (group) group.open = true;
       });
       return location.replace("#tab=settings");
@@ -623,6 +651,7 @@
       const { scenes } = await (await fetch("/scenes.json", { signal: AbortSignal.timeout(15000) })).json();
       const box = document.getElementById("bins");
       OpenTabulaBins.fill(box, scenes);
+      await OpenTabulaBins.tip(box, async path => (await fetch(path, { signal: AbortSignal.timeout(15000) })).json());
       // What the address saved before was taken for.
       const set = (await (await fetch("/data.json", { headers: codeHeader(), signal: AbortSignal.timeout(15000) })).json()).sets.find(s => s.id === OpenTabulaBins.id);
       if (set?.check || set?.near?.length) OpenTabulaBins.found(box, { text: set.check || `The saved address: ${set.status}.`, near: set.near });
@@ -665,6 +694,42 @@
     }
     button.disabled = false;
   });
+  const fireForm = document.getElementById("fire-form");
+  async function showFire() {
+    const get = async path => (await fetch(path, { signal: AbortSignal.timeout(15000) })).json();
+    try {
+      await OpenTabulaFire.build(document.getElementById("fire"), (await get("/scenes.json")).scenes, get);
+    } catch { fireForm.querySelector(".result").textContent = "The list did not load. Close this and open it again."; }
+  }
+  fireForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const result = fireForm.querySelector(".result"), button = fireForm.querySelector("fieldset > button");
+    if (button.disabled) return;
+    button.disabled = true;
+    const ask = async (path, options) => {
+      const reply = await fetch(path, { headers: codeHeader(), signal: AbortSignal.timeout(15000), ...options });
+      if (!reply.ok) throw new Error((await reply.text()).trim());
+      return reply;
+    };
+    const get = async path => (await ask(path)).json();
+    try {
+      const value = OpenTabulaFire.read(document.getElementById("fire"));
+      result.textContent = "Saving...";
+      const screens = await OpenTabulaFire.save(value, { get, send: (path, body) => ask(path, { method: "POST", body }),
+        settled: async () => {
+          for (let i = 0; i < 25; i++) {
+            await new Promise(done => setTimeout(done, 700));
+            if (!(await get("/status.json").catch(() => ({ busy: true }))).busy) return;
+          }
+          throw new Error("The device is still busy. Try again.");
+        } });
+      result.textContent = `Saved: ${value}, on ${screens} of your screens. The device fetches it now.`;
+      if (places) loadScreens();
+    } catch (error) {
+      result.textContent = error.name === "TimeoutError" || error instanceof TypeError ? "No answer from the device. Try again." : error.message;
+    }
+    button.disabled = false;
+  });
   document.getElementById("oem-remove").addEventListener("click", async () => {
     if (!confirm("Remove the OEM setup? Your own screens and settings stay.")) return;
     const result = document.querySelector("#oem-form .result");
@@ -695,6 +760,7 @@
     outer.replaceWith(details);
     details.append(summary, outer);
     if (outer.id === "bins-form") details.addEventListener("toggle", () => { if (details.open) showBins(); });
+    if (outer.id === "fire-form") details.addEventListener("toggle", () => { if (details.open) showFire(); });
     groups.push({ details, outer, now, name: title.textContent });
   }
   function syncGroups(status) {
@@ -794,7 +860,7 @@
     "home assistant": "a Home Assistant address and token", ntfy: "an ntfy topic", "server mode": "server mode, on mains power",
     "bin days": "your bin days", "fire district": "your fire district (Victoria, Australia)" };
   // These are settings of the scene itself, so such a screen starts in the editor.
-  const SET_IN_EDITOR = ["feed", "home assistant", "ntfy", "bin days"];
+  const SET_IN_EDITOR = ["feed", "home assistant", "ntfy"];
   // What to offer beside the screens there are, the likeliest first.
   const SUGGESTED = ["agenda", "month", "weather", "indoors", "notices"];
   const pictures = new Map();
@@ -882,7 +948,7 @@
     document.getElementById("own-screens").replaceChildren(...mine);
     const kept = screen => (readyOf(homeScene()) === screen) || scenes.some(scene => scene && readyOf(scene) === screen);
     const inEditor = screen => screen.needs.some(n => SET_IN_EDITOR.includes(n));
-    const add = screen => post("/settings/scene", JSON.stringify({ slot: scenes.findIndex((scene, i) => i && !scene), show: false, ...screen.scene }));
+    const add = screen => post("/settings/scene", JSON.stringify({ slot: scenes.findIndex((scene, i) => i && !scene), show: false, ...OpenTabulaAgree(screen.scene, scenes) }));
     const offers = SUGGESTED.map(id => ready.find(s => s.id === id))
       .filter(s => s && !kept(s) && (hasCalendar || !s.needs.includes("calendar"))).slice(0, 3);
     const suggested = document.getElementById("suggested");
@@ -927,14 +993,14 @@
   }
   // In place of a ready-made home screen; one the owner made moves to a free place first.
   async function makeHome(screen) {
-    const scene = JSON.stringify({ slot: 0, ...screen.scene });
+    const scene = JSON.stringify({ slot: 0, ...OpenTabulaAgree(screen.scene, places.scenes.slice(1)) });
     if (readyOf(homeScene())) return post("/settings/scene", scene);
     const free = places.scenes.findIndex((held, i) => i && !held);
     if (free < 0) {
       if (confirm("Your home screen is one you made, and all five places are taken. Replace it? It cannot be brought back.")) await post("/settings/scene", scene);
       return;
     }
-    if (!await post("/settings/scene", JSON.stringify({ slot: free, show: false, ...screen.scene }))) return;
+    if (!await post("/settings/scene", JSON.stringify({ slot: free, show: false, ...OpenTabulaAgree(screen.scene, places.scenes) }))) return;
     // It may be waiting for the top button; then it is made home from its own card.
     if (places.scenes[free]) await post("/settings/home-scene", new URLSearchParams({ mode: free + 1 }));
   }
@@ -1107,20 +1173,11 @@
   }
   // The first look over the device's own access point, or over USB: no code. Wi-Fi comes first
   // and open, on the settings tab, unless the device is on USB and has a network.
-  // What the scene on the screen still needs, as the device lists it.
-  function showTodo(todo, guess) {
-    const TEXT = { wifi: "Wi-Fi", location: "Your location, for the forecast", calendar: "A calendar address" };
-    if (guess) todo = todo.filter(t => t.what !== "location");
+  // A location that is only a guess: right, or to change. What else is left to set is in the header.
+  function showGuess(guess) {
+    document.getElementById("todo").hidden = !guess;
     document.getElementById("guess").hidden = !guess;
     document.querySelector("#guess span").textContent = `Is this near ${guess}? That is a guess from a browser's time zone.`;
-    document.getElementById("todo").hidden = !todo.length && !guess;
-    document.getElementById("todo-list").replaceChildren(...todo.map(({ what, id, label }) => {
-      const link = make("a", TEXT[what] ?? `${label} (${id})`);
-      link.href = what === "setting" ? "editor" : "#tab=settings";
-      const item = make("li");
-      item.append(link);
-      return item;
-    }));
   }
   // Over USB the device can look for networks; its own access point looked before it opened.
   async function listNetworks() {
@@ -1213,6 +1270,7 @@
       document.getElementById("calendar-keep-row").hidden = !("calendar_keep" in status);
       if ("calendar_keep" in status) document.getElementById("calendar-keep").checked = status.calendar_keep;
       binsForm.hidden = !("clock_set" in status) || !window.OpenTabulaBins;
+      document.getElementById("fire-form").hidden = binsForm.hidden;
       const bar = document.getElementById("status-bar-form");
       if (bar.hidden && "status_bar" in status) document.getElementById("status-bar").value = status.status_bar;
       bar.hidden = !("status_bar" in status);
@@ -1225,7 +1283,7 @@
       document.getElementById("oem-remove").hidden = !status.oem?.by;
       document.getElementById("oem-now").textContent = [status.oem?.by ? `Kept now: the one by ${status.oem.by}.` : "", status.oem_note].filter(Boolean).join(" ");
       showSchedule(status.schedule ?? "");
-      showTodo(status.todo ?? [], status.location_guess);
+      showGuess(status.location_guess);
       syncGroups(status);
       document.querySelector("[name=place]").placeholder = status.place;
       document.getElementById("status").replaceChildren(...ROWS.map(([label, value]) => {

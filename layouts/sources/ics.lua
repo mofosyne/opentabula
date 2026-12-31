@@ -23,7 +23,7 @@ end
 function fetch(ctx)
   local url = ctx.settings.url
   if url == "" then
-    data.set("error", "no calendar address set")
+    data.set("error", "set the calendar address")
     return
   end
   if not ctx.time("%H:%M") then

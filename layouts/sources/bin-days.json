@@ -7,7 +7,10 @@
   "hosts_when": { "mode": "Look up my address" },
   "settings": [
     { "key": "mode", "label": "How to get them", "type": "choice", "default": "Not chosen",
-      "options": ["Not chosen", "Look up my address", "Type them in"] },
+      "options": ["Not chosen", "Look up my address", "Type them in"],
+      "help": "Your council's website has your bin days: search it for \"bin day\". Or let the device look them up from your address, in Australia.",
+      "help_url": "https://bindays.au",
+      "ask": true },
     { "key": "address", "label": "Address in Australia, for bindays.au", "type": "secret_text", "sensitive": true, "when": { "mode": "Look up my address" } },
     { "key": "day", "label": "Collection day", "type": "choice", "default": "Not set",
       "options": ["Not set", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], "when": { "mode": "Type them in" } },

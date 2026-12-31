@@ -27,7 +27,7 @@ end
 function fetch(ctx)
   local base = ctx.settings.url:gsub("/+$", "")
   if base == "" then
-    data.set("error", "no room address set")
+    data.set("error", "set the room address")
     return
   end
   local status, body = http.get(base .. "/feed.json")

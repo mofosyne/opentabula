@@ -749,7 +749,12 @@ function settingRow(setting, values, source = null) {
     control.addEventListener("input", () => setSetting(values, setting, control.value));
   }
   row.append(control);
-  return row;
+  if (!setting.help && !setting.help_url) return row;
+  // Where to find it. A package may bring this too: text, and an address shown as it is.
+  const both = document.createElement("div"), tip = note(setting.help ? setting.help + " " : "");
+  if (setting.help_url) tip.append(Object.assign(document.createElement("a"), { href: setting.help_url, target: "_blank", rel: "noreferrer", textContent: new URL(setting.help_url).hostname }));
+  both.append(row, tip);
+  return both;
 }
 
 // Secrets typed here wait in this page, never in the scene or the kept draft, and are sent once
@@ -1205,9 +1210,16 @@ document.getElementById("outlines").addEventListener("change", e => {
 document.getElementById("save").addEventListener("click", async () => {
   const body = sceneJson();
   if (saved && slot > 0 && !placed.length) return showStatus("Put a widget on it first, or use Remove scene.", false);
-  const res = await fetch("/settings/scene", { method: "POST", headers: codeHeader(),
-    body: saved ? JSON.stringify({ slot, ...JSON.parse(body) }) : body });
-  const text = await res.text();
+  const send = more => fetch("/settings/scene", { method: "POST", headers: codeHeader(),
+    body: saved ? JSON.stringify({ slot, ...more, ...JSON.parse(body) }) : body });
+  let res = await send({}), text = await res.text();
+  // Saved screens must agree on a source's settings.
+  if (saved && res.status === 400 && text.includes("another saved scene uses the source id") &&
+      confirm("Another of your screens uses this source with other settings. Change them there too?")) {
+    res = await send({ share: true });
+    text = await res.text();
+    if (res.ok) saved.scenes = saved.scenes.map(scene => scene && OpenTabulaAgree(scene, [JSON.parse(body)]));
+  }
   if (res.ok) {
     dirty = false;
     dropDraft();

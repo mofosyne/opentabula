@@ -144,6 +144,12 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     says "Finish setup" and opens the setup again, also in the helper; what was set before must stay with "Next" and "Not now".
     After joining it says "Fetch now", and what failed is a link.
 
+34. **What is left to set, in the web pages only** (2026-12-31, a browser against a stand-in and the emulator only; the firmware
+    side is compiled by CI, not run). **To try:** add the Victorian "Weather and notices": "Still to set: bin days, fire district" at the top
+    of each page; Settings, Fire district, with **two** screens that show fire danger: both change, the one on the display is
+    fetched again at once. The same with bin days on two screens (was refused before). In the editor, changing a source that
+    another screen has asks whether to change it there too.
+
 ## Build next (needs the board)
 
 0. **Firmware updates** (`docs/updates.md`): upload, rollback and updating from the website

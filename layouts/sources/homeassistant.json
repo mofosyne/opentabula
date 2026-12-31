@@ -3,8 +3,11 @@
   "every_minutes": 15,
   "tolerance_minutes": 5,
   "settings": [
-    { "key": "url", "label": "Home Assistant address", "type": "site", "default": "" },
-    { "key": "token", "label": "Long-lived token", "type": "secret_text" },
+    { "key": "url", "label": "Home Assistant address", "type": "site", "default": "",
+      "help": "The address you open Home Assistant at from outside your home. It must begin with https://." },
+    { "key": "token", "label": "Long-lived token", "type": "secret_text",
+      "help": "In Home Assistant: your profile, Security, Long-lived access tokens, Create token.",
+      "help_url": "https://www.home-assistant.io/docs/authentication/" },
     { "key": "entity1", "label": "Entity 1 (sensor.xxx)", "type": "text", "max_len": 60, "default": "" },
     { "key": "entity2", "label": "Entity 2", "type": "text", "max_len": 60, "default": "" },
     { "key": "entity3", "label": "Entity 3", "type": "text", "max_len": 60, "default": "" },

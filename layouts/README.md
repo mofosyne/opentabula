@@ -64,6 +64,12 @@ Any setting may also have `"when": { "KEY": "OPTION" }`: it is asked for only wh
 before it, is `OPTION` (the script still gets its value). A source's `"hosts_when"`, written the same way, opens the
 manifest's `hosts` only then: with any other choice the device refuses to contact them.
 
+Where to find a value goes in `"help"` (up to 240 characters) and `"help_url"` (an `https://` page): the web forms show
+them beside the setting. A `choice` with `"ask": true` counts as not chosen while it has its default, and the device's
+web pages list it under "Still to set". **What the owner has to set is not for the display:** a source says it as an
+`error` that begins with "set " (such as `set the feed address`), and a widget leaves that out
+([lib/problem.lua](lib/problem.lua)); any other error is for both.
+
 A `secret_text` or `secret_site` setting is for a **secret** (a token, a private link): dots as it is typed. With
 `"sensitive": true` it is **sensitive** instead, personal but no key, such as a street address: shown as it is typed, so it
 can be checked, and marked as sensitive. The device keeps both the same way: never in the scene, a backup of it or the log,
@@ -293,6 +299,7 @@ firmware builds them all in.
 | [lib/chart.lua](lib/chart.lua) | `spark`, `line` (labels, fills, a marked point, x axis `ticks`, `grid`: a labelled line at each round value that fits), `bars`, `range`, `dotted`. Gaps as `false`; "No data" when empty |
 | [lib/feed.lua](lib/feed.lua) | `parse(text, limit)`: RSS 2.0, Atom or RSS 1.0 into `{ title, items = { { title, link, date, summary } } }`; an error for anything else. For sources |
 | [lib/forecast.lua](lib/forecast.lua) | `days(w, ctx)`: the weather slot's days from today on, so a forecast fetched yesterday does not show yesterday as today after midnight. Without a clock, the days as they are |
+| [lib/problem.lua](lib/problem.lua) | What a widget says when it has no data: what went wrong, but not what its owner has yet to set |
 | [lib/notices.lua](lib/notices.lua) | Bins, fire danger and poor air for a day, in few words with a picture each, and the one alert that matters most |
 | [lib/bindays.lua](lib/bindays.lua) | `next(settings, date)`: the next collection, worked out from typed-in bin days |
 | [lib/icons.lua](lib/icons.lua) | `weather(code, x, y, size)`: the weather screen's icons at any size; `kind(code)`, `describe(code)` |

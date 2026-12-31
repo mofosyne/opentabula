@@ -396,12 +396,12 @@ mod tests {
             same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "fire:Fire: high, fire:Fire ban unknown")
             fire.days[1] = { date = "2026-11-28", rating = "MODERATE", ban = false }
             same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "")
-            same(words(notices.read(ctx, { fire = { district = "Not set" } }).on("2026-11-28")), "fire:Set fire district")
+            same(words(notices.read(ctx, { fire = { district = "Not set" } }).on("2026-11-28")), "")
             fire.checked = "2026-11-27 20:00"
             same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "fire:Fire ban unknown")
             same(words(notices.read(ctx, { fire = {} }).on("2026-11-28")), "fire:Fire ban unknown")
             same(words(notices.read(ctx, { bins = { error = "HTTP 500" } }).on("2026-11-28")), "general:No bin days")
-            same(words(notices.read(ctx, { bins = { error = "set the dates" } }).on("2026-11-28")), "general:Set bin days")
+            same(words(notices.read(ctx, { bins = { error = "set the dates" } }).on("2026-11-28")), "")
             same(notices.read(ctx, { bins = {}, air = {}, fire = {} }).alert(), nil)"#,
         );
         run(
@@ -808,8 +808,8 @@ mod tests {
         let empty = dir.join("empty.json");
         let args = ["--time", "2026-11-28T10:40", "--data", empty.to_str().unwrap()];
         for (extra, why) in [
-            (vec![], "no Home Assistant address set"),
-            (vec!["--set", "url=https://ha.example.com"], "no access token set"),
+            (vec![], "set the Home Assistant address"),
+            (vec!["--set", "url=https://ha.example.com"], "set the access token"),
             (vec!["--set", "url=https://ha.example.com", "--secret", "token=abc"], "no entities set"),
             (
                 vec!["--set", "url=https://ha.example.com", "--secret", "token=abc", "--set", "entity1=Not An Id"],
@@ -916,7 +916,7 @@ mod tests {
         let args = ["--time", "2026-11-28T10:40", "--data", empty.to_str().unwrap()];
         assert!(fetch(&options_for("ics.lua", &args)).unwrap());
         let got = from_json(&std::fs::read_to_string(&empty).unwrap()).unwrap();
-        assert_eq!(got.get("error").and_then(Value::as_str), Some("no calendar address set"));
+        assert_eq!(got.get("error").and_then(Value::as_str), Some("set the calendar address"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -980,7 +980,7 @@ mod tests {
         let args = ["--http", &format!("{FEED_URL}={rss}"), "--data", empty.to_str().unwrap()];
         assert!(fetch(&options_for("feed.lua", &args)).unwrap());
         let got = from_json(&std::fs::read_to_string(&empty).unwrap()).unwrap();
-        assert_eq!(got.get("error").and_then(Value::as_str), Some("no feed address set"));
+        assert_eq!(got.get("error").and_then(Value::as_str), Some("set the feed address"));
         // The source may contact only the host of its address: another address is refused
         // at the setting, and a script cannot reach a host it was not given.
         for bad in [

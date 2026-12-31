@@ -148,9 +148,9 @@ const device = http.createServer((request, response) => {
     await shot("7-needs-editor");
     await page.click("#skip-all");
     await page.waitForURL(/\/#tab=home$/);  // and does not lead back
-    await page.locator("#todo-list li").first().waitFor();
-    assert.deepEqual(await page.locator("#todo-list li").allTextContents(),
-      ["Wi-Fi", "Your location, for the forecast", "Home Assistant address (ha)", "Long-lived token (ha)"]);
+    await page.locator("#todo-list a").first().waitFor();
+    assert.equal(await page.locator("#todo-list").textContent(),
+      "Still to set: your location, Home Assistant address (ha), Long-lived token (ha).");
     await shot("8-home");
     // The Screens tab opened by its address, not from another tab.
     await page.goto("about:blank");

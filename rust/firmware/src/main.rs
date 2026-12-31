@@ -306,14 +306,16 @@ impl Shared {
         };
         let secrets = self.secrets_info.get("settings").cloned().unwrap_or(Value::Nil);
         let mut todo = scene::todo(&self.sources, &self.scene, &secrets, given, &builtin::manifest);
-        // Someone else chose the screens: also what those not shown yet need.
-        if self.oem_start && self.ssid.is_empty() {
-            for scene in self.scene_texts.iter().filter_map(|text| from_json(text)) {
-                let (Ok(sources), Ok(placed)) = (scene::parse_sources(&scene), scene::parse(&scene)) else { continue };
-                for item in scene::todo(&sources, &placed, &Value::Nil, given, &builtin::manifest) {
-                    if !todo.contains(&item) {
-                        todo.push(item);
-                    }
+        // What the screens not shown have not been told; when someone else chose them, all they need.
+        let given = match self.oem_start && self.ssid.is_empty() {
+            true => given,
+            false => scene::Given { wifi: true, location: true, calendar: true },
+        };
+        for scene in self.scene_texts.iter().filter_map(|text| from_json(text)) {
+            let (Ok(sources), Ok(placed)) = (scene::parse_sources(&scene), scene::parse(&scene)) else { continue };
+            for item in scene::todo(&sources, &placed, &Value::Nil, given, &builtin::manifest) {
+                if !todo.contains(&item) {
+                    todo.push(item);
                 }
             }
         }
@@ -687,6 +689,26 @@ fn shows(scene: Option<&Value>) -> bool {
     !matches!(scene.and_then(|v| v.get("show")), Some(Value::Bool(false)))
 }
 
+/// Whether the sources' settings of a posted scene are meant for the other saved scenes too (`"share": true`).
+fn shares(scene: Option<&Value>) -> bool {
+    matches!(scene.and_then(|v| v.get("share")), Some(Value::Bool(true)))
+}
+
+/// The saved scenes besides `into` that change when its `sources`' settings go for all: slot and new text.
+pub fn share_settings(texts: &[String], into: usize, sources: &[SourceSpec]) -> Result<Vec<(usize, String)>, String> {
+    let mut out = Vec::new();
+    for (slot, text) in texts.iter().enumerate().filter(|(slot, text)| *slot != into && !text.is_empty()) {
+        // One that cannot be read is left as it is.
+        let Some(Ok((mut others, placed))) = from_json(text).map(|v| check_scene(&v)) else { continue };
+        if scene::take_settings(&mut others, sources) {
+            let text = scene::format_scene(&others, &placed);
+            check_scene(&from_json(&text).ok_or("not JSON")?).map_err(|e| format!("screen {}: {e}", slot + 1))?;
+            out.push((slot, text));
+        }
+    }
+    Ok(out)
+}
+
 fn sources_of(text: &str) -> Vec<SourceSpec> {
     let Some(value) = from_json(text) else {
         return Vec::new();
@@ -829,6 +851,8 @@ enum Question {
         slot: usize,
         /// Whether to go to it.
         show: bool,
+        /// Whether its sources' settings go for the other saved scenes too.
+        share: bool,
     },
     /// Keep a package file and let it run.
     Package {
@@ -2148,7 +2172,7 @@ impl Device {
         println!("location: saved");
         // Sources given the device's location fetch again, for the new one.
         let located: Vec<String> = self
-            .saved_sources(None)
+            .saved_sources()
             .unwrap_or_default()
             .into_iter()
             .filter(|spec| {
@@ -2176,7 +2200,7 @@ impl Device {
                 }
             },
         };
-        let show = shows(value.as_ref());
+        let (show, share) = (shows(value.as_ref()), shares(value.as_ref()));
         let checked = value.ok_or("not JSON".to_string()).and_then(|v| check_scene(&v));
         if slot > 0 && matches!(&checked, Ok((sources, placed)) if sources.is_empty() && placed.is_empty()) {
             self.remove_scene(slot);
@@ -2201,11 +2225,11 @@ impl Device {
         let text = if default { String::new() } else { scene::format_scene(&sources, &placed) };
         let hosts = new_hosts(&sources, &self.config.hosts);
         if hosts.is_empty() {
-            self.commit_scene(text, sources, placed, Vec::new(), (slot, show));
+            self.commit_scene(text, sources, placed, Vec::new(), (slot, show, share));
             return;
         }
         println!("scene: waiting for the owner to allow {} new address(es): hold the top button", hosts.len());
-        self.ask(Question::Hosts { scene: text, hosts, slot, show });
+        self.ask(Question::Hosts { scene: text, hosts, slot, show, share });
     }
 
     fn ask(&mut self, question: Question) {
@@ -2330,17 +2354,9 @@ impl Device {
         self.shared().sources.iter().filter(|s| s.script == script).map(|s| s.id.clone()).collect()
     }
 
-    /// Applies a scene, with the addresses just approved.
-    /// The sources of every saved scene, with `slot`'s taken from `replace`.
-    fn saved_sources(&self, replace: Option<(usize, &[SourceSpec])>) -> Result<Vec<SourceSpec>, String> {
-        let lists: Vec<Vec<SourceSpec>> = scene_texts(&self.config)
-            .iter()
-            .enumerate()
-            .map(|(i, text)| match replace {
-                Some((slot, sources)) if slot == i => sources.to_vec(),
-                _ => sources_of(text),
-            })
-            .collect();
+    /// The sources of every saved scene.
+    fn saved_sources(&self) -> Result<Vec<SourceSpec>, String> {
+        let lists: Vec<_> = scene_texts(&self.config).iter().map(|text| sources_of(text)).collect();
         scene::merge_sources(&lists)
     }
 
@@ -2477,13 +2493,13 @@ impl Device {
     }
 
     fn remove_scene(&mut self, slot: usize) {
-        let before = self.saved_sources(None).unwrap_or_default();
+        let before = self.saved_sources().unwrap_or_default();
         let shown = slot == self.config.slot;
         if shown {
             self.move_to_slot(0);
         }
         self.config.scenes[slot].clear();
-        if let Ok(after) = self.saved_sources(None) {
+        if let Ok(after) = self.saved_sources() {
             self.forget_sources(&scene::sources_to_reset(&before, &after, &builtin::manifest));
         }
         self.save();
@@ -2579,7 +2595,7 @@ impl Device {
         let scene = scene_texts(&self.config)[slot].clone();
         let hosts = new_hosts(&sources_of(&scene), &self.config.hosts);
         if !hosts.is_empty() {
-            self.ask(Question::Hosts { scene, hosts, slot, show: false });
+            self.ask(Question::Hosts { scene, hosts, slot, show: false, share: false });
         }
     }
 
@@ -2591,20 +2607,48 @@ impl Device {
         sources: Vec<SourceSpec>,
         placed: Vec<Placed>,
         allow: Vec<String>,
-        (slot, show): (usize, bool),
+        (slot, show, share): (usize, bool, bool),
     ) {
         let text = store::current(text);
         // What was kept for a source that is gone, new, or now another script or
         // another server's: its data and its secrets go.
-        let after = match self.saved_sources(Some((slot, &sources))) {
-            Ok(after) => after,
+        let before = self.saved_sources().unwrap_or_default();
+        let mut texts = scene_texts(&self.config);
+        let shared = if share { share_settings(&texts, slot, &sources) } else { Ok(Vec::new()) };
+        let changed = shared.and_then(|shared| {
+            for (i, text) in &shared {
+                texts[*i] = text.clone();
+            }
+            let mut lists: Vec<_> = texts.iter().map(|text| sources_of(text)).collect();
+            lists[slot] = sources.clone();
+            Ok((shared, scene::merge_sources(&lists)?))
+        });
+        let (shared, after) = match changed {
+            Ok(changed) => changed,
             Err(e) => {
                 println!("scene: {e}");
                 return;
             }
         };
-        let before = self.saved_sources(None).unwrap_or_default();
-        self.forget_sources(&scene::sources_to_reset(&before, &after, &builtin::manifest));
+        let mut reset = scene::sources_to_reset(&before, &after, &builtin::manifest);
+        // Fetched with other settings: fetched again at once. What was left on a page or pushed stays.
+        let fetches = |s: &SourceSpec| {
+            Manifest::parse(&builtin::manifest(&s.script).unwrap_or_default()).is_ok_and(|m| m.fetch && !m.pages && !m.push)
+        };
+        let differs = |s: &&SourceSpec| before.iter().any(|b| b.id == s.id && b.settings != s.settings);
+        let refetch: Vec<String> = after.iter().filter(differs).filter(|s| fetches(s)).map(|s| s.id.clone()).collect();
+        reset.extend(refetch.iter().filter(|id| !reset.contains(id)).cloned().collect::<Vec<_>>());
+        self.forget_sources(&reset);
+        if !refetch.is_empty() {
+            self.shared().last_update = "waiting to fetch".into();
+        }
+        let shown_changed = shared.iter().any(|(i, _)| *i == self.config.slot);
+        for (i, text) in shared {
+            match i == self.config.slot {
+                true => self.config.scene = store::current(text),
+                false => self.config.scenes[i] = store::current(text),
+            }
+        }
         for host in allow {
             if !self.config.hosts.contains(&host) {
                 self.config.hosts.push(host);
@@ -2615,6 +2659,15 @@ impl Device {
             self.config.scenes[slot] = text;
             self.save();
             println!("scene: kept in slot {slot}");
+            if shown_changed {
+                let sources = sources_of(&self.config.scene);
+                let mut s = self.shared();
+                s.sources = sources;
+                s.source_status = Value::map();
+                drop(s);
+                self.plan_sources();
+                self.note_disconnected();
+            }
             if !self.show_settings {
                 self.show(); // the status bar has one more box
             }
@@ -2649,7 +2702,7 @@ impl Device {
             return;
         };
         match approval.question {
-            Question::Hosts { scene, hosts, slot, show } => {
+            Question::Hosts { scene, hosts, slot, show, share } => {
                 // An empty text is the default scene.
                 let json =
                     if scene.is_empty() { builtin::scene(builtin::DEFAULT_SCENE).unwrap_or("").to_string() } else { scene.clone() };
@@ -2660,7 +2713,7 @@ impl Device {
                 };
                 println!("scene: new address(es) allowed");
                 let allow = hosts.into_iter().map(|(_, host)| host).collect();
-                self.commit_scene(scene, sources, placed, allow, (slot, show));
+                self.commit_scene(scene, sources, placed, allow, (slot, show, share));
             }
             Question::Package { library, package, bytes, update, .. } => {
                 self.commit_package(library, *package, &bytes, update)
@@ -3447,7 +3500,7 @@ impl Device {
     /// shown scene's, or any saved scene's. Without one the device keeps what it had.
     fn take_time_zone(&mut self) {
         let mut specs = self.shared().sources.clone();
-        specs.extend(self.saved_sources(None).unwrap_or_default());
+        specs.extend(self.saved_sources().unwrap_or_default());
         let weather = specs.iter().filter(|spec| {
             Manifest::parse(&builtin::manifest(&spec.script).unwrap_or_default())
                 .is_ok_and(|m| m.provides.as_deref() == Some("weather/1"))

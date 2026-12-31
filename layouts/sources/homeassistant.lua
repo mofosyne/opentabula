@@ -29,11 +29,11 @@ end
 function fetch(ctx)
   local base = ctx.settings.url:gsub("/+$", "")
   if base == "" then
-    data.set("error", "no Home Assistant address set")
+    data.set("error", "set the Home Assistant address")
     return
   end
   if ctx.settings.token == "" then
-    data.set("error", "no access token set")
+    data.set("error", "set the access token")
     return
   end
   local ids = {}

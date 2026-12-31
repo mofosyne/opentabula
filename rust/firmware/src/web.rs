@@ -790,7 +790,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
             }
             let value = from_json(&body);
             let slot = value.as_ref().and_then(|v| v.get("slot")).and_then(Value::as_int);
-            let show = crate::shows(value.as_ref());
+            let (show, share) = (crate::shows(value.as_ref()), crate::shares(value.as_ref()));
             if slot.is_some_and(|n| !(0..SCENE_SLOTS as i64).contains(&n)) {
                 drop(s);
                 return reply(request, 400, route.content_type, b"\"slot\" is 0 to 4\n");
@@ -800,8 +800,13 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                     // A source id that another saved scene uses for something else is refused here,
                     // where the sender hears of it.
                     let into = slot.map_or(s.slot, |n| n as usize);
-                    let lists: Vec<_> = s
-                        .scene_texts
+                    let mut texts = s.scene_texts.clone();
+                    if share {
+                        for (i, text) in crate::share_settings(&texts, into, &checked.0)? {
+                            texts[i] = text;
+                        }
+                    }
+                    let lists: Vec<_> = texts
                         .iter()
                         .enumerate()
                         .map(|(i, text)| match i == into {
@@ -819,7 +824,7 @@ fn serve(shared: &Mutex<Shared>, route: &Route, mut request: Request<&mut EspHtt
                     let waiting = crate::new_hosts(&sources, &s.approved_hosts).len();
                     let mut text = opentabula_script::scene::format_scene(&sources, &placed);
                     if let Some(n) = slot {
-                        text = text.replacen('{', &format!("{{\"slot\": {n}, \"show\": {show},"), 1);
+                        text = text.replacen('{', &format!("{{\"slot\": {n}, \"show\": {show}, \"share\": {share},"), 1);
                     }
                     s.pending = Some(Change::Scene(text));
                     s.ap_used_at = Instant::now();

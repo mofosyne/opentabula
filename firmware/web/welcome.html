@@ -84,6 +84,11 @@
   <p class="muted">The screen says which bins go out, the evening before and under each day.</p>
   <div id="bins"></div>
 </section>
+<section data-step="fire" hidden>
+  <h1>Fire district</h1>
+  <p class="muted">The screen shows fire danger and total fire bans for Victoria, Australia. Not there? Choose "Not now".</p>
+  <div id="fire"></div>
+</section>
 <section data-step="needs" hidden>
   <h1 id="needs-title">This screen also needs</h1>
   <div id="needs"></div>
@@ -112,7 +117,8 @@
   // The first setup. Every answer goes to this device only, each as its step is left; Wi-Fi goes
   // last, as joining it ends the access point this page came over.
   const $ = id => document.getElementById(id);
-  let STEPS = ["wifi", "location", "screen", "bins", "needs", "finish"];
+  let STEPS = ["wifi", "location", "screen", "bins", "fire", "needs", "finish"];
+  let fireShown = false;  // whether a screen shows fire danger
   let binsShown = false;  // whether a screen shows bin days
   // The same words as the device page's list.
   const NEEDS = { location: "your location", calendar: "a calendar", feed: "a feed address", "home assistant": "Home Assistant",
@@ -153,7 +159,7 @@
   const has = what => (status.todo ?? []).some(t => t.what === what);
   const asked = () => status.todo.filter(t => t.what === "calendar" || t.what === "secret" || t.what === "setting");
 
-  const skipped = name => name === "needs" ? !asked().length : name === "bins" && !binsShown;
+  const skipped = name => name === "needs" ? !asked().length : name === "bins" ? !binsShown : name === "fire" && !fireShown;
   function show(name) {
     step = name;
     for (const section of document.querySelectorAll("[data-step]")) section.hidden = section.dataset.step !== name;
@@ -314,9 +320,9 @@
 
   function showSummary() {
     const left = status.todo.filter(t => t.what !== "wifi");
-    const NAMES = { location: "your location", calendar: "a calendar" };
+    const NAMES = { location: "your location", calendar: "a calendar", "bin-days/1": "bin days", "fire-danger/1": "fire district" };
     const rows = [["Wi-Fi", wifi?.ssid ?? (status.ssid || "not now")], ["Location", has("location") ? (status.location_guess ? `near ${status.location_guess}, a guess` : "not now") : status.place],
-      ...(status.oem_start ? [["Screens", `by ${status.oem.by}`]] : []), ["Still to do", left.map(t => NAMES[t.what] ?? t.label).join(", ") || "nothing"]];
+      ...(status.oem_start ? [["Screens", `by ${status.oem.by}`]] : []), ["Still to do", left.map(t => NAMES[t.what] ?? NAMES[t.kind] ?? t.label).join(", ") || "nothing"]];
     $("summary").replaceChildren(...rows.flatMap(([name, value]) => [
       Object.assign(document.createElement("dt"), { textContent: name }), Object.assign(document.createElement("dd"), { textContent: value })]));
     $("finish-note").textContent = wifi ? "The device now joins your Wi-Fi." + (status.access_point ? " This connection closes." : "")
@@ -326,7 +332,12 @@
   async function lookForBins(saved) {
     saved ??= await get("/scenes.json");
     binsShown = !!window.OpenTabulaBins && OpenTabulaBins.shown(saved.scenes);
-    if (binsShown) OpenTabulaBins.fill($("bins"), saved.scenes);
+    if (binsShown) {
+      OpenTabulaBins.fill($("bins"), saved.scenes);
+      await OpenTabulaBins.tip($("bins"), get);
+    }
+    fireShown = !!window.OpenTabulaFire && OpenTabulaFire.shown(saved.scenes);
+    if (fireShown) await OpenTabulaFire.build($("fire"), saved.scenes, get);
   }
 
   async function join() {
@@ -375,7 +386,8 @@
       const screen = chosenScreen();
       if (!screen || screen.id === sentScreen) return;
       const ids = scene => (scene?.widgets ?? []).map(w => w.script).join();
-      await send("/settings/scene", JSON.stringify({ slot: 0, ...screen.scene }));
+      const others = (await get("/scenes.json")).scenes.slice(1);
+      await send("/settings/scene", JSON.stringify({ slot: 0, ...OpenTabulaAgree(screen.scene, others) }));
       await settled(() => true);
       const saved = await get("/scenes.json");
       if (ids(saved.scenes[0]) !== ids(screen.scene)) throw new Error("The device did not take the screen. Try again.");
@@ -395,6 +407,9 @@
       OpenTabulaBins.found($("bins"), result);
       if (result.state === "ok") throw new Error("Is that your address and usual bin day? Then press Next again.");
       if (result.state === "bad") throw new Error("Look at the address, or press Next again to go on with it.");
+    },
+    async fire() {
+      await OpenTabulaFire.save(OpenTabulaFire.read($("fire")), { get, send, settled: () => settled(() => true) });
     },
     async needs() {
       for (const input of document.querySelectorAll("#needs input")) {

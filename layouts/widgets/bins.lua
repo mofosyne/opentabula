@@ -35,18 +35,18 @@ end
 
 function render(ctx)
   local source, set = slot("bins"), ctx.settings
-  if not source and set.day == "Not set" then return message("Bins: set the collection day") end
+  if not source and set.day == "Not set" then return message("No bin days") end
   local today = time.today()
   if not today then return message("Bins: waiting for the clock") end
   local ahead, out, holiday, date
   if source then
     ahead, out, holiday, date = from_source(source.days, today)
-    if not ahead then return message("Bins: " .. (source.error or "no collection known")) end
+    if not ahead then return message(require("problem").say(source, "Bins", "No bin days")) end
   else
     local unset
     date, out, unset = bindays.next(set, today)
     ahead = time.days_between(today, date)
-    if unset then out[#out + 1] = "(set the dates)" end
+    if unset then out[#out + 1] = "(incomplete)" end
   end
 
   -- The heading is white on black when there is something to do: the day before, and the day.

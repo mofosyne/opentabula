@@ -25,7 +25,7 @@ end
 function fetch(ctx)
   local url = ctx.settings.url
   if url == "" then
-    data.set("error", "no topic address set")
+    data.set("error", "set the topic address")
     return
   end
   local status, body = http.get(url:gsub("/+$", "") .. "/json?poll=1&since=12h", { Accept = "application/x-ndjson" })

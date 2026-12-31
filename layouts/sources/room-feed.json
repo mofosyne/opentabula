@@ -3,6 +3,7 @@
   "every_minutes": 15,
   "tolerance_minutes": 5,
   "settings": [
-    { "key": "url", "label": "The other room's app address", "type": "site", "default": "" }
+    { "key": "url", "label": "The other room's app address", "type": "site", "default": "",
+      "help": "The address of the other room's booking page, as shown on its display." }
   ]
 }

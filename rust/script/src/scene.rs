@@ -424,7 +424,8 @@ pub struct Given {
 }
 
 /// What a scene still needs from its owner, in the order to ask: `{what}`, one of `wifi`,
-/// `location`, `calendar`, `setting` (a source's blank address) and `secret`. `secrets` is the
+/// `location`, `calendar`, `setting` (a source's blank address), `choice` (one not made; with `kind`, the
+/// data it is for) and `secret`. `secrets` is the
 /// device's list of the sources' secret settings, `{id, key, label, token, set}` each.
 pub fn todo(sources: &[SourceSpec], placed: &[Placed], secrets: &Value, given: Given, manifests: Manifests) -> Vec<Value> {
     let item = |what: &str| {
@@ -457,6 +458,14 @@ pub fn todo(sources: &[SourceSpec], placed: &[Placed], secrets: &Value, given: G
             if empty_default && blank(s, &setting.key) && manifest.applies(&setting.key, &s.settings) {
                 let mut missing = item("setting");
                 missing.set("id", s.id.as_str()).set("key", setting.key.as_str()).set("label", setting.label.as_str());
+                out.push(missing);
+            }
+            let unmade = matches!(&setting.kind, Kind::Choice { default, .. }
+                if setting.ask && s.settings.get(&setting.key).and_then(Value::as_str).is_none_or(|v| v == default));
+            if unmade {
+                let mut missing = item("choice");
+                missing.set("id", s.id.as_str()).set("key", setting.key.as_str()).set("label", setting.label.as_str());
+                missing.set("kind", manifest.provides.as_deref());
                 out.push(missing);
             }
         }
@@ -497,6 +506,20 @@ pub fn sources_to_reset(old: &[SourceSpec], new: &[SourceSpec], manifests: Manif
         old.iter().filter(|a| !new.iter().any(|b| a.id == b.id && unchanged(a, b))).map(|a| a.id.clone()).collect();
     out.extend(new.iter().filter(|b| !old.iter().any(|a| a.id == b.id)).map(|b| b.id.clone()));
     out
+}
+
+/// Gives the sources of `into` the settings that the same ones, by id and script, have in `from`:
+/// for a change meant for every saved scene. Says whether any changed.
+pub fn take_settings(into: &mut [SourceSpec], from: &[SourceSpec]) -> bool {
+    let mut changed = false;
+    for source in into {
+        let same = from.iter().find(|s| s.id == source.id && s.script == source.script);
+        if let Some(new) = same.filter(|new| new.settings != source.settings) {
+            source.settings = new.settings.clone();
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// How many scenes a device keeps, switched with its buttons.
@@ -1717,6 +1740,15 @@ mod tests {
     #[test]
     fn saved_scenes_share_a_source_only_when_it_is_the_same() {
         let spec = |id: &str, script: &str| SourceSpec { id: id.into(), script: script.into(), settings: Value::map(), every_minutes: None };
+        let mut other = vec![spec("a", "x"), spec("b", "y")];
+        let mut new = vec![spec("a", "x"), spec("b", "z")];
+        for source in &mut new {
+            source.settings.set("k", "v");
+        }
+        assert!(merge_sources(&[new.clone(), other.clone()]).is_err());
+        assert!(take_settings(&mut other, &new) && !take_settings(&mut other.clone(), &new));
+        // The same id for another script is another source.
+        assert_eq!((other[0].settings.get("k").is_some(), other[1].settings.get("k").is_some()), (true, false));
         let both = merge_sources(&[vec![spec("a", "x")], vec![spec("a", "x"), spec("b", "y")]]).unwrap();
         assert_eq!(both.len(), 2);
         assert!(merge_sources(&[vec![spec("a", "x")], vec![spec("a", "y")]]).is_err());
@@ -1775,7 +1807,13 @@ mod tests {
             let scene = format!(r#"{{"sources":[{{"id":"bins","script":"../sources/bin-days.lua"{mode}}}],"widgets":[]}}"#);
             let sources = parse_sources(&from_json(&scene).unwrap()).unwrap();
             let given = Given { wifi: true, location: true, calendar: true };
-            assert_eq!(todo(&sources, &[], &secrets, given, &manifests).len(), missing, "{mode}");
+            let left = todo(&sources, &[], &secrets, given, &manifests);
+            let is = |what: &str| left.iter().filter(|t| t.get("what").and_then(Value::as_str) == Some(what)).count();
+            // Only the way to get them is asked for until it is chosen.
+            assert_eq!((is("secret"), is("choice")), (missing, usize::from(mode.is_empty())), "{mode}");
+            if mode.is_empty() {
+                assert_eq!(left[0].get("kind").and_then(Value::as_str), Some("bin-days/1"));
+            }
         }
     }
 }

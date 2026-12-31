@@ -9,7 +9,7 @@ local MARGIN = 8
 function render(ctx)
   local readings = slot("readings")
   if not readings or not readings.items then
-    local why = readings and readings.error and ("Readings: " .. readings.error) or "No readings yet"
+    local why = require("problem").say(readings, "Readings", "No readings yet")
     local lines = text_.wrap(why, WIDTH - 2 * MARGIN, { lines = math.max(1, HEIGHT // 24 - 1) })
     local y = (HEIGHT - #lines * 24) // 2
     for i, l in ipairs(lines) do text(WIDTH // 2, y + (i - 1) * 24, l, { align = "center" }) end
