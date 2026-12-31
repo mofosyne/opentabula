@@ -1,7 +1,7 @@
 -- Air quality source: air pollution at a place, now and by the hour, from Open-Meteo. These are
 -- values of a model (CAMS), not of a sensor in the street. Kind air-quality/1. Fills: place;
 -- now (time "YYYY-MM-DDTHH:MM", us_aqi, european_aqi, pm2_5 and pm10 in µg/m³); date and hours
--- (us_aqi, european_aqi: 48 values from 00:00 of `date`, false where missing); credit. error is
+-- (us_aqi, european_aqi: up to 5 days of values from 00:00 of `date`, false where missing); credit. error is
 -- set when the last fetch failed (the earlier values stay). Data: Open-Meteo, CC BY 4.0; CAMS.
 -- Settings: latitude, longitude (sent to two decimals, about 1 km), place (air-quality.json);
 -- left blank they are the device's own location. Tried on tests/fixtures/air-quality.json by the
@@ -19,7 +19,8 @@ end
 
 local function hours(list)
   local out = {}
-  for i = 1, 48 do out[i] = whole(type(list) == "table" and list[i]) or false end
+  if type(list) ~= "table" then return out end
+  for i = 1, math.min(#list, 120) do out[i] = whole(list[i]) or false end
   return out
 end
 
@@ -31,7 +32,7 @@ function fetch(ctx)
   end
   local status, body = http.get(string.format(
     "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.2f&longitude=%.2f"
-      .. "&current=us_aqi,european_aqi,pm2_5,pm10&hourly=us_aqi,european_aqi&timezone=auto&forecast_days=2", lat, lon))
+      .. "&current=us_aqi,european_aqi,pm2_5,pm10&hourly=us_aqi,european_aqi&timezone=auto&forecast_days=5", lat, lon))
   if status ~= 200 then
     data.set("error", status and ("HTTP " .. status) or body)
     return

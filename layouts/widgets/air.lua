@@ -58,7 +58,9 @@ function render(ctx)
     y = y + 26
   end
 
+  -- Today and tomorrow, of what may be more days.
   local hours = air.hours and air.hours[steps.key]
+  hours = hours and { table.unpack(hours, 1, math.min(#hours, 48)) }
   local bottom = HEIGHT - 26
   if ctx.settings.graph and hours and bottom - y >= 80 then
     chart.line(8, y + 4, width, bottom - y - 8, hours, { min = 0, fill = "light", grid = 10,

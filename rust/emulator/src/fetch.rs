@@ -311,7 +311,7 @@ mod tests {
         let dir = if write { Path::new(samples).to_path_buf() } else { temp.clone() };
         let scene = concat!(env!("CARGO_MANIFEST_DIR"), "/../../layouts/preview/victoria.json");
         let air = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=-37.81&longitude=144.96\
-                   &current=us_aqi,european_aqi,pm2_5,pm10&hourly=us_aqi,european_aqi&timezone=auto&forecast_days=2\
+                   &current=us_aqi,european_aqi,pm2_5,pm10&hourly=us_aqi,european_aqi&timezone=auto&forecast_days=5\
                    =ROOT/tests/fixtures/air-quality.json";
         // The address is escaped, and four weeks are asked for.
         let bins = "https://bindays.au/v1/collections?address=1%20Example%20Street%2C%20Sampleton%20VIC&to=2026-12-25\
@@ -391,6 +391,11 @@ mod tests {
             same(notices.read(ctx, { air = air, bins = bins }).alert(), "Bins today")
             same(notices.air_now(air, "US"), "good") same(notices.air_now(air, "European"), "fair")
             same(notices.air_now(nil, "US"), nil)
+            -- A day's number is its worst; none for a day the forecast only begins.
+            same(notices.read(ctx, { air = air }).air("2026-11-28"), 101) same(notices.read(ctx, {}).air("2026-11-28"), nil)
+            hours[49] = 20
+            same(notices.read(ctx, { air = air }).air("2026-11-30"), nil)
+            hours[49] = nil
             -- Not known is never shown as no ban, nor an old check as a new one.
             fire.days[1].ban = nil
             same(words(notices.read(ctx, { fire = fire }).on("2026-11-28")), "fire:Fire: high, fire:Fire ban unknown")

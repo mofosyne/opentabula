@@ -4,6 +4,7 @@
 --   local notices = require("notices")
 --   local found = notices.read(ctx, { bins = slot("bins"), fire = slot("fire"), air = slot("air") })
 --   found.on(date)                 --> list of { kind, words, short, first }, the most pressing first
+--   found.air(date)                --> the day's highest air quality index, a number; or nil
 --   found.alert()                  --> words, how many other alerts there are; or nil
 --   notices.air_now(air, index)    --> "good", "moderate", ... or nil
 --   notices.icon(kind, x, y [, color])   -- 20 x 20
@@ -242,13 +243,23 @@ function M.read(ctx, given)
   for _, day in ipairs(fire and fire.days or {}) do fires[day.date] = day end
 
   -- The worst of the day's air, of today's only what is still to come.
-  local function worst_air(date)
+  local function highest_air(date)
     local worst
     for h = date == today and hour or 0, 23 do
       local value = air_at(air, given.index, date, h)
       if value and (not worst or value > worst) then worst = value end
     end
+    return worst
+  end
+  local function worst_air(date)
+    local worst = highest_air(date)
     return worst and step(worst, given.index)
+  end
+
+  -- The day's highest air quality index as a number; nil where the forecast does not reach its evening.
+  function found.air(date)
+    if not today or not date or not (date == today or air_at(air, given.index, date, 18)) then return nil end
+    return highest_air(date)
   end
 
   -- `first`: the last to be left out for want of room: a total fire ban, catastrophic fire danger, and

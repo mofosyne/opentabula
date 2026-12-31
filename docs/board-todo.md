@@ -152,6 +152,8 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
 35. **Whether a bin address is saved** (2026-12-31, a browser against a stand-in only; the firmware side compiled by CI). **To try:** save
     one: Settings says "Bin days · address saved", the form "An address is saved", also after a restart and with another screen
     on the display; saving with the box left blank keeps it.
+36. **Bin names and the air's number under the days** (2026-12-31, emulator only). **To try:** "Household waste" reads "Rubbish"; "AQI 72"
+    under each day for about five days, then "AQI -"; it is left out when a day's bins and warnings need the room.
 
 ## Build next (needs the board)
 

@@ -10,6 +10,7 @@
     { "key": "days", "label": "Days shown (at most)", "type": "number", "min": 1, "max": 7, "default": 6 },
     { "key": "icons", "label": "Weather icons when tall", "type": "bool", "default": true },
     { "key": "today", "label": "Start with today, not tomorrow", "type": "bool", "default": false },
-    { "key": "air_index", "label": "Air quality index", "type": "choice", "options": ["US", "European"], "default": "US" }
+    { "key": "air_index", "label": "Air quality index", "type": "choice", "options": ["US", "European"], "default": "US" },
+    { "key": "air_number", "label": "Each day's air quality as a number", "type": "bool", "default": true }
   ]
 }
