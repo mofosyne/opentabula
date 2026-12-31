@@ -12,9 +12,11 @@ window.OpenTabulaBins = (() => {
     box.innerHTML = `
       <label><input type="radio" name="how" value="lookup"> Look them up from my address (Australia)</label>
       <div data-how="lookup" hidden>
-        <p class="muted">The device sends the address to bindays.au each time it looks. That service passes it on to
+        <p class="muted">The device sends the address to bindays.au each time it looks, and this page does to check it. That service passes it on to
           OpenStreetMap's address search and to your council. Not every council is covered.</p>
         <label>Number, street, suburb and state <input name="address" maxlength="200" autocomplete="off"></label>
+        <button type="button" name="check">Check the address</button>
+        <div data-check role="status" style="margin: 8px 0"></div>
       </div>
       <label><input type="radio" name="how" value="typed"> I'll type them in. Nothing is sent anywhere.</label>
       <div data-how="typed" hidden>
@@ -31,6 +33,8 @@ window.OpenTabulaBins = (() => {
     box.addEventListener("change", event => {
       if (event.target.name === "how") choose(box, event.target.value);
     });
+    field(box, "check").addEventListener("click", () => check(box));
+    field(box, "address").addEventListener("input", () => forget(box));
   }
   const field = (box, name) => box.querySelector(`[name=${name}]`);
   // Marks a field for something personal that is no password, such as a street address: it is
@@ -49,6 +53,84 @@ window.OpenTabulaBins = (() => {
     for (const part of box.querySelectorAll("[data-how]")) part.hidden = part.dataset.how !== how;
   }
 
+  // --- Is the address known? The browser asks bindays.au itself: during the first setup the
+  // device is not online yet, and the device's own answer says nothing of the address.
+  const LOOKUP = "https://bindays.au/v1/collections?address=";
+  const seen = new WeakMap();  // per form: the address checked last, and what came of it
+  const typedAddress = box => field(box, "address").value.trim().replace(/\s+/g, " ");
+  function forget(box) {
+    seen.delete(box);
+    box.querySelector("[data-check]").replaceChildren();
+  }
+  // Text is set as text: what the service sends is never taken for HTML.
+  function say(box, ...lines) {
+    box.querySelector("[data-check]").replaceChildren(...lines.map(line => {
+      if (line instanceof Node) return line;
+      const p = document.createElement("p"), [bold, text] = line;
+      p.style.margin = "4px 0";
+      if (bold) p.append(Object.assign(document.createElement("b"), { textContent: bold + " " }));
+      p.append(text);
+      return p;
+    }));
+  }
+  // A place alone is "found" too, as some address there: the house number must be in the answer.
+  function sameNumber(typed, matched) {
+    const numbers = text => text.match(/\d+/g) ?? [];
+    const wanted = numbers(typed.replace(/\b\d{4}$/, ""));
+    return wanted.some(n => numbers(matched).includes(n));
+  }
+  const dayOf = date => new Date(date + "T00:00").toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long" });
+
+  // Asks and shows the answer: "good", "doubt" (another address?), "bad", or "unknown" if nobody
+  // could be asked.
+  async function check(box) {
+    const address = typedAddress(box);
+    forget(box);
+    if (!address) { say(box, ["", "Type the address."]); return "bad"; }
+    const mine = { address, state: "unknown" };
+    seen.set(box, mine);
+    say(box, ["", "Checking..."]);
+    let answer = null, ok = false;
+    try {
+      const reply = await fetch(LOOKUP + encodeURIComponent(address), { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(12000) });
+      answer = await reply.json();
+      ok = reply.ok;
+    } catch {}
+    if (seen.get(box) !== mine) return "unknown";  // typed on since
+    const code = answer?.error?.code;
+    if (ok && typeof answer?.address?.matched === "string") {
+      const matched = answer.address.matched, next = answer.next;
+      mine.state = sameNumber(address, matched) ? "good" : "doubt";
+      const lines = [[mine.state === "good" ? "Recognised:" : "Is this yours?", `${matched} (${answer.council?.name ?? "council not named"})`]];
+      if (mine.state === "doubt") lines.push(["", "It does not have the number you typed. If it is another address, give the number, street, suburb and state."]);
+      lines.push(next?.date ? ["Next:", `${dayOf(next.date)}, ${(next.bins ?? []).map(b => b.name).join(" and ")}`] : ["", "No collection days are known for it."]);
+      say(box, ...lines);
+    } else if (code === "ADDRESS_NOT_FOUND" || code === "INVALID_INPUT") {
+      mine.state = "bad";
+      const near = (Array.isArray(answer.error.suggestions) ? answer.error.suggestions : []).filter(s => typeof s === "string").slice(0, 5);
+      say(box, ["Not recognised.", near.length ? "Did you mean:" : "Give the number, street, suburb and state."], ...near.map(text => {
+        const button = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+        button.style.cssText = "display: block; margin: 6px 0; text-align: left";
+        button.addEventListener("click", () => { field(box, "address").value = text; check(box); });
+        return button;
+      }));
+    } else if (code === "COUNCIL_NOT_SUPPORTED") {
+      mine.state = "bad";
+      say(box, ["Not covered.", "bindays.au does not have your council. Type the bin days in instead."]);
+    } else {
+      say(box, ["Not checked.", code ? "bindays.au cannot say right now. The device will try by itself." : "This page cannot reach bindays.au. The device will try once it is online."]);
+    }
+    return mine.state;
+  }
+  // Before saving. An address not known, or doubtful, stops it once; so does any not looked at yet
+  // if `confirm`, for a form that closes. Saving the same one again goes through.
+  async function checkFirst(box, answer, { confirm, press }) {
+    if (!answer.address || seen.get(box)?.address === answer.address) return;
+    const state = await check(box);
+    if (state === "bad" || state === "doubt") throw new Error(`Look at the address. ${press} again to save it as it is.`);
+    if (state === "good" && confirm) throw new Error(`Is the address right? Then ${press[0].toLowerCase() + press.slice(1)} again.`);
+  }
+
   // What the screens have now.
   function fill(box, scenes) {
     const source = scenes.map(sourceOf).find(s => Object.values(MODES).includes(s?.settings?.mode));
@@ -65,7 +147,7 @@ window.OpenTabulaBins = (() => {
     const how = box.querySelector("[name=how]:checked")?.value;
     if (!how) throw new Error("Choose how the device gets your bin days.");
     if (how === "lookup") {
-      const address = field(box, "address").value.trim().replace(/\s+/g, " ");
+      const address = typedAddress(box);
       if (!address) throw new Error("Type the address.");
       return { how, address, settings: { mode: MODES.lookup } };
     }
@@ -127,5 +209,5 @@ window.OpenTabulaBins = (() => {
     return changes.length;
   }
 
-  return { build, fill, read, save, withBins, shown: scenes => scenes.some(sourceOf), markSensitive };
+  return { build, fill, read, checkFirst, save, withBins, shown: scenes => scenes.some(sourceOf), markSensitive };
 })();

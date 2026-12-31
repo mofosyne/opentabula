@@ -9,7 +9,9 @@ addEventListener("activate", (event) => event.waitUntil(clients.claim()));
 
 addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  // The device's pages use nothing from elsewhere.
+  // The device's pages use nothing from elsewhere, but for the check of an address for bin days
+  // (bins.js), which the browser does itself.
+  if (event.request.method === "GET" && url.origin === "https://bindays.au" && url.pathname === "/v1/collections") return;
   if (url.origin !== location.origin) return event.respondWith(Response.error());
   const path = (url.pathname.startsWith(BASE) ? "/" + url.pathname.slice(BASE.length) : url.pathname) + url.search;
   event.respondWith(answer(event.request, path));

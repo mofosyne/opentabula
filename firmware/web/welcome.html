@@ -358,6 +358,7 @@
     async bins() {
       const answer = OpenTabulaBins.read($("bins"));
       if (JSON.stringify(answer) === sentBins) return;  // back and forth
+      await OpenTabulaBins.checkFirst($("bins"), answer, { press: "Press Next", confirm: true });
       await OpenTabulaBins.save(answer, { get, send, settled: () => settled(() => true) });
       sentBins = JSON.stringify(answer);
     },

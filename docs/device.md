@@ -31,7 +31,8 @@ the Bin days source in the editor. There are two ways:
 
 - **Look up my address** (Australia): the device sends the address to <https://bindays.au> each time it looks, twice a day.
   That service passes it on to OpenStreetMap's address search and to your council. The address is kept as a secret, not in
-  the screen. Not every council is covered.
+  the screen. Not every council is covered. "Check the address" on the page, and saving a new one, asks bindays.au from
+  your browser (not the device) and shows the address and council it was taken for, or similar addresses if it is not known.
 - **Type them in**: the collection day, what goes out every week, and which bins take turns. Nothing is sent, and the
   device lets the source contact nobody. A collection moved for a public holiday is not known.
 

@@ -101,6 +101,10 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     // What the device keeps gzipped arrives unpacked: the list of cities too.
     const countries = await pages.locator("body").evaluate(async () => (await (await fetch("/places.json")).json()).length);
     assert(countries > 100, "the list of cities is readable");
+    // Nothing from elsewhere, but for the check of an address for bin days.
+    await page.context().route(/bindays\.au|example\.com/, (route) => route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*" }, body: "there" }));
+    const reach = (url) => pages.locator("body").evaluate((_, u) => fetch(u).then((r) => r.text(), () => "blocked"), url);
+    assert.deepEqual([await reach("https://bindays.au/v1/collections?address=1"), await reach("https://bindays.au/v1/stats"), await reach("https://example.com/")], ["there", "blocked", "blocked"]);
     await pages.locator("#skip-all").click();
     await pages.locator("#todo-list a", { hasText: "Wi-Fi" }).click({ timeout: 30000 });
     await pages.locator("#wifi-form [name=ssid]").waitFor({ timeout: 30000 });

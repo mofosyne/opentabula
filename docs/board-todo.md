@@ -134,6 +134,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
     at its time, awake and asleep on battery.
 30. **Sensors in the settings menu** (2026-12-31, emulator pictures only). **To try:** both spans with the board's own
     readings, on mains and after a day on battery; the menu's lower rows, whether they read well and still move quickly.
+31. **The check of a bin days address** (2026-12-31, browsers against a stand-in; bindays.au itself asked only with its own
+    example address). **To try:** a real address, in the settings over Wi-Fi, in the helper over USB, and over the device's
+    own access point, where the page cannot reach bindays.au and must still save.
 
 ## Build next (needs the board)
 
