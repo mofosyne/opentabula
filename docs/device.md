@@ -48,6 +48,7 @@ bottom button moves down and the middle button chooses:
 | Set up from a phone | Starts the [access point](#access-point) |
 | Update firmware | Asks the project's website for newer firmware, downloads it, and installs it once you hold the top button |
 | Device details | IP address, name, Wi-Fi, signal, location, last update, battery, firmware version |
+| Sensors | Graphs of the temperature, the battery and, with a room sensor, the humidity: the last 2 days, or with the top or bottom button the last 30 |
 | Reset... | Opens the [reset page](#reset) |
 | Close | Back to your screen |
 

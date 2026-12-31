@@ -25,6 +25,7 @@ const device = http.createServer((request, response) => {
     const body = Buffer.concat(parts).toString(), at = request.url.split("?")[0];
     const give = (type, what) => { response.setHeader("Content-Type", type); response.end(what); };
     if (at === "/preview") return give("application/json", JSON.stringify({ ok: true, status: "ok", image: "data:image/png;base64," + read("docs/screens/month.png").toString("base64") }));
+    if (at === "/code/open") return give("application/json", JSON.stringify({ files: { "manifest.json": '{"source":{"entry":"fetch.lua"}}', "fetch.lua": read("layouts/sources/bin-days.lua").toString() } }));
     if (request.method === "POST") {
       posts.push([at, body]);
       if (refuse && at === "/settings/secret") { response.statusCode = 403; return response.end("Only over the access point.\n"); }
@@ -107,6 +108,13 @@ const device = http.createServer((request, response) => {
     assert.equal(new URLSearchParams(posts.at(-1)[1]).get("url"), "1 Example St, Exampleton VIC");
     await page.getByText("One is saved.").waitFor();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("draft")), null);
+    // Its code, in colour and unchanged, a line each; a long comment goes over several.
+    await page.locator("#code-text .k", { hasText: "function" }).first().waitFor();
+    assert((await page.textContent("#code-about")).startsWith("sources/bin-days.lua, with manifest.json"));
+    assert.equal(await page.locator("#code-text > span").evaluateAll((l) => l.map((s) => s.textContent === " " ? "" : s.textContent).join("\n")), read("layouts/sources/bin-days.lua").toString().trimEnd());
+    assert.deepEqual(await page.evaluate(() => luaLines('--[[ a\n\n<b> ]] x = "--no" .. 12').map((l) => l.innerHTML)),
+      ['<i class="c">--[[ a</i>', " ", '<i class="c">&lt;b&gt; ]]</i> x = <i class="s">"--no"</i> .. <i class="n">12</i>']);
+    if (process.argv[2]) await page.locator("#code-view").screenshot({ path: process.argv[2].replace(".png", "-code.png") });
     // A screen from before, with the source typed-in bin days had then.
     const before = await page.evaluate(() => {
       showScene({ grid: [40, 24], widgets: [], sources: [{ id: "bins", script: "../sources/bin-weeks.lua", settings: { day: "Tuesday" } }, { id: "b2", script: "../sources/bin-weeks.lua" }] });

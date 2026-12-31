@@ -3,7 +3,7 @@
 
 use opentabula_core::canvas::{self, Align, Black, Canvas, Color, Dark, Light, White, FRAME_BYTES};
 use opentabula_core::font::{find_font, FONTS};
-use opentabula_core::json::to_json;
+use opentabula_core::json::{from_json, to_json};
 use opentabula_core::menu::{Menu, Page};
 use opentabula_core::pages::*;
 use opentabula_core::png::{encode_png, encode_region};
@@ -540,6 +540,14 @@ fn the_sample_note_fits() {
     assert!(width <= 780, "{width}");
 }
 
+/// Readings with gaps, extremes and lists of one or none.
+fn readings() -> Value {
+    from_json(
+        r#"{"temp":[false,-40,false,85.5,20],"volts":[4.1],"humidity":[],"low":[-5,false,3],"high":[30,31,false]}"#,
+    )
+    .unwrap()
+}
+
 #[test]
 fn the_settings_menu_redraws_in_part() {
     use opentabula_core::clock;
@@ -555,8 +563,17 @@ fn the_settings_menu_redraws_in_part() {
             oem_by: "W".repeat(40),
             oem_message: "W".repeat(160),
             met: "W".repeat(40),
+            history: readings(),
+            days: readings(),
             ..SettingsInfo::default()
         };
+        // The graphs change all over, but not to grey.
+        for at in 0..2 {
+            let mut planes = vec![0xFF; 2 * canvas::FRAME_BYTES];
+            draw_settings(&mut Canvas::planes(&mut planes), &info, &Menu { page: Page::Sensors, at, oem: false });
+            let (frame, tone) = planes.split_at(canvas::FRAME_BYTES);
+            assert!(!canvas::has_grey(frame, tone));
+        }
         for page in [Page::Main, Page::Details, Page::Reset, Page::Welcome] {
             let draw = |at: usize| {
                 let mut planes = vec![0xFF; 2 * canvas::FRAME_BYTES];
@@ -602,10 +619,12 @@ fn hidden_secrets() {
             hide_settings_secrets(&mut Canvas::new(&mut b));
             assert!(a == b, "settings page {page:?}, QR size {n}");
         }
-        // The web copy of the reset page is not painted over: it must hold no secret.
-        let menu = Menu { page: Page::Reset, at: 1, oem: false };
-        let a = drawn(|c| draw_settings(c, &settings(true, "WWWW-WWWW"), &menu));
-        assert!(a == drawn(|c| draw_settings(c, &settings(false, "2222-2222"), &menu)));
+        // The web copies of these are not painted over: they must hold no secret.
+        for page in [Page::Reset, Page::Sensors] {
+            let menu = Menu { page, at: 1, oem: false };
+            let a = drawn(|c| draw_settings(c, &settings(true, "WWWW-WWWW"), &menu));
+            assert!(a == drawn(|c| draw_settings(c, &settings(false, "2222-2222"), &menu)));
+        }
 
         let access_point = |dark: bool, password: &str| AccessPointInfo {
             ssid: "OpenTabula-WWWW".into(),

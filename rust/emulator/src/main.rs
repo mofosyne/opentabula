@@ -28,7 +28,7 @@
 //!   --battery P      battery percent, or "none" (default 87)
 //!   --stale          mark the weather as out of date
 //!   --settings       draw the firmware's settings page instead of the layout
-//!   --menu PAGE:ROW  one of its pages (main, details, reset, welcome), with that row marked
+//!   --menu PAGE:ROW  one of its pages (main, details, sensors, reset, welcome), with that row marked
 //!   --oem            with --menu, as on a device with an OEM setup
 //!   --lib DIR        where require("name") finds name.lua (default: layouts/lib)
 //!   --set KEY=VALUE  a setting for the widget or source being run (repeatable); its
@@ -212,9 +212,10 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 let page = match page {
                     "main" => Page::Main,
                     "details" => Page::Details,
+                    "sensors" => Page::Sensors,
                     "reset" => Page::Reset,
                     "welcome" => Page::Welcome,
-                    _ => return Err("--menu wants main, details, reset or welcome, then :ROW".into()),
+                    _ => return Err("--menu wants main, details, sensors, reset or welcome, then :ROW".into()),
                 };
                 let at = at.parse().ok().filter(|&at: &usize| at < page.items(true).len()).ok_or("--menu: no such row")?;
                 (options.settings, options.menu) = (true, Menu { page, at, oem: options.menu.oem });
@@ -353,7 +354,10 @@ fn draw_live(options: &Options, slots: &Value, live: &Value) -> Result<(Vec<u8>,
     // The frame and its tone plane, for grey (docs/grey.md).
     let mut frame = vec![0xFF; 2 * FRAME_BYTES];
     if options.settings {
+        let readings = |name: &str| slots.get("sensors").and_then(|s| s.get(name)).cloned().unwrap_or(Value::Nil);
         let info = SettingsInfo {
+            history: readings("history"),
+            days: readings("days"),
             ssid: "ExampleNetwork".into(),
             ip: "192.168.1.50".into(),
             hostname: "opentabula".into(),

@@ -4,6 +4,7 @@
 use crate::canvas::{text_width, Align, Black, Canvas, White, HEIGHT, WIDTH};
 use crate::font::{self, Font};
 use crate::menu::{Item, Menu, Page};
+use crate::slots::Value;
 use crate::text::wrap;
 
 #[derive(Clone, Debug, Default)]
@@ -42,6 +43,9 @@ pub struct SettingsInfo {
     /// For the welcome: when a browser first said hello (local time); empty before. `place` is then
     /// where it guessed the device is, or empty.
     pub met: String,
+    /// For the sensors page: [`crate::sensorlog::history`] and [`crate::dailylog::slot`].
+    pub history: Value,
+    pub days: Value,
 }
 
 #[derive(Default)]
@@ -164,6 +168,7 @@ pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
     let title = match menu.page {
         Page::Main => "Settings",
         Page::Details => "Device details",
+        Page::Sensors => "Sensors",
         Page::Reset => "Reset",
         Page::Welcome => "Welcome to OpenTabula",
     };
@@ -182,6 +187,10 @@ pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
             draw_details(canvas, info);
             "Middle: back"
         }
+        Page::Sensors => {
+            draw_sensors(canvas, info, menu.marked() == Item::Month);
+            "Top or bottom: 2 days / 30 days     Middle: back"
+        }
         Page::Reset => {
             draw_reset(canvas, info, menu);
             match menu.marked() {
@@ -196,20 +205,145 @@ pub fn draw_settings(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
     put(canvas, font::sans18(), MARGIN, HEIGHT - 40, footer, WIDTH - MARGIN);
 }
 
+/// Tick marks and names under a graph: how far along, and what it says there.
+type Ticks = [(f64, &'static str); 3];
+const TWO_DAYS: Ticks = [(0.0, "2 days ago"), (0.5, "1 day ago"), (1.0, "now")];
+const MONTH: Ticks = [(0.0, "30 days ago"), (0.5, "15 days ago"), (1.0, "yesterday")];
+
+struct Graph<'a> {
+    title: &'a str,
+    unit: &'a str,
+    decimals: usize,
+    /// The least the graph spans from bottom to top, so that noise does not look like a change.
+    least: f64,
+    low: Vec<Option<f64>>,
+    /// The highs, for a bar a day; empty for a line through `low`.
+    high: Vec<Option<f64>>,
+}
+
+/// A number of a list; `None` for the `false` that stands for no reading.
+fn real(value: &Value) -> Option<f64> {
+    match value {
+        Value::Int(n) => Some(*n as f64),
+        Value::Number(n) => Some(*n),
+        _ => None,
+    }
+}
+
+/// The board's own readings as graphs: temperature, battery and, with a room sensor, humidity.
+fn draw_sensors(canvas: &mut Canvas, info: &SettingsInfo, month: bool) {
+    let from = if month { &info.days } else { &info.history };
+    let list = |name: &str| -> Vec<Option<f64>> {
+        from.get(name).map_or(Vec::new(), |v| v.items().iter().map(real).collect())
+    };
+    let (temp, high) = if month { (list("low"), list("high")) } else { (list("temp"), Vec::new()) };
+    let mut graphs = vec![
+        Graph { title: "Temperature", unit: "°", decimals: 0, least: 4.0, low: temp, high },
+        Graph { title: "Battery", unit: " V", decimals: 2, least: 0.2, low: list("volts"), high: Vec::new() },
+    ];
+    let humidity = list("humidity");
+    if humidity.iter().any(Option::is_some) {
+        graphs.push(Graph { title: "Humidity", unit: "%", decimals: 0, least: 10.0, low: humidity, high: Vec::new() });
+    }
+    let span = if month { "The last 30 days" } else { "The last 2 days" };
+    canvas.text(font::sans18(), WIDTH - MARGIN, 34, span, Black, Align::Right, 300);
+    let height = (SENSORS_BOTTOM - SENSORS_TOP) / graphs.len() as i32;
+    for (i, graph) in graphs.iter().enumerate() {
+        draw_graph(canvas, graph, SENSORS_TOP + i as i32 * height, height, if month { &MONTH } else { &TWO_DAYS });
+    }
+}
+
+const SENSORS_TOP: i32 = 74;
+const SENSORS_BOTTOM: i32 = 426;
+/// Room for the numbers left of a graph.
+const GRAPH_LEFT: i32 = MARGIN + 72;
+
+fn draw_graph(canvas: &mut Canvas, graph: &Graph, y: i32, height: i32, ticks: &Ticks) {
+    let edge = WIDTH - MARGIN;
+    let number = |v: f64| format!("{v:.*}{}", graph.decimals, graph.unit);
+    put(canvas, font::bold24(), MARGIN, y + 2, graph.title, edge);
+    let all: Vec<f64> = graph.low.iter().chain(&graph.high).flatten().copied().collect();
+    let least = all.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = all.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if all.is_empty() {
+        put(canvas, font::sans18(), MARGIN, y + 40, "No readings yet. One is taken every hour or so.", edge);
+        return;
+    }
+    // The newest value, when it is recent enough to be one, and the range.
+    let range = format!("{} to {}", number(least), number(most));
+    let summary = match graph.low.last() {
+        Some(Some(now)) if graph.high.is_empty() => format!("{}   ({range})", number(*now)),
+        _ => range,
+    };
+    canvas.text(font::sans18(), edge, y + 6, &summary, Black, Align::Right, edge - MARGIN - 180);
+
+    let (top, bottom) = (y + 43, y + height - 28);
+    let extra = ((graph.least - (most - least)) / 2.0).max(0.0);
+    let (floor, ceiling) = (least - extra, most + extra);
+    let at_y = |v: f64| bottom - ((v - floor) / (ceiling - floor) * f64::from(bottom - top)).round() as i32;
+    let at_x = |along: f64| GRAPH_LEFT + (along * f64::from(edge - GRAPH_LEFT)).round() as i32;
+    for (value, line) in [(ceiling, top), (floor, bottom)] {
+        canvas.text(font::sans18(), GRAPH_LEFT - 8, line - 11, &number(value), Black, Align::Right, 64);
+    }
+    // Dots, as grey would cost a slow refresh.
+    for x in (GRAPH_LEFT..=edge).step_by(6) {
+        canvas.fill_rect(x, top, 1, 1, Black);
+        canvas.fill_rect(x, (top + bottom) / 2, 1, 1, Black);
+    }
+    canvas.fill_rect(GRAPH_LEFT, bottom, edge - GRAPH_LEFT + 1, 1, Black);
+    for &(along, name) in ticks {
+        let x = at_x(along);
+        canvas.fill_rect(x, bottom, 1, 5, Black);
+        let align = if along == 0.0 {
+            Align::Left
+        } else if along == 1.0 {
+            Align::Right
+        } else {
+            Align::Center
+        };
+        canvas.text(font::sans18(), x, bottom + 5, name, Black, align, 200);
+    }
+    let along = |i: usize| i as f64 / (graph.low.len().max(2) - 1) as f64;
+    if !graph.high.is_empty() {
+        for (i, day) in graph.low.iter().zip(&graph.high).enumerate() {
+            if let (Some(low), Some(high)) = day {
+                let x = (at_x(along(i)) - 5).clamp(GRAPH_LEFT + 1, edge - 10);
+                canvas.fill_rect(x, at_y(*high), 10, (at_y(*low) - at_y(*high)).max(2), Black);
+            }
+        }
+        return;
+    }
+    let mut before: Option<(i32, i32)> = None;
+    for (i, value) in graph.low.iter().enumerate() {
+        let point = value.map(|v| (at_x(along(i)), at_y(v)));
+        match (before, point) {
+            (Some((x0, y0)), Some((x1, y1))) => canvas.line(x0, y0, x1, y1, 2, Black),
+            (None, Some((x, y))) => canvas.fill_rect(x - 1, y - 1, 3, 3, Black),
+            _ => {}
+        }
+        before = point;
+    }
+}
+
 /// One row of a menu: white on black when marked.
-fn menu_row(canvas: &mut Canvas, y: i32, right: i32, marked: bool, name: &str, detail: &str) {
+fn menu_row(canvas: &mut Canvas, y: i32, height: i32, right: i32, marked: bool, name: &str, detail: &str) {
     if marked {
-        canvas.fill_rect(MARGIN - 8, y, right - MARGIN + 8, MENU_ROW - 2, Black);
+        canvas.fill_rect(MARGIN - 8, y, right - MARGIN + 8, height - 2, Black);
     }
     let color = if marked { White } else { Black };
     let (x, room) = (MARGIN + 4, right - MARGIN - 12);
-    let name_y = if detail.is_empty() { y + 13 } else { y + 3 };
+    // A lower row has its two lines closer together.
+    let gap = (height - MAIN_ROW) / 2;
+    let name_y = if detail.is_empty() { y + (height - 32) / 2 } else { y + gap };
     canvas.text(font::bold24(), x, name_y, name, color, Align::Left, room);
-    canvas.text(font::sans18(), x, y + 30, detail, color, Align::Left, room);
+    canvas.text(font::sans18(), x, y + 25 + gap + gap / 2, detail, color, Align::Left, room);
 }
 
 const MENU_TOP: i32 = 78;
 const MENU_ROW: i32 = 57;
+/// The main menu has more rows, the last of one line.
+const MAIN_ROW: i32 = 52;
+const CLOSE_ROW: i32 = 38;
 /// Where the menu's rows end, clear of the QR code.
 const MENU_RIGHT: i32 = SECRET_LEFT - 24;
 
@@ -232,11 +366,20 @@ fn draw_menu(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
             Item::Fetch => ("Fetch now", fetched.as_str()),
             Item::Update => ("Update firmware", info.firmware.as_str()),
             Item::Details => ("Device details", "Signal, battery, location, firmware"),
+            Item::Sensors => ("Sensors", "Graphs of temperature and battery"),
             Item::Reset => ("Reset...", "Erase everything and start again"),
             Item::Close => ("Close", ""),
-            Item::Back | Item::Oem | Item::Defaults | Item::Look => continue,
+            Item::Back | Item::Oem | Item::Defaults | Item::Look | Item::Month => continue,
         };
-        menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, MENU_RIGHT, i == menu.at, name, detail);
+        menu_row(
+            canvas,
+            MENU_TOP - 6 + i as i32 * MAIN_ROW,
+            if detail.is_empty() { CLOSE_ROW } else { MAIN_ROW },
+            MENU_RIGHT,
+            i == menu.at,
+            name,
+            detail,
+        );
     }
 }
 
@@ -255,7 +398,7 @@ fn draw_welcome(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
             _ if prepared => ("Look around first", "Its screens as they are; set up whenever you like"),
             _ => ("Look around first", "Sample screens; set up whenever you like"),
         };
-        menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, edge, i == menu.at, name, detail);
+        menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, MENU_ROW, edge, i == menu.at, name, detail);
     }
     let mut y = 220;
     if prepared {
@@ -289,7 +432,7 @@ fn draw_reset(canvas: &mut Canvas, info: &SettingsInfo, menu: &Menu) {
             Item::Oem => (to_oem.as_str(), "Its screens and settings again; you add your Wi-Fi"),
             _ => ("Reset to OpenTabula defaults", "Then set it up again, as when new"),
         };
-        menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, edge, i == menu.at, name, detail);
+        menu_row(canvas, MENU_TOP + i as i32 * MENU_ROW, MENU_ROW, edge, i == menu.at, name, detail);
     }
     put(canvas, font::bold24(), MARGIN, 220 + below, "This erases everything saved on the device:", edge);
     let lines = [

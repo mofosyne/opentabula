@@ -49,8 +49,11 @@ main { display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 16
 .location select { margin: 0 0 4px; }
 .location button { margin-top: 6px; }
 #code-text { margin: 6px 0 0; max-height: 50vh; overflow: auto; padding: 8px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font: 12px/1.45 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; counter-reset: line; }
-#code-text span { display: block; padding: 0 8px 0 3.4em; text-indent: -2.6em; white-space: pre-wrap; }
-#code-text span::before { counter-increment: line; content: counter(line); display: inline-block; width: 2.2em; margin-right: 0.4em; text-align: right; color: var(--muted); }
+#code-text > span { display: block; padding: 0 8px 0 3.4em; text-indent: -2.6em; white-space: pre-wrap; }
+#code-text > span::before { counter-increment: line; content: counter(line); display: inline-block; width: 2.2em; margin-right: 0.4em; text-align: right; color: var(--muted); }
+:root { --kw: #8a3ab9; --str: #2e7d32; --num: #b45309; --com: #6d6d66; }
+@media (prefers-color-scheme: dark) { :root { --kw: #d0a1f5; --str: #8fd18f; --num: #f0b267; --com: #9a9a92; } }
+#code-text .k { color: var(--kw); } #code-text .s { color: var(--str); } #code-text .n { color: var(--num); } #code-text .c { color: var(--com); font-style: italic; } #code-text i:not(.c) { font-style: normal; }
 #inspector { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
 /* Not wide enough for three: the settings go under the screen. */
 /* The settings come under the screen, not under the whole list of widgets. */
@@ -865,6 +868,28 @@ const FIRMWARE_CODE = "https://github.com/mofosyne/opentabula/blob/main/";
 const BUILTIN_CODE = {
   cal: ["rust/core/src/ical.rs", "The firmware fetches and reads your calendar itself, in Rust: it keeps calendar data away from code that can use the network."],
 };
+// Lua in colour, one element a line: comments, strings, keywords and numbers. As in code.html.
+const LUA = /(--\[(=*)\[[\s\S]*?\]\2\]|--[^\n]*)|(\[(=*)\[[\s\S]*?\]\4\]|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|\b(and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)\b|\b(0[xX][\da-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b/g;
+function luaLines(code) {
+  const lines = [document.createElement("span")];
+  const add = (text, kind) => text.split("\n").forEach((part, i) => {
+    if (i) lines.push(document.createElement("span"));
+    if (!part) return;
+    const piece = kind ? Object.assign(document.createElement("i"), { className: kind }) : new Text(part);
+    if (kind) piece.textContent = part;
+    lines.at(-1).append(piece);
+  });
+  let last = 0;
+  for (const m of code.matchAll(LUA)) {
+    add(code.slice(last, m.index));
+    add(m[0], m[1] ? "c" : m[3] ? "s" : m[5] ? "k" : "n");
+    last = m.index + m[0].length;
+  }
+  add(code.slice(last));
+  for (const line of lines) if (!line.firstChild) line.textContent = " ";
+  return lines;
+}
+
 let codeShown = "";
 async function showCode() {
   const view = document.getElementById("code-view"), about = document.getElementById("code-about"), text = document.getElementById("code-text");
@@ -898,15 +923,12 @@ async function showCode() {
     const part = manifest[kind] || {};
     const entry = part.entry && files[part.entry] !== undefined ? part.entry : Object.keys(files).find(f => f.endsWith(".lua"));
     const others = Object.keys(files).filter(f => f !== entry);
-    about.append(`${entry}${others.length ? `, with ${others.join(", ")}` : ""}. `);
+    // A built-in one comes as the package a copy of it would be, where every source is called fetch.lua.
+    about.append(`${name.startsWith("pkg:") ? entry : `${kind === "source" ? "sources" : "widgets"}/${name}.lua`}${others.length ? `, with ${others.join(", ")}` : ""}. `);
     const edit = Object.assign(document.createElement("a"), { href: "/code?open=" + encodeURIComponent(name.startsWith("pkg:") ? "package:" + name.slice(4) : `${kind}:${name}`), target: "_blank" });
     edit.textContent = name.startsWith("pkg:") ? "Edit it" : "Edit a copy";
     about.append(edit);
-    text.replaceChildren(...(files[entry] || "").replace(/\n$/, "").split("\n").map(line => {
-      const span = document.createElement("span");
-      span.textContent = line || " ";
-      return span;
-    }));
+    text.replaceChildren(...luaLines((files[entry] || "").replace(/\n$/, "")));
   } catch (e) {
     about.textContent = "Cannot show the code: " + e.message;
   }

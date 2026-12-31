@@ -1555,6 +1555,7 @@ impl Device {
     fn draw_settings_page(&mut self) {
         let prepared = self.prepared();
         let s = self.shared();
+        let graphs = self.menu.page == Page::Sensors;
         let (oem_by, oem_message) =
             if self.menu.page == Page::Welcome { prepared } else { s.oem.clone().unwrap_or_default() };
         let info = SettingsInfo {
@@ -1581,14 +1582,16 @@ impl Device {
             oem_by,
             oem_message,
             met: self.met.clone(),
+            history: if graphs { s.history.clone() } else { Value::Nil },
+            days: if graphs { s.days.clone() } else { Value::Nil },
         };
         drop(s);
         draw_settings(&mut Canvas::planes(&mut self.frame), &info, &self.menu);
         let mut s = self.shared();
         s.page = "settings";
         drop(s);
-        // The reset page has no QR code or code to hide.
-        self.frame_secrets = if self.menu.page == Page::Reset { Secrets::None } else { Secrets::Settings };
+        // These have no QR code or code to hide.
+        self.frame_secrets = if matches!(self.menu.page, Page::Reset | Page::Sensors) { Secrets::None } else { Secrets::Settings };
     }
 
     fn draw_access_point_page(&mut self) {

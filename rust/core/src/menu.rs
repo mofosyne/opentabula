@@ -17,6 +17,8 @@ pub enum Page {
     #[default]
     Main,
     Details,
+    /// Graphs of the board's own readings.
+    Sensors,
     Reset,
     /// A new device's first screen.
     Welcome,
@@ -28,8 +30,11 @@ pub enum Item {
     Fetch,
     Update,
     Details,
+    Sensors,
     Reset,
     Close,
+    /// The sensors page, of the last 30 days.
+    Month,
     /// Leaves a page for the menu, changing nothing.
     Back,
     /// Start again from the OEM setup.
@@ -44,9 +49,13 @@ impl Page {
     pub fn items(self, oem: bool) -> &'static [Item] {
         match self {
             // Fetch first: the middle button pressed twice fetches and goes home.
-            Page::Main => &[Item::Fetch, Item::Phone, Item::Update, Item::Details, Item::Reset, Item::Close],
+            Page::Main => {
+                &[Item::Fetch, Item::Phone, Item::Update, Item::Details, Item::Sensors, Item::Reset, Item::Close]
+            }
             Page::Welcome => &[Item::Phone, Item::Look],
             Page::Details => &[Item::Back],
+            // The last two days, and the last month. Neither has a row: the middle button goes back.
+            Page::Sensors => &[Item::Back, Item::Month],
             // Back first: it is the one marked when the page opens.
             Page::Reset if oem => &[Item::Back, Item::Oem, Item::Defaults],
             Page::Reset => &[Item::Back, Item::Defaults],
@@ -111,6 +120,7 @@ impl Menu {
         match self.page {
             Page::Main | Page::Welcome => Action::Nothing,
             Page::Details => self.go(Page::Main, Item::Details),
+            Page::Sensors => self.go(Page::Main, Item::Sensors),
             Page::Reset => self.go(Page::Main, Item::Reset),
         }
     }
@@ -129,10 +139,11 @@ impl Menu {
                 Item::Fetch => Action::Fetch,
                 Item::Update => Action::Update,
                 Item::Details => self.go(Page::Details, Item::Back),
+                Item::Sensors => self.go(Page::Sensors, Item::Back),
                 Item::Reset => self.go(Page::Reset, Item::Back),
                 Item::Close => Action::Close,
                 Item::Look => Action::LookAround,
-                Item::Back => self.back(),
+                Item::Back | Item::Month => self.back(),
                 Item::Oem | Item::Defaults => Action::Nothing, // it takes a hold
             },
             (MIDDLE, PressEvent::Hold) => match (self.page, self.marked()) {
@@ -206,6 +217,17 @@ mod tests {
     }
 
     #[test]
+    fn the_sensors_page_has_two_spans() {
+        let mut m = Menu { page: Page::Main, at: 4, oem: false };
+        m.press(MIDDLE, Short);
+        assert_eq!((m.page, m.marked()), (Page::Sensors, Item::Back));
+        assert_eq!(m.press(BOTTOM, Short), Action::Redraw);
+        assert_eq!(m.marked(), Item::Month);
+        assert_eq!(m.press(MIDDLE, Short), Action::Redraw);
+        assert_eq!((m.page, m.marked()), (Page::Main, Item::Sensors));
+    }
+
+    #[test]
     fn the_welcome_sets_up_or_looks_around() {
         let mut m = Menu { page: Page::Welcome, ..Menu::default() };
         assert_eq!(m.press(MIDDLE, Short), Action::OpenAccessPoint);
@@ -249,7 +271,7 @@ mod tests {
         }
         assert!(found.iter().all(|&n| n > 0));
         // The page opens on "Cancel", and a hold there only goes back.
-        let mut m = Menu { page: Page::Main, at: 4, oem: false };
+        let mut m = Menu { page: Page::Main, at: 5, oem: false };
         m.press(MIDDLE, Short);
         assert_eq!((m.page, m.marked()), (Page::Reset, Item::Back));
         assert_eq!(m.press(MIDDLE, Hold), Action::Redraw);
