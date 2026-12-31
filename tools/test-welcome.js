@@ -220,6 +220,17 @@ const device = http.createServer((request, response) => {
     assert.equal(await page.locator("#wifi-form [name=ssid]").inputValue(), "Home & Garden");
     await shot("13-networks");
 
+    // Skipped and opened again: a place set before is kept by "Next", and nothing is sent.
+    reset();
+    Object.assign(status, { clock_set: true, location_set: true, location_guess: null, todo: [{ what: "wifi" }] });
+    await page.goto(`http://127.0.0.1:${port}/welcome`);
+    await title("Your Wi-Fi");
+    await page.click("#later");
+    await title("Where is it?");
+    await page.locator("#guess", { hasText: "It is set to Melbourne." }).waitFor();
+    for (const name of ["Pick a screen", "Ready"]) { await next(); await title(name); }
+    assert.deepEqual(posts, []);
+
     // Prepared by someone else: only what is missing is asked.
     reset();
     refused = false;

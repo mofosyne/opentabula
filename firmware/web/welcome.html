@@ -222,6 +222,10 @@
     $("guess").hidden = !status.location_guess;
     $("guess").textContent = `Is it near ${status.location_guess}? That is a guess from this browser's time zone. If so, choose "Next"; if not, choose a place here. `
       + "Until then the device gets the weather for its guess.";
+    if (status.location_set && !status.location_guess) {
+      $("guess").hidden = false;
+      $("guess").textContent = `It is set${status.place ? ` to ${status.place}` : ""}. "Next" keeps that; or choose another place here.`;
+    }
     if (places) return selectGuess();
     try {
       places = await get("/places.json");
@@ -359,6 +363,7 @@
         await send("/settings/location", new URLSearchParams({ mode: "right" }));
         return settled(s => s.location_set);
       }
+      if (!$("position").value.trim() && status.location_set) return;  // set before: kept
       if (!pair) throw new Error("Choose a city, or choose \"Not now\".");
       const now = [pair[1], pair[2], $("place").value.trim()].join();
       if (now === chosenPlace) return;  // back and forth

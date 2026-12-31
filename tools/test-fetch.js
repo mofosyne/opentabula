@@ -61,9 +61,33 @@ const device = http.createServer((request, response) => {
     reset({ calendar_set: true, calendar: "HTTP 404" }, { forecast: "ok" });
     await page.click("#fetch-now");
     await says("1 of 2 fetched. Without: calendar (HTTP 404).");
-    reset({ ssid: "" }, { forecast: "ok" });
+    // Each leads to where it is set.
+    await page.locator("#fetch-result a", { hasText: "calendar" }).click();
+    await page.waitForURL(/#tab=settings$/);
+    await page.waitForFunction(() => document.getElementById("calendar-form").closest("details").open);
+    reset({}, { bins: "set your bin days on the device's page", news: "HTTP 500" });
+    sets[0].kind = "bin-days/1";
+    await page.goto(at + "editor");
     await page.click("#fetch-now");
-    await says("No Wi-Fi is set yet");
+    await says("0 of 2 fetched. Without: bins (set your bin days on the device's page), news (HTTP 500).");
+    assert.equal(await page.locator("#fetch-result a", { hasText: "news" }).getAttribute("href"), "/editor");
+    if (process.argv[2]) await page.screenshot({ path: process.argv[2].replace(".png", "-links.png"), clip: { x: 0, y: 0, width: 1000, height: 150 } });
+    await page.locator("#fetch-result a", { hasText: "bins" }).click();
+    await page.waitForFunction(() => document.getElementById("bins-form")?.closest("details")?.open);
+    await page.goto(at);
+    reset({ ssid: "" }, { forecast: "ok" });
+    // Without a network the button leads back to the setup, and is itself again after that.
+    await page.goto(at + "editor");
+    await page.locator("#fetch-now", { hasText: "Finish setup" }).waitFor();
+    if (process.argv[2]) await page.screenshot({ path: process.argv[2].replace(".png", "-setup.png"), clip: { x: 0, y: 0, width: 1000, height: 100 } });
+    status.ssid = "home";
+    await page.locator("#fetch-now", { hasText: "Fetch now" }).waitFor();
+    status.ssid = "";
+    await page.goto(at + "editor");
+    await page.locator("#fetch-now", { hasText: "Finish setup" }).click();
+    await page.waitForURL(/\/welcome$/);
+    assert.equal(posts, 0);
+    await page.goto(at + "editor");
     reset({ access_point: true }, { forecast: "ok" });
     await page.click("#fetch-now");
     await says("its own access point");

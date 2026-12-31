@@ -140,6 +140,9 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
 32. **The setup over USB joins Wi-Fi at its first step** (2026-12-31, a browser against a stand-in only). **To try:** the helper's
     Quick setup on an erased device: a wrong password, then the right one; the steps after it, while the device is fetching
     (each "Next" must be taken); the bin days step with an address. From a phone it must still join at the end.
+33. **The button at the top right without Wi-Fi** (2026-12-31, a browser against a stand-in only). **To try:** skip the setup: it
+    says "Finish setup" and opens the setup again, also in the helper; what was set before must stay with "Next" and "Not now".
+    After joining it says "Fetch now", and what failed is a link.
 
 ## Build next (needs the board)
 

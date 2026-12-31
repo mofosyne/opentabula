@@ -123,11 +123,18 @@
   (() => {
     const button = document.getElementById("fetch-now"), result = document.getElementById("fetch-result");
     const get = async path => (await fetch(path, { signal: AbortSignal.timeout(8000) })).json();
-    const say = text => { result.hidden = false; result.textContent = text; };
+    const say = (...parts) => { result.hidden = false; result.replaceChildren(...parts); };
+    // A source that failed, leading to where it is set.
+    const failed = set => {
+      const link = document.createElement("a");
+      link.href = set.id === "calendar" ? "/#tab=calendar" : set.kind === "bin-days/1" ? "/#tab=bins" : "/editor";
+      link.textContent = set.id;
+      return [link, ` (${set.status})`];
+    };
     async function run() {
       const before = await get("/status.json");
       if (before.access_point) return say("The device is its own access point now. It fetches once it is on your Wi-Fi.");
-      if (!before.ssid) return say("No Wi-Fi is set yet: see Settings, Wi-Fi.");
+      if (!before.ssid) return toSetup();
       say(`Joining ${before.ssid} and fetching...`);
       const reply = await fetch("/settings/fetch", { method: "POST", body: "{}", signal: AbortSignal.timeout(15000) });
       if (!reply.ok) return say((await reply.text()).trim());
@@ -148,12 +155,31 @@
           if (!sets.length) return say("This screen has no sources to fetch, and no calendar is set.");
           const done = sets.filter(set => set.last_try), bad = done.filter(set => set.status !== "ok");
           if (done.length < sets.length) { say(`${wifi}. Fetched ${done.length} of ${sets.length}...`); continue; }
-          return say(bad.length ? `${wifi}. ${sets.length - bad.length} of ${sets.length} fetched. Without: ${bad.map(set => `${set.id} (${set.status})`).join(", ")}.`
-            : `${wifi}. All ${sets.length} fetched.`);
+          if (!bad.length) return say(`${wifi}. All ${sets.length} fetched.`);
+          return say(`${wifi}. ${sets.length - bad.length} of ${sets.length} fetched. Without: `, ...bad.flatMap((set, i) => [...(i ? [", "] : []), ...failed(set)]), ".");
         } catch { /* busy: asked again */ }
       }
       say("No result yet. The Data tab shows each source, and the Log what happened.");
     }
+    // Without a network there is nothing to fetch with: the button then leads back to the setup,
+    // which starts with that and keeps what is set.
+    const label = status => { button.textContent = status.ssid === "" ? "Finish setup" : "Fetch now"; return status.ssid === ""; };
+    function toSetup() {
+      result.hidden = true;
+      // A link, as those are the ones the helper leads to the device's pages.
+      const link = Object.assign(document.createElement("a"), { href: "/welcome", hidden: true });
+      button.after(link);
+      link.click();
+      link.remove();
+    }
+    let watching;
+    async function watch() {
+      clearTimeout(watching);
+      let unset = true;
+      try { unset = label(await get("/status.json")); } catch { /* busy: asked again */ }
+      if (unset) watching = setTimeout(watch, 5000);
+    }
+    watch();
     button.addEventListener("click", async () => {
       button.disabled = true;
       try { await run(); } catch { say("The device did not answer."); }
@@ -441,6 +467,14 @@
     // The scenes are in the editor now.
     if (asked === "scenes") return location.replace("editor");
     if (asked === "schedule") { document.getElementById("schedule").open = true; return location.replace("#tab=screens"); }
+    // A group of the settings, opened. The groups are made further down, so on a first look later.
+    if (asked === "bins" || asked === "calendar") {
+      setTimeout(() => {
+        const group = document.getElementById(`${asked}-form`).closest("details");
+        if (group) group.open = true;
+      });
+      return location.replace("#tab=settings");
+    }
     tab = TABS.includes(asked) ? asked : "home";
     showTab();
     if (tab === "data") loadData();

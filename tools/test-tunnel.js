@@ -112,6 +112,11 @@ const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", (
     await pages.locator("#wifi-form button:not([type=button])").click();
     await pages.locator("#wifi-form .result", { hasText: "Saved." }).waitFor();
     assert.deepEqual([posts.at(-1).at, posts.at(-1).code, new URLSearchParams(posts.at(-1).body.toString()).get("ssid")], ["/settings/wifi", "setup", "Café & Co"]);
+    // The button at the top leads back to the setup while no Wi-Fi is set, within the device's pages.
+    await pages.locator("#fetch-now", { hasText: "Finish setup" }).click();
+    await pages.locator("h1:visible", { hasText: "Your Wi-Fi" }).waitFor({ timeout: 30000 });
+    await pages.locator("#skip-all").click();
+    await pages.locator("nav a", { hasText: "Settings" }).click({ timeout: 30000 });
     // A larger body, whole.
     const big = Buffer.from(Array.from({ length: 20000 }, (_, i) => (i * 7) & 255));
     await pages.locator("#package-file").evaluate((e) => { e.closest("details").open = true; });
