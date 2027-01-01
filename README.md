@@ -5,7 +5,9 @@ weather, a calendar or a feed itself and draws them with Lua widgets. No server,
 
 ![An OpenTabula display on a wall showing the date, the weather now, a graph of the temperature inside and six days of forecast](site/photo.jpg)
 
-**Status: early.** Tried on one board. Battery life in normal use is not yet measured.
+**Status: early, and subject to change.** Screens, settings and saved data can change or stop working with any update. If you
+rely on it and want it kept stable, [open an issue](https://github.com/mofosyne/opentabula/issues/new?title=Please%20keep%20this%20stable)
+and say so; until someone does, it keeps changing. Tried on one board. Battery life in normal use is not yet measured.
 
 ## Install
 
