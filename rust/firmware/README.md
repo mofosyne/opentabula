@@ -1,8 +1,7 @@
 # OpenTabula firmware (Rust)
 
-Phase 1 of [../../docs/plan.md](../../docs/plan.md), in progress. The C++
-firmware in [../../firmware](../../firmware) is frozen, and stays the complete
-one until this one matches it.
+The firmware in use, and the one the website installs. The C++ firmware in
+[../../firmware](../../firmware) is frozen. What is next: [../../docs/plan.md](../../docs/plan.md).
 
 **Works on the board (2026-12-01):**
 - Joins the saved Wi-Fi, gets network time and fetches the Open-Meteo forecast.
@@ -29,7 +28,7 @@ one until this one matches it.
 - The calendar: fetched once a forecast has given the time zone, into
   the private `cal` slot, read in pieces up to 8 MB. The address is never
   logged or shown; with one set, the screen and slots need the access code.
-  No layout draws the calendar yet (phase 3).
+  The `agenda` and `month` widgets draw it.
 - A chosen name (settings page form, `name` on the console): the device also
   answers to `NAME.local`, after checking that nothing else on the network
   does; `status.json` gives `name_state`.
@@ -114,7 +113,7 @@ press holds until then. A rule that falls in the quiet hours is carried out when
 - QR codes: drawn in the emulator (`opentabula-emu render ... --settings`) and
   decoded there with OpenCV. Not yet scanned from the panel with a phone.
 
-- Packages (phase 4): added by address from the console (`package add URL`,
+- Packages: added by address from the console (`package add URL`,
   `package update ID`, `package remove ID`, `package`) or the web route with the
   code. The panel shows what a package asks for and nothing is kept until the
   top button is held. Kept in the `packages` partition (16 raw slots, 250 KB
@@ -152,7 +151,7 @@ press holds until then. A rule that falls in the quiet hours is carried out when
   image.
 
 **Not yet:**
-- Turning server mode and page apps on (phase 6b).
+- Turning server mode and page apps on.
 
 Settings use the C++ firmware's keys and formats, so switching between the two
 firmwares keeps them.

@@ -4,7 +4,7 @@ A note from sessions without the board (cloud, no Xtensa toolchain) to a session
 machine with the board on `/dev/ttyACM0`. Everything below was written without the board: CI
 compiles the firmware, nobody has run it. Build and flash with `rust/firmware/flash.sh`. Say in the
 commit what was tried on the device and what was not. When something works, move it out of this
-file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `docs/plan.md`.
+file and fix the "not compiled or tried" notes in `docs/app-contract.md`.
 
 ## Try on the device (written, not tried)
 
@@ -169,7 +169,7 @@ file and fix the "not compiled or tried" notes in `docs/app-contract.md` and `do
      on chunk size and timeouts; read it first. The frame decoder and command state machine can be
      host-tested in `rust/core`. Optional AES-128 session encryption comes later.
    - **MQTT** client for a source.
-2. **HTTPS serving** from the device (see `docs/plan.md`): measure the RAM and time on the board
+2. **HTTPS serving** from the device (see `docs/plan.md`, "Later"): measure the RAM and time on the board
    before deciding. It would let the password and secrets travel encrypted.
 3. **Settings page form** for the admin password. Secrets have one (shown once a password is set);
    the password is still set only over USB, the access point request or the website's helper page.

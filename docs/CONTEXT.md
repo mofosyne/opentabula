@@ -1,7 +1,6 @@
 # OpenTabula — project context (handoff)
 
-Paste this into the first session in the new repo (or commit it as `docs/CONTEXT.md`).
-Status: working C++ firmware (canvas, Lua host, slots, weather connector), `rust/core` ported, Rust firmware not started. See [README](../README.md) for what works and [plan.md](plan.md) for the way forward. Items marked **(unverified)** need checking before relying on them.
+Principles and design decisions, with the history behind them. The Rust firmware is the one in use; the C++ one it replaced is frozen. See [README](../README.md) for what works and [plan.md](plan.md) for the way forward. Items marked **(unverified)** need checking before relying on them.
 
 ## 1. Goal
 
@@ -94,7 +93,7 @@ panel, three buttons, 2000 mAh battery. Everything about it is in
 
 ## 5. Architecture decisions
 
-Updated 2026-12-01; the full plan is [plan.md](plan.md), the script rules [app-contract.md](app-contract.md).
+Updated 2027-01-01; what is next is in [plan.md](plan.md), the script rules are in [app-contract.md](app-contract.md).
 
 ```
 connectors (Rust: weather, iCal, battery, time)      -> slots (named, read-only; some private)
@@ -104,15 +103,16 @@ Lua fetch runs (http, json, xml...; no private data) -> results
                                                      -> 1-bit 800x480 frame -> e-paper
 ```
 
-- **Firmware in Rust**; the C++ firmware stays until Rust matches it.
+- **Firmware in Rust**, in use in place of the C++ one, which is frozen (2026-12-01): fixes only.
 - **Lua 5.4 only on the device**, a fresh state per run, with memory and instruction limits (tested), strict globals and chunked loading. No WebAssembly runtime for now (trial: 5.0 s against 46 ms); capabilities stay language-neutral so it could be added. Berry and others were compared and not chosen ([script-languages.md](script-languages.md)).
 - **Built-in modules** (`json`, `time`, `text`, `qr`, later `xml`, `image`...) are Rust, versioned (`text/1`), loaded with `require`, each a build-time switch.
-- **Where a protocol goes:** Lua package by default; a Rust module only for a very common standard too heavy for Lua, or what the host must own (secrets, private data, the device). A Lua package measured too slow moves to Rust.
+- **Where a protocol goes:** Lua package by default; a Rust module only for a very common standard too heavy for Lua, or what the host must own (secrets, private data, the device). A Lua package measured too slow moves to Rust. A Rust module may use a crate if its licence is compatible, and it is maintained and small; each download is approved first.
 - **Packages** (Lua) are added by URL, identified by SHA-256 and approved by holding the top button.
-- **Widgets and scenes:** a scene is a grid of widgets (4 × 4 cells, proposed); a widget is a package plus settings, drawn only in its own box, failing only there. Arranged on the web page by drag and drop.
+- **Widgets and scenes:** a scene is a grid of widgets (20 × 20 cells of 40 × 24 pixels, issue #14); a widget is a Lua file plus settings, built in or from a package, drawn only in its own box, failing only there. Widgets do not overlap, so one cannot cover or fake another. Arranged on the web page by drag and drop.
+- **Sources and data sets:** sources (built-in connectors, Lua fetches, pushes) fill data sets kept in flash; widgets draw the data sets linked to them and write nothing. One source can feed several widgets and is fetched once. What the owner still has to set is said in the web pages, not on the display.
 - **Privacy split:** networked runs never see what draw runs read; a scene with any private widget hides its web screen without the device code.
 - **Limits and safety:** a bad script must never leave a blank screen or boot loop: run new code once under limits off screen, and keep the last good version.
-- **Preview parity:** `rust/core` and Lua compiled to WebAssembly in the browser, so the preview matches the panel. No second renderer in JavaScript.
+- **Preview parity:** the device draws the editor's preview, and the emulator draws with the same code on a PC, so the preview matches the panel. No second renderer in JavaScript. (A preview compiled to WebAssembly was planned, and dropped on 2027-01-01.)
 - **Deferred:** server apps, Bluetooth, WebAssembly apps.
 
 ### Draft script API (untested sketch)
@@ -166,16 +166,19 @@ drawing: [grey.md](grey.md).
 ## 6. Repo layout
 
 ```
-/firmware/      C++ firmware (current device; replaced by the Rust one)
+/firmware/      C++ firmware (frozen); its web/ and scripts/ are used by the Rust one
 /rust/core/     portable Rust: drawing, fonts, slots, formats (iCal, JSON, PNG...), settings rules
-/rust/...       Rust firmware (to come, phase 1 of plan.md)
+/rust/script/   the Lua host, scenes and manifests
+/rust/emulator/ draws layouts on a PC as the device does
+/rust/firmware/ the Rust firmware, in use
 /tests/         C++ host tests and PC renderer
 /tools/         font generator, setup scripts
 /docs/boards/   each supported board: pins, schematic, measurements
 /docs/          this file, plan, app contract, script languages, api.md
 /rust/esp/      setup for building the firmware (env.sh)
 /docs/experiments/   trials and measurements with results: languages, battery
-later: /editor/ (browser editor and preview), /flasher/
+/layouts/       widgets, sources, scenes, ready-made screens
+/site/          the website: installer, helper, guide
 ```
 
 ## 7. OpenDisplay (thin-client standard to target)

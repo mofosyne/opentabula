@@ -7,7 +7,7 @@ wrote or that has a compatible licence, and say where it came from.
 ## Start here
 - [docs/CONTEXT.md](docs/CONTEXT.md): principles and architecture.
 - [docs/boards/seeed-ee04/README.md](docs/boards/seeed-ee04/README.md): the pins and schematic of the one board supported so far.
-- [docs/plan.md](docs/plan.md): phases; [docs/board-todo.md](docs/board-todo.md): what needs a real board.
+- [docs/plan.md](docs/plan.md): what works and what is next; [docs/board-todo.md](docs/board-todo.md): what needs a real board.
 - [layouts/README.md](layouts/README.md): writing widgets and scenes (Lua).
 
 ## No board needed

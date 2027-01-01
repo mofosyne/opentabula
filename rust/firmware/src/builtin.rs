@@ -1,5 +1,5 @@
 //! Widgets, sources, libraries and scenes: the ones from `layouts/` built into
-//! the firmware (see build.rs), and the packages the owner approved (phase 4),
+//! the firmware (see build.rs), and the packages the owner approved,
 //! which scenes name as `package:ID/widget` or `package:ID/source`.
 
 use std::sync::{Arc, Mutex, OnceLock};

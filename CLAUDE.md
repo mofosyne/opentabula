@@ -3,7 +3,7 @@
 Open firmware for the Seeed TRMNL 7.5" (OG) DIY Kit (ESP32-S3, 800 × 480 black and
 white e-paper). Lua layouts draw what built-in connectors fetch. Read
 [docs/CONTEXT.md](docs/CONTEXT.md) (principles, architecture) and
-[docs/plan.md](docs/plan.md) (phases) before larger changes.
+[docs/plan.md](docs/plan.md) (what works, what is next) before larger changes.
 
 ## Two kinds of session
 

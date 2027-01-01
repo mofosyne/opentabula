@@ -1,6 +1,7 @@
 # App contract (draft 10)
 
-**Status: a proposal, mostly not built.** Matches [plan.md](plan.md): Lua
+**Status: partly built; [What exists today](#what-exists-today) and the notes in each section say what.**
+What is next is in [plan.md](plan.md). Lua
 only on the device, built-in Rust modules, widgets on a grid. Draft 8 (phase 0)
 lined draft 7 up with what the Lua host and emulator already do; see
 [What exists today](#what-exists-today). Draft 9 (2026-12-01) replaces slots,
@@ -940,8 +941,7 @@ power and takes input from anyone on the network. So it is a switch of its own.
   app's page and its name and address in text, so people can scan it to leave
   a note or book the room. It can be moved or removed like any widget. The QR
   code uses the address, not the `.local` name, which many Android phones
-  cannot open. Until the `qr` module exists (phase 2) it shows the address
-  only.
+  cannot open. It shows the address too.
 - **A mark that stays:** with the page widget removed, the host still draws a
   small mark in a corner, so it is always visible that the device takes input.
 - **Mains power only:** while on, the host keeps Wi-Fi on and does not deep
